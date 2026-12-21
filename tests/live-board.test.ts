@@ -18,6 +18,7 @@ import {
     SMALL_BOUNDARY,
     starterSetup,
 } from "@/live/board";
+import { borderStops } from "@/live/geography";
 import { MAX_STOPS, parseCatalog } from "@/live/transit";
 
 const catalog = parseCatalog(
@@ -140,6 +141,20 @@ describe("boundary geometry", () => {
 });
 
 describe("previewBoard on the real feed", () => {
+    test("flags zones touching the border without changing eligibility", () => {
+        const { stops, setup } = board();
+        const { boundary, radiusMiles } = setup;
+        const edge = borderStops(stops, boundary, radiusMiles);
+        expect(edge.map((stop) => stop.name)).toEqual([
+            "Jefferson CO Government-Golden Station",
+        ]);
+        expect(borderStops(stops, boundary, 0.04)).toEqual([]);
+        expect(stops).toHaveLength(132);
+        const site = edge[0];
+        const { stops: remaining } = board({ excludedStopIds: [site.id] });
+        expect(borderStops(remaining, boundary, radiusMiles)).toEqual([]);
+    });
+
     test("Small leaves room for a 500 m zone around every starter station", () => {
         const small = starterSetup(catalog, "small", "2026-12-26");
         const border = lineString(small.boundary);

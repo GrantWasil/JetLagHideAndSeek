@@ -9,6 +9,7 @@ import {
     MAX_TENTACLE_CHOICES,
     namedPlaceSchema,
 } from "./protocol";
+import type { TransitStop } from "./transit";
 
 const AREAS_URL = "/live/denver-areas.json";
 const LANDMARKS_URL = "/live/denver-landmarks.json";
@@ -203,8 +204,10 @@ type Frame = {
     lngSlack: number;
 };
 
-function frameAt(point: GeoPoint): Frame {
-    const meters = Math.max(BASE_UNCERTAINTY_METERS, point.accuracyMeters ?? 0);
+function frameAt(
+    point: GeoPoint,
+    meters = Math.max(BASE_UNCERTAINTY_METERS, point.accuracyMeters ?? 0),
+): Frame {
     const lngMeters = METERS_PER_DEGREE * Math.cos((point.lat * Math.PI) / 180);
     return {
         point,
@@ -253,6 +256,22 @@ function pathNear(points: Position[], { point, meters, lngMeters }: Frame) {
     return false;
 }
 
+function nearRing(ring: Ring, frame: Frame): boolean {
+    return ring.chunks.some(
+        (chunk) => nearBox(chunk.box, frame) && pathNear(chunk.points, frame),
+    );
+}
+
+export function borderStops(
+    stops: readonly TransitStop[],
+    boundary: Position[],
+    radiusMiles: number,
+): TransitStop[] {
+    const ring = ringOf(boundary);
+    const radius = radiusMiles * METERS_PER_MILE;
+    return stops.filter((stop) => nearRing(ring, frameAt(stop, radius)));
+}
+
 function crossesOddly({ chunks }: Ring, { lat, lng }: GeoPoint): boolean {
     let odd = false;
     for (const { box, points } of chunks) {
@@ -278,15 +297,7 @@ function placeIn(region: Region, frame: Frame): "near" | "inside" | "outside" {
         let odd = false;
         for (const ring of shape.rings) {
             if (!nearBox(ring.box, frame)) continue;
-            if (
-                ring.chunks.some(
-                    (chunk) =>
-                        nearBox(chunk.box, frame) &&
-                        pathNear(chunk.points, frame),
-                )
-            ) {
-                return "near";
-            }
+            if (nearRing(ring, frame)) return "near";
             if (crossesOddly(ring, frame.point)) odd = !odd;
         }
         inside ||= odd;
