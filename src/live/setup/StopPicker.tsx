@@ -46,6 +46,7 @@ function describe(
     stop: TransitStop,
     routeById: ReadonlyMap<string, TransitRoute>,
 ): string {
+    if (!stop.routeIds.length) return "No service on this date";
     const codes = stop.routeIds.map((id) => routeById.get(id)?.code ?? id);
     const listed =
         codes.length > 5
@@ -164,6 +165,7 @@ export function StopPicker({
                 <button
                     type="button"
                     className="stop-row__main"
+                    disabled={!stop.routeIds.length}
                     onClick={() => onShow(stop)}
                 >
                     <StopGlyph mode={stop.mode} />
@@ -215,9 +217,9 @@ export function StopPicker({
             {edge.length > 0 && !query.trim() && (
                 <section className="excluded" aria-labelledby="edge-title">
                     <div className="excluded__head">
-                        <h3 id="edge-title" tabIndex={-1}>
+                        <h2 id="edge-title" tabIndex={-1}>
                             Zones at the border ({formatCount(edge.length)})
-                        </h3>
+                        </h2>
                         {edge.length > 1 && (
                             <button
                                 type="button"
@@ -254,10 +256,10 @@ export function StopPicker({
             )}
             <section className="excluded">
                 <div className="excluded__head">
-                    <h3>
+                    <h2>
                         Excluded stops{" "}
                         <span className="num">({excluded.length})</span>
-                    </h3>
+                    </h2>
                     {excluded.length > 1 ? (
                         <button
                             type="button"

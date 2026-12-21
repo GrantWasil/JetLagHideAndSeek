@@ -85,12 +85,12 @@ export function RoutePicker({
             {groups.map((group) =>
                 group.shown.length > 0 ? (
                     <section key={group.mode} className="route-group">
-                        <h3>
+                        <h2>
                             {group.mode === "rail"
                                 ? "Rail lines"
                                 : "Bus routes"}
                             <span aria-hidden="true">Stops inside</span>
-                        </h3>
+                        </h2>
                         <ul>
                             {group.shown.map((route) => (
                                 <li key={route.id}>

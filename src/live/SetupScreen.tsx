@@ -192,13 +192,12 @@ export function SetupScreen({
         () => new Set(preview.inactiveRouteIds),
         [preview.inactiveRouteIds],
     );
-    const excludedStops = useMemo(
-        () =>
-            [...draft.excludedStopIds]
-                .map((id) => stopById.get(id))
-                .filter((stop) => stop !== undefined),
-        [draft.excludedStopIds, stopById],
-    );
+    const excludedStops = useMemo(() => {
+        if (!draft.excludedStopIds.size) return [];
+        return catalog.stops
+            .filter((stop) => draft.excludedStopIds.has(stop.id))
+            .map((stop) => stopById.get(stop.id) ?? { ...stop, routeIds: [] });
+    }, [catalog, draft.excludedStopIds, stopById]);
 
     const errors = fieldErrors(catalog, draft);
     const setup = finalSetup(catalog, state);
@@ -332,7 +331,7 @@ export function SetupScreen({
                     Join game
                 </button>
             </header>
-            <div className="setup-body">
+            <main className="setup-body">
                 <div className="setup-map">
                     <GameMap
                         boundary={draft.boundary}
@@ -579,7 +578,7 @@ export function SetupScreen({
                         </>
                     )}
                 </aside>
-            </div>
+            </main>
         </div>
     );
 }

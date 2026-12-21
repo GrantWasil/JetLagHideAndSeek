@@ -152,6 +152,33 @@ test("lets the organizer inspect and exclude a zone that crosses the border", as
     ).toHaveCount(0);
 });
 
+test("can restore excluded stops after changing to a day without service", async ({
+    page,
+}) => {
+    await open(page);
+    const date = page.getByLabel("Game date");
+    const stops = page.getByRole("tab", { name: /Stops/ });
+    await date.fill("2026-12-21");
+    await page.getByRole("tab", { name: /Routes/ }).click();
+    await page.getByRole("button", { name: /All bus/ }).click();
+    await stops.click();
+    const name = "Josephine St & 40th Ave";
+    await page.getByRole("searchbox").fill(name);
+    await page
+        .getByRole("button", { name: "Exclude " + name, exact: true })
+        .click();
+    await page.getByRole("tab", { name: "Game" }).click();
+    await date.fill("2027-01-04");
+    await stops.click();
+    await expect(page.getByText("No service on this date")).toBeVisible();
+    await page
+        .getByRole("button", { name: "Restore " + name, exact: true })
+        .click();
+    await expect(page.getByText("Excluded stops (0)")).toBeVisible();
+    await page.getByRole("button", { name: "Create game" }).click();
+    expect((await created(page))[0].excludedStopIds).toEqual([]);
+});
+
 test("explains the schedule window and keeps numbers draft-safe", async ({
     page,
 }) => {

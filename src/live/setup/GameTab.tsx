@@ -237,7 +237,7 @@ export function GameTab({
             </p>
 
             <div className="field">
-                <h3 className="field-title">Border</h3>
+                <h2 className="field-title">Border</h2>
                 <p className="help num">
                     {formatArea(fit?.areaSqMi ?? 0)} sq mi ·{" "}
                     {draft.boundary.length - 1} points ·{" "}
@@ -278,9 +278,9 @@ export function GameTab({
             </div>
 
             <section className="guide" aria-labelledby="guide-title">
-                <h3 id="guide-title" className="field-title">
+                <h2 id="guide-title" className="field-title">
                     {sizeLabel} guide
-                </h3>
+                </h2>
                 <dl className="guide__rows num">
                     <div className={`is-${fit?.stops ?? "below"}`}>
                         <dt>Stops</dt>
@@ -312,9 +312,9 @@ export function GameTab({
             </section>
 
             <section className="source" aria-labelledby="source-title">
-                <h3 id="source-title" className="field-title">
+                <h2 id="source-title" className="field-title">
                     Schedule
-                </h3>
+                </h2>
                 <p className="help">
                     Stops come from RTD’s published schedule for the game date.
                     Detours, closures and delays are not included. This app is

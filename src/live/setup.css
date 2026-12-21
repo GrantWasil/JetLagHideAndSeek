@@ -526,8 +526,8 @@
     font-size: 0.875rem;
 }
 
-.route-group h3,
-.excluded h3 {
+.route-group h2,
+.excluded h2 {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
@@ -537,7 +537,7 @@
     font-weight: 700;
 }
 
-.route-group h3 span {
+.route-group h2 span {
     color: var(--muted);
     font-size: 0.8125rem;
     font-weight: 500;
