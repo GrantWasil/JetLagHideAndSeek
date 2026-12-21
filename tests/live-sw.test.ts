@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
 
 const SOURCE = readFileSync(
-    new URL("../public/live-sw.js", import.meta.url),
+    new URL("../public-live/live-sw.js", import.meta.url),
     "utf8",
 );
 const ORIGIN = "https://live.example.invalid";

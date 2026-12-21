@@ -11,7 +11,10 @@ import {
 } from "@/live/transit";
 
 const raw: unknown = JSON.parse(
-    readFileSync(new URL("../public/live/rtd.json", import.meta.url), "utf8"),
+    readFileSync(
+        new URL("../public-live/live/rtd.json", import.meta.url),
+        "utf8",
+    ),
 );
 const catalog = parseCatalog(raw);
 const stopIds = (date: string) =>

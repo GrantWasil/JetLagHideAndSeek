@@ -1,6 +1,6 @@
 """Compact a local RTD GTFS ZIP into the Live transit catalog.
 
-Usage: python3 -I scripts/import-rtd.py FEED.zip public/live/rtd.json [--source-url URL]
+Usage: python3 -I scripts/import-rtd.py FEED.zip public-live/live/rtd.json [--source-url URL]
 
 The output is deterministic for a given ZIP. A stop is listed when at least one
 scheduled trip lets passengers off there; rail platforms merge into their
