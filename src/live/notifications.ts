@@ -14,6 +14,19 @@ export type SubscriptionCallback = (
 export const LIVE_SERVICE_WORKER = "/live-sw.js";
 export const LIVE_REFRESH_MESSAGE = "live-refresh";
 
+const BROWSER_TIMEOUT_MS = 20_000;
+
+function withinDeadline<T>(work: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+            () => reject(new Error("The browser did not answer in time")),
+            BROWSER_TIMEOUT_MS,
+        );
+    });
+    return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
+
 function isAppleMobile(): boolean {
     const { userAgent, maxTouchPoints } = navigator;
     return (
@@ -70,7 +83,7 @@ export async function notificationStatus(): Promise<NotificationStatus> {
     if (Notification.permission === "denied") return "denied";
     if (Notification.permission !== "granted") return "off";
     try {
-        return (await currentSubscription()) ? "on" : "off";
+        return (await withinDeadline(currentSubscription())) ? "on" : "off";
     } catch {
         return "error";
     }
@@ -86,6 +99,30 @@ function sameKey(current: ArrayBuffer | null, wanted: Uint8Array): boolean {
     return new Uint8Array(current).every((byte, i) => byte === wanted[i]);
 }
 
+let browserSubscription: Promise<PushSubscription> | null = null;
+
+async function subscribeBrowser(
+    key: Uint8Array<ArrayBuffer>,
+): Promise<PushSubscription> {
+    const registration = await registerLiveServiceWorker();
+    if (!registration) throw new Error("The live service worker is missing");
+    let subscription = await registration.pushManager.getSubscription();
+    if (
+        subscription &&
+        !sameKey(subscription.options.applicationServerKey, key)
+    ) {
+        await subscription.unsubscribe();
+        subscription = null;
+    }
+    return (
+        subscription ??
+        registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: key,
+        })
+    );
+}
+
 export async function enableNotifications(
     applicationServerKey: string,
     saveSubscription: SubscriptionCallback,
@@ -99,21 +136,12 @@ export async function enableNotifications(
                 : Notification.permission;
         if (permission === "denied") return "denied";
         if (permission !== "granted") return "off";
-        const registration = await registerLiveServiceWorker();
-        if (!registration) return "error";
-        const key = decodeKey(applicationServerKey);
-        let subscription = await registration.pushManager.getSubscription();
-        if (
-            subscription &&
-            !sameKey(subscription.options.applicationServerKey, key)
-        ) {
-            await subscription.unsubscribe();
-            subscription = null;
-        }
-        subscription ??= await registration.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: key,
+        browserSubscription ??= subscribeBrowser(
+            decodeKey(applicationServerKey),
+        ).finally(() => {
+            browserSubscription = null;
         });
+        const subscription = await withinDeadline(browserSubscription);
         await saveSubscription(subscription.toJSON());
         return "on";
     } catch {
