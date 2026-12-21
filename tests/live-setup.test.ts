@@ -1,0 +1,340 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, test } from "vitest";
+
+import {
+    createBoard,
+    MEDIUM_BOUNDARY,
+    previewBoard,
+    type Ring,
+    ringProblem,
+    type Setup,
+    SMALL_BOUNDARY,
+    starterSetup,
+} from "@/live/board";
+import {
+    closeRing,
+    editorReducer,
+    finishRing,
+    startEditor,
+} from "@/live/setup/border";
+import {
+    denverToday,
+    fieldErrors,
+    finalSetup,
+    initialSetup,
+    previewSetup,
+    reduceSetup,
+    type SetupAction,
+    type SetupState,
+    stopsInside,
+} from "@/live/setup/draft";
+import { parseCatalog, serviceDay } from "@/live/transit";
+
+const catalog = parseCatalog(
+    JSON.parse(
+        readFileSync(
+            new URL("../public-live/live/rtd.json", import.meta.url),
+            "utf8",
+        ),
+    ),
+);
+const DAY = "2026-12-21";
+const square: Ring = [
+    [-105.0, 39.7],
+    [-104.95, 39.7],
+    [-104.95, 39.75],
+    [-105.0, 39.75],
+    [-105.0, 39.7],
+];
+
+function sorted(setup: Setup | null) {
+    return setup && { ...setup, routeIds: [...setup.routeIds].sort() };
+}
+
+function run(...actions: SetupAction[]): SetupState {
+    return actions.reduce(
+        (state, action) => reduceSetup(catalog, state, action),
+        initialSetup(catalog, DAY),
+    );
+}
+
+describe("setup draft", () => {
+    test("uses the Denver calendar day for today", () => {
+        expect(
+            denverToday("America/Denver", new Date("2026-12-22T05:30:00Z")),
+        ).toBe("2026-12-21");
+        expect(
+            denverToday("America/Denver", new Date("2026-12-22T07:30:00Z")),
+        ).toBe("2026-12-22");
+    });
+
+    test("starts from the Medium preset and creates the same board for both teams", () => {
+        const state = initialSetup(catalog, DAY);
+        const setup = finalSetup(catalog, state);
+        expect(sorted(setup)).toEqual(
+            sorted(starterSetup(catalog, "medium", DAY)),
+        );
+        const result = createBoard(catalog, setup);
+        expect(result.ok).toBe(true);
+    });
+
+    test("keeps the previous service date while the date field is wrong", () => {
+        const state = run({ type: "date", date: "2030-01-01" });
+        expect(fieldErrors(catalog, state.draft).date).toMatch(
+            /Sep 27, 2026 to Mar 27, 2027/,
+        );
+        expect(finalSetup(catalog, state)).toBeNull();
+        expect(previewSetup(catalog, state).date).toBe(DAY);
+        expect(
+            previewBoard(catalog, previewSetup(catalog, state)).issues,
+        ).toEqual([]);
+
+        expect(
+            fieldErrors(catalog, run({ type: "date", date: "" }).draft).date,
+        ).toBe("Choose the game date.");
+        const outside = initialSetup(catalog, "2027-06-01");
+        expect(outside.draft.date).toBe("2027-06-01");
+        expect(outside.serviceDate).toBe(catalog.validTo);
+    });
+
+    test("accepts partial numbers without losing the preview", () => {
+        const typing = run(
+            { type: "hidingMinutes", value: "" },
+            { type: "radiusMiles", value: "." },
+        );
+        expect(Object.keys(fieldErrors(catalog, typing.draft)).sort()).toEqual([
+            "hidingMinutes",
+            "radiusMiles",
+        ]);
+        expect(previewSetup(catalog, typing)).toMatchObject({
+            hidingMinutes: 60,
+            radiusMiles: 0.25,
+        });
+        expect(finalSetup(catalog, typing)).toBeNull();
+
+        const done = reduceSetup(
+            catalog,
+            reduceSetup(catalog, typing, {
+                type: "hidingMinutes",
+                value: "45",
+            }),
+            { type: "radiusMiles", value: ".5" },
+        );
+        expect(finalSetup(catalog, done)).toMatchObject({
+            hidingMinutes: 45,
+            radiusMiles: 0.5,
+        });
+        for (const value of ["0", "181", "4.5", "x"]) {
+            expect(
+                fieldErrors(
+                    catalog,
+                    run({ type: "hidingMinutes", value }).draft,
+                ).hidingMinutes,
+            ).toBeDefined();
+        }
+        for (const value of ["0", "10.5", "-1", "1e1"]) {
+            expect(
+                fieldErrors(catalog, run({ type: "radiusMiles", value }).draft)
+                    .radiusMiles,
+            ).toBeDefined();
+        }
+    });
+
+    test("basic settings keep a custom border", () => {
+        const state = run(
+            { type: "boundary", ring: square },
+            { type: "date", date: "2026-12-26" },
+            { type: "hidingMinutes", value: "40" },
+            { type: "radiusMiles", value: "0.3" },
+        );
+        expect(finalSetup(catalog, state)?.boundary).toEqual(square);
+    });
+
+    test("a size change replaces custom choices and can be undone", () => {
+        const stop = previewBoard(catalog, previewSetup(catalog, run()))
+            .stops[0];
+        const custom = run(
+            { type: "boundary", ring: square },
+            { type: "routes", ids: ["15"], on: true },
+            { type: "stops", ids: [stop.id], excluded: true },
+        );
+        const small = reduceSetup(catalog, custom, {
+            type: "size",
+            size: "small",
+        });
+        expect(small.replaced?.lost).toEqual([
+            "border",
+            "routes",
+            "exclusions",
+        ]);
+        expect(sorted(finalSetup(catalog, small))).toEqual(
+            sorted(starterSetup(catalog, "small", DAY)),
+        );
+        expect(finalSetup(catalog, small)?.boundary).toEqual(SMALL_BOUNDARY);
+
+        const undone = reduceSetup(catalog, small, { type: "undoSize" });
+        expect(finalSetup(catalog, undone)).toEqual(
+            finalSetup(catalog, custom),
+        );
+
+        const untouched = reduceSetup(catalog, run(), {
+            type: "size",
+            size: "small",
+        });
+        expect(untouched.replaced).toBeNull();
+        const edited = reduceSetup(catalog, small, {
+            type: "hidingMinutes",
+            value: "20",
+        });
+        expect(edited.replaced).toBeNull();
+    });
+
+    test("route and stop choices change the eligible stops", () => {
+        const base = previewBoard(catalog, previewSetup(catalog, run()));
+        const noRail = previewBoard(
+            catalog,
+            previewSetup(catalog, run({ type: "noRoutes" })),
+        );
+        expect(noRail.stops).toEqual([]);
+        expect(noRail.issues.map((issue) => issue.code)).toEqual(["emptyGame"]);
+
+        const rail = base.stops.find((stop) => stop.mode === "rail");
+        if (!rail) throw new Error("expected a rail stop");
+        const excluded = previewBoard(
+            catalog,
+            previewSetup(
+                catalog,
+                run({ type: "stops", ids: [rail.id], excluded: true }),
+            ),
+        );
+        expect(excluded.stops.length).toBe(base.stops.length - 1);
+        expect(excluded.excludedStops.map((stop) => stop.id)).toEqual([
+            rail.id,
+        ]);
+
+        const busRoutes = serviceDay(catalog, DAY)
+            .routes.filter((route) => route.mode === "bus")
+            .map((route) => route.id);
+        const allBus = previewBoard(
+            catalog,
+            previewSetup(
+                catalog,
+                run({ type: "routes", ids: busRoutes, on: true }),
+            ),
+        );
+        expect(allBus.fit?.counts.bus).toBeGreaterThan(
+            base.fit?.counts.bus ?? 0,
+        );
+    });
+
+    test("stopsInside matches the board's border rule", () => {
+        const day = serviceDay(catalog, DAY);
+        const inside = stopsInside(day.stops, MEDIUM_BOUNDARY);
+        const preview = previewBoard(
+            catalog,
+            previewSetup(
+                catalog,
+                run({
+                    type: "routes",
+                    ids: catalog.routes.map((route) => route.id),
+                    on: true,
+                }),
+            ),
+        );
+        expect(preview.stops.length).toBe(inside.length);
+    });
+});
+
+describe("border editor", () => {
+    test("moves a corner back when a drag would cross an edge", () => {
+        let editor = startEditor("edit", square);
+        editor = editorReducer(editor, {
+            type: "drag",
+            index: 0,
+            to: [-104.9, 39.725],
+        });
+        expect(ringProblem(closeRing(editor.corners))).toBe("selfIntersecting");
+        editor = editorReducer(editor, { type: "drop" });
+        expect(editor.note).toBe("movedBack");
+        expect(closeRing(editor.corners)).toEqual(square);
+        expect(editor.history).toEqual([]);
+
+        editor = editorReducer(editor, {
+            type: "drag",
+            index: 0,
+            to: [-105.01, 39.69],
+        });
+        editor = editorReducer(editor, { type: "drop" });
+        expect(editor.corners[0]).toEqual([-105.01, 39.69]);
+        editor = editorReducer(editor, { type: "undo" });
+        expect(closeRing(editor.corners)).toEqual(square);
+    });
+
+    test("adds and removes corners without leaving an invalid border", () => {
+        let editor = startEditor("edit", square);
+        editor = editorReducer(editor, { type: "insert", after: 0 });
+        expect(editor.corners).toHaveLength(5);
+        expect(editor.corners[1]).toEqual([-104.975, 39.7]);
+        expect(editor.selected).toBe(1);
+        editor = editorReducer(editor, {
+            type: "move",
+            index: 1,
+            to: [-104.975, 39.8],
+        });
+        expect(editor.note).toBe("crossing");
+        expect(editor.corners[1]).toEqual([-104.975, 39.7]);
+        for (const index of [4, 1]) {
+            editor = editorReducer(editor, { type: "remove", index });
+        }
+        expect(editor.corners).toHaveLength(3);
+        editor = editorReducer(editor, { type: "remove", index: 0 });
+        expect(editor.note).toBe("tooFew");
+        expect(finishRing(editor)).toEqual(closeRing(editor.corners));
+        editor = editorReducer(editor, { type: "reset", ring: SMALL_BOUNDARY });
+        expect(finishRing(editor)).toEqual(SMALL_BOUNDARY);
+    });
+
+    test("draws a new border corner by corner", () => {
+        let editor = startEditor("draw", square);
+        expect(editor.corners).toEqual([]);
+        expect(finishRing(editor)).toBe("tooFew");
+        for (const at of [
+            [-105, 39.7],
+            [-104.9, 39.7],
+            [-104.9, 39.8],
+        ] as const) {
+            editor = editorReducer(editor, { type: "append", at: [...at] });
+        }
+        editor = editorReducer(editor, {
+            type: "append",
+            at: [-104.95, 39.65],
+        });
+        expect(editor.note).toBe("crossing");
+        editor = editorReducer(editor, { type: "append", at: [-104.9, 39.7] });
+        expect(editor.note).toBe("duplicate");
+        editor = editorReducer(editor, { type: "append", at: [-105, 39.8] });
+        expect(editor.note).toBeNull();
+        const ring = finishRing(editor);
+        expect(ring).toEqual([
+            [-105, 39.7],
+            [-104.9, 39.7],
+            [-104.9, 39.8],
+            [-105, 39.8],
+            [-105, 39.7],
+        ]);
+
+        let bowtie = startEditor("draw", square);
+        for (const at of [
+            [0, 0],
+            [1, 0],
+            [0, 1],
+            [1, 1],
+        ] as const) {
+            bowtie = editorReducer(bowtie, { type: "append", at: [...at] });
+        }
+        expect(finishRing(bowtie)).toBe("closingCrosses");
+        bowtie = editorReducer(bowtie, { type: "undo" });
+        expect(bowtie.corners).toHaveLength(3);
+    });
+});

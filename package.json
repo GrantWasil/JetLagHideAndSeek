@@ -5,6 +5,11 @@
     "scripts": {
         "dev": "astro dev",
         "build": "astro build",
+        "build:live": "astro build --config astro.live.config.mjs",
+        "dev:live": "pnpm run build:live && wrangler dev --local",
+        "typecheck": "astro sync && tsc --noEmit && tsc -p worker --noEmit",
+        "test:live:api": "node scripts/test-live-api.mjs",
+        "test:live:setup": "playwright test --config tests/live-setup.playwright.config.ts",
         "preview": "astro preview",
         "astro": "astro",
         "lint": "eslint --fix src && prettier . --write",

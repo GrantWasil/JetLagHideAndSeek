@@ -1,0 +1,512 @@
+import { readFileSync } from "node:fs";
+
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+import type { Setup } from "@/live/board";
+import { createBoard, SMALL_BOUNDARY } from "@/live/board";
+import { parseCatalog } from "@/live/transit";
+
+const catalog = parseCatalog(
+    JSON.parse(
+        readFileSync(
+            new URL("../public-live/live/rtd.json", import.meta.url),
+            "utf8",
+        ),
+    ),
+);
+const TILE = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN48/4TAAWYAs6Ajxp/AAAAAElFTkSuQmCC",
+    "base64",
+);
+
+function denverToday(): string {
+    const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Denver",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).formatToParts(new Date());
+    const part = (type: string) => parts.find((p) => p.type === type)?.value;
+    return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+/** Opens the setup screen with OSM tiles replaced, and records any other outside request. */
+async function open(page: Page, query = ""): Promise<string[]> {
+    const outside: string[] = [];
+    page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (
+            url.protocol.startsWith("http") &&
+            url.hostname !== "127.0.0.1" &&
+            url.hostname !== "tile.openstreetmap.org"
+        ) {
+            outside.push(url.href);
+        }
+    });
+    if (process.env.LIVE_SETUP_TILES !== "osm") {
+        await page.route("https://tile.openstreetmap.org/**", (route) =>
+            route.fulfill({ contentType: "image/png", body: TILE }),
+        );
+    }
+    await page.goto(`/${query}`);
+    await expect(
+        page.locator(query.includes("play") ? ".game-map" : ".summary__count"),
+    ).toContainText(query.includes("play") ? "OpenStreetMap" : "stops");
+    return outside;
+}
+
+async function stopCount(page: Page): Promise<number> {
+    const text = await page
+        .locator(".summary__count strong")
+        .first()
+        .textContent();
+    return Number(text?.replace(/,/g, ""));
+}
+
+async function created(page: Page): Promise<Setup[]> {
+    return page.evaluate(() => window.liveSetup?.created ?? []);
+}
+
+async function center(locator: Locator) {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error("not visible");
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function tap(page: Page, touch: boolean, x: number, y: number) {
+    if (touch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+}
+
+async function drag(
+    page: Page,
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 10 });
+    await page.mouse.up();
+}
+
+async function shot(page: Page, name: string) {
+    const path = test.info().outputPath(`${name}.png`);
+    await page.screenshot({ path });
+    await test.info().attach(name, { path, contentType: "image/png" });
+}
+
+test("creates today's Medium preset, the same board for both teams", async ({
+    page,
+}) => {
+    const outside = await open(page);
+    const total = await stopCount(page);
+    expect(total).toBeGreaterThan(100);
+
+    const create = page.getByRole("button", { name: "Create game" });
+    const box = await create.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box && viewport && box.y + box.height <= viewport.height).toBe(true);
+
+    await page.getByRole("button", { name: "Join game" }).click();
+    expect(await page.evaluate(() => window.liveSetup?.joins)).toBe(1);
+
+    await create.click();
+    const [setup] = await created(page);
+    expect(setup).toMatchObject({
+        size: "medium",
+        date: denverToday(),
+        hidingMinutes: 60,
+        radiusMiles: 0.25,
+        excludedStopIds: [],
+    });
+    const result = createBoard(catalog, setup);
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect(result.board.stops).toHaveLength(total);
+    await shot(page, "game");
+    expect(outside).toEqual([]);
+});
+
+test("lets the organizer inspect and exclude a zone that crosses the border", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByLabel("Game date").fill("2026-12-21");
+    const total = await stopCount(page);
+    await page
+        .getByRole("button", { name: "Review 1 zone at the border" })
+        .click();
+    const edge = page.getByRole("region", { name: /Zones at the border/ });
+    await expect(edge).toContainText(/Golden Station/);
+    await edge.getByRole("button", { name: /Exclude/ }).click();
+    await expect(edge).toHaveCount(0);
+    expect(await stopCount(page)).toBe(total - 1);
+    await page
+        .getByRole("button", { name: /Restore .*Golden Station/ })
+        .click();
+    await expect(edge).toBeVisible();
+    expect(await stopCount(page)).toBe(total);
+    await page.getByRole("tab", { name: "Game" }).click();
+    await page.getByRole("radio", { name: "Small" }).check();
+    await expect(
+        page.getByRole("button", { name: /zones? at the border/ }),
+    ).toHaveCount(0);
+});
+
+test("explains the schedule window and keeps numbers draft-safe", async ({
+    page,
+}) => {
+    await open(page);
+    const date = page.getByLabel("Game date");
+    await date.fill("2027-06-01");
+    await expect(page.locator("#setup-date-help")).toHaveText(
+        /covers Sep 27, 2026 to Mar 27, 2027/,
+    );
+    await page.getByRole("button", { name: "Create game" }).click();
+    await expect(date).toBeFocused();
+    expect(await created(page)).toEqual([]);
+
+    await date.fill("2026-12-26");
+    await expect(page.locator("#setup-date-help")).toContainText(
+        "Saturday, Dec 26, 2026",
+    );
+
+    const minutes = page.getByLabel("Hiding time");
+    await minutes.fill("");
+    await expect(page.locator("#setup-hidingMinutes-help")).toHaveText(
+        "Enter whole minutes from 1 to 180.",
+    );
+    await expect(page.locator(".foot-message")).toHaveText(
+        "Enter whole minutes from 1 to 180.",
+    );
+    await minutes.fill("45");
+    await page.getByLabel("Zone radius").fill(".5");
+    await shot(page, "fields");
+    await page.getByRole("button", { name: "Create game" }).click();
+    expect((await created(page))[0]).toMatchObject({
+        date: "2026-12-26",
+        hidingMinutes: 45,
+        radiusMiles: 0.5,
+    });
+});
+
+test("chooses routes in bulk and by search", async ({ page }) => {
+    const outside = await open(page);
+    const start = await stopCount(page);
+    await page.getByRole("tab", { name: /Routes/ }).click();
+
+    await page.getByRole("button", { name: "None" }).click();
+    expect(await stopCount(page)).toBe(0);
+    await expect(page.locator(".foot-message")).toContainText(
+        "No stops are in the game",
+    );
+    await page.getByRole("button", { name: "Create game" }).click();
+    expect(await created(page)).toEqual([]);
+
+    const allBus = page.getByRole("button", { name: /All bus/ });
+    const before = Date.now();
+    await allBus.click();
+    await expect.poll(() => stopCount(page)).toBeGreaterThan(2000);
+    const busMs = Date.now() - before;
+    test.info().annotations.push({
+        type: "all-bus-ms",
+        description: String(busMs),
+    });
+    expect(busMs).toBeLessThan(1500);
+    await expect(allBus).toHaveAttribute("aria-pressed", "true");
+    await shot(page, "all-bus");
+    await allBus.click();
+    await page.getByRole("button", { name: /All rail/ }).click();
+    const railOnly = await stopCount(page);
+    expect(railOnly).toBeGreaterThan(0);
+    expect(railOnly).toBeLessThan(start);
+
+    await page.getByLabel("Search routes").fill("15");
+    const row = page.locator(".route-row", { hasText: "East Colfax" }).first();
+    await expect(row).toBeVisible();
+    await row.locator("input").check();
+    await expect.poll(() => stopCount(page)).toBeGreaterThan(railOnly);
+    await shot(page, "routes");
+
+    await page.getByRole("button", { name: "Create game" }).click();
+    const [setup] = await created(page);
+    expect(setup.routeIds).toContain("15");
+    expect(setup.routeIds).not.toContain("0");
+    expect(createBoard(catalog, setup).ok).toBe(true);
+    expect(outside).toEqual([]);
+});
+
+test("excludes and restores stops from search and from the map", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    const start = await stopCount(page);
+    await page.getByRole("tab", { name: /Stops/ }).click();
+    await page
+        .getByLabel("Search stops inside the border")
+        .fill("Union Station");
+    const first = page
+        .locator(".stop-row", {
+            has: page.getByRole("button", { name: /^Exclude/ }),
+        })
+        .first();
+    const name = await first.locator(".stop-row__name").textContent();
+    await first.getByRole("button", { name: /^Exclude/ }).click();
+    expect(await stopCount(page)).toBe(start - 1);
+    await expect(page.getByText("Excluded stops (1)")).toBeVisible();
+
+    const excluded = page.locator(".stop-row", { hasText: name ?? "" }).last();
+    await excluded.locator(".stop-row__main").click();
+    const card = page.locator(".stop-card");
+    await expect(card).toContainText("Excluded");
+    await shot(page, "stop-card");
+    await card.getByRole("button", { name: /^Restore/ }).click();
+    await expect(card).toContainText("In the game");
+    expect(await stopCount(page)).toBe(start);
+
+    await card.getByRole("button", { name: "Close stop details" }).click();
+    await expect(card).toHaveCount(0);
+    await page.waitForTimeout(700);
+    const map = await center(page.locator(".game-map"));
+    await tap(page, hasTouch, map.x, map.y);
+    await expect(card).toBeVisible();
+    await expect(card.locator(".stop-status")).toHaveText(
+        /In the game|Not on a chosen route/,
+    );
+});
+
+test("edits the border with drag, keyboard, midpoint and undo", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    const small = await stopCount(page);
+    const mapBefore =
+        (await page.locator(".setup-map").boundingBox())?.height ?? 0;
+
+    await page.getByRole("button", { name: "Edit border" }).click();
+    await expect(
+        page.getByRole("heading", { name: "Edit border" }),
+    ).toBeFocused();
+    await expect(page.getByRole("tab")).toHaveCount(0);
+    const viewport = page.viewportSize();
+    const mapEditing =
+        (await page.locator(".setup-map").boundingBox())?.height ?? 0;
+    expect(mapEditing).toBeGreaterThanOrEqual(mapBefore);
+    if (hasTouch && viewport)
+        expect(mapEditing).toBeGreaterThan(viewport.height * 0.55);
+
+    const corners = page.locator(".border-corner");
+    await expect(corners).toHaveCount(SMALL_BOUNDARY.length - 1);
+    await page.waitForTimeout(400);
+    const points = await Promise.all(
+        Array.from({ length: SMALL_BOUNDARY.length - 1 }, (_, i) =>
+            center(corners.nth(i)),
+        ),
+    );
+    const mid = {
+        x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
+        y: points.reduce((sum, p) => sum + p.y, 0) / points.length,
+    };
+    const stats = page.locator(".border-bar__stats");
+    const before = await stats.textContent();
+
+    const far = points[Math.floor(points.length / 2)];
+    await drag(page, points[0], {
+        x: far.x + (far.x - mid.x) * 0.15,
+        y: far.y + (far.y - mid.y) * 0.15,
+    });
+    await expect(page.locator(".border-bar__hint")).toHaveText(
+        /Moved the point back/,
+    );
+    const back = await center(corners.nth(0));
+    expect(Math.abs(back.x - points[0].x)).toBeLessThan(3);
+    expect(Math.abs(back.y - points[0].y)).toBeLessThan(3);
+    await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+
+    const out = { x: points[0].x - mid.x, y: points[0].y - mid.y };
+    const length = Math.hypot(out.x, out.y);
+    await drag(page, points[0], {
+        x: points[0].x + (out.x / length) * 40,
+        y: points[0].y + (out.y / length) * 40,
+    });
+    await expect(stats).not.toHaveText(before ?? "");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(stats).toHaveText(before ?? "");
+
+    await page.locator(".border-mid").first().click();
+    await expect(corners).toHaveCount(SMALL_BOUNDARY.length);
+    await expect(page.locator(".border-bar__hint")).toContainText("selected");
+    await page.getByRole("button", { name: "Remove point" }).click();
+    await expect(corners).toHaveCount(SMALL_BOUNDARY.length - 1);
+
+    await corners.nth(3).focus();
+    const keyed = await center(corners.nth(3));
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect
+        .poll(async () => (await center(corners.nth(3))).x)
+        .toBeGreaterThan(keyed.x + 30);
+    await shot(page, "edit-border");
+    await page.getByRole("button", { name: "Reset" }).click();
+    await expect(stats).toHaveText(before ?? "");
+
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tab", { name: "Game" })).toBeVisible();
+    expect(await stopCount(page)).toBe(small);
+    await expect(page.getByText(/points · Small preset/)).toBeVisible();
+
+    await page.getByRole("button", { name: "Edit border" }).click();
+    await page.waitForTimeout(400);
+    const again = await center(corners.nth(0));
+    await drag(page, again, {
+        x: again.x + (out.x / length) * 50,
+        y: again.y + (out.y / length) * 50,
+    });
+    await page.getByRole("button", { name: "Finish" }).click();
+    await expect(page.getByText(/points · Custom/)).toBeVisible();
+    await page.getByRole("button", { name: "Create game" }).click();
+    const [setup] = await created(page);
+    expect(setup.size).toBe("small");
+    expect(setup.boundary).not.toEqual(SMALL_BOUNDARY);
+    expect(setup.boundary).toHaveLength(SMALL_BOUNDARY.length);
+    expect(createBoard(catalog, setup).ok).toBe(true);
+});
+
+test("draws a new border and refuses crossing edges", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await page.getByRole("button", { name: "Draw border" }).click();
+    await expect(page.locator(".border-bar__hint")).toContainText(
+        "first point",
+    );
+    await page.waitForTimeout(400);
+    const c = await center(page.locator(".game-map"));
+    const corners = [
+        { x: c.x - 70, y: c.y - 60 },
+        { x: c.x + 70, y: c.y - 60 },
+        { x: c.x + 10, y: c.y + 70 },
+    ];
+    for (const point of corners) await tap(page, hasTouch, point.x, point.y);
+    await expect(page.locator(".border-corner")).toHaveCount(3);
+    await tap(page, hasTouch, c.x, c.y - 120);
+    await expect(page.locator(".border-bar__hint")).toHaveText(/cross itself/);
+    await expect(page.locator(".border-corner")).toHaveCount(3);
+    await page.getByRole("button", { name: "Add point" }).click();
+    await expect(page.locator(".border-corner")).toHaveCount(4);
+    await shot(page, "draw-border");
+    await tap(page, hasTouch, corners[0].x, corners[0].y);
+    await expect(page.getByText(/4 points · Custom/)).toBeVisible();
+    await page.getByRole("tab", { name: /Routes/ }).click();
+    await page.getByRole("button", { name: /All bus/ }).click();
+    await page.getByRole("button", { name: "Create game" }).click();
+    const [setup] = await created(page);
+    expect(setup.boundary).toHaveLength(5);
+    expect(createBoard(catalog, setup).ok).toBe(true);
+});
+
+test("says what a size change replaces and can undo it", async ({ page }) => {
+    await open(page);
+    await page.getByRole("tab", { name: /Routes/ }).click();
+    await page.getByLabel("Search routes").fill("15");
+    await page
+        .locator(".route-row", { hasText: "East Colfax" })
+        .first()
+        .locator("input")
+        .check();
+    const custom = await stopCount(page);
+    await page.getByRole("tab", { name: "Game" }).click();
+    await page.getByRole("radio", { name: "Small" }).check();
+    await expect(page.locator(".notice")).toContainText(
+        "Replaced your route choices with the Small preset.",
+    );
+    await shot(page, "size-swap");
+    await page.locator(".notice").getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByRole("radio", { name: "Medium" })).toBeChecked();
+    expect(await stopCount(page)).toBe(custom);
+});
+
+test("keeps the map useful and the primary action visible", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("no viewport");
+    const layout = await page.evaluate(() => {
+        const scrollers = [...document.querySelectorAll<HTMLElement>("body *")]
+            .filter((el) => {
+                const style = getComputedStyle(el);
+                return (
+                    /(auto|scroll)/.test(style.overflowY) &&
+                    el.scrollHeight > el.clientHeight
+                );
+            })
+            .map((el) => el.className);
+        return {
+            overflowX: document.documentElement.scrollWidth > window.innerWidth,
+            scrollers,
+        };
+    });
+    expect(layout.overflowX).toBe(false);
+    expect(layout.scrollers).toEqual(["panel-scroll"]);
+    const map = await page.locator(".setup-map").boundingBox();
+    expect(map?.height ?? 0).toBeGreaterThan(
+        viewport.height * (hasTouch ? 0.3 : 0.8),
+    );
+    for (const name of ["Zoom in", "Zoom out", "Show the whole border"]) {
+        const box = await page.getByRole("button", { name }).boundingBox();
+        expect(box?.width).toBeGreaterThanOrEqual(44);
+    }
+    await page.getByRole("tab", { name: /Stops/ }).click();
+    await shot(page, "stops");
+    if (hasTouch) {
+        await page.getByRole("button", { name: "Show more settings" }).click();
+        await expect(
+            page.getByRole("button", { name: "Show more map" }),
+        ).toBeVisible();
+        await shot(page, "expanded");
+    }
+});
+
+test("shows the parent's busy and error states", async ({ page }) => {
+    await open(
+        page,
+        "?creating&error=Could%20not%20reach%20the%20game%20server.",
+    );
+    await expect(page.getByRole("alert")).toHaveText(
+        "Could not reach the game server.",
+    );
+    const button = page.getByRole("button", { name: "Creating game…" });
+    await expect(button).toBeDisabled();
+    await shot(page, "busy-error");
+});
+
+test("GameMap shows play overlays as text and reports taps", async ({
+    page,
+    hasTouch,
+}) => {
+    const outside = await open(page, "?play");
+    await expect(page.locator(".map-badge")).toHaveText("Preview");
+    const label = page.locator(".map-label");
+    await expect(label).toHaveText("Seekers <b>here</b>");
+    await expect(label.locator("b")).toHaveCount(0);
+    await expect(page.locator('path[stroke-dasharray="6 6"]')).toHaveCount(2);
+    await page.waitForTimeout(900);
+    const map = await center(page.locator(".game-map"));
+    await tap(page, hasTouch, map.x, map.y);
+    const box = await page.locator(".game-map").boundingBox();
+    await tap(
+        page,
+        hasTouch,
+        (box?.x ?? 0) + 70,
+        (box?.y ?? 0) + (box?.height ?? 0) - 70,
+    );
+    const play = await page.evaluate(() => window.liveSetup?.play);
+    expect(play?.stops).toEqual([play?.selectedId]);
+    expect(play?.points).toHaveLength(1);
+    await shot(page, "play-map");
+    expect(outside).toEqual([]);
+});

@@ -1,0 +1,187 @@
+/* Shared tokens and controls for every live screen. */
+:root {
+    --ink: #1f2f3f;
+    --muted: #566475;
+    --primary: #1d5fd6;
+    --primary-hover: #174fb5;
+    --primary-active: #12408f;
+    --paper: #f4f6f8;
+    --surface: #ffffff;
+    --line: #d5dbe2;
+    --success: #1c7a4a;
+    --warning: #9a5a00;
+    --danger: #c62828;
+    --radius: 10px;
+    --shadow: 0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12);
+    color-scheme: light;
+    color: var(--ink);
+    background: var(--paper);
+    font-family:
+        system-ui,
+        -apple-system,
+        "Segoe UI",
+        Roboto,
+        "Helvetica Neue",
+        Arial,
+        sans-serif;
+    line-height: 1.4;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    accent-color: var(--primary);
+    caret-color: var(--primary);
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    min-height: 100%;
+}
+
+body {
+    font-size: 1rem;
+}
+
+::selection {
+    background: rgb(29 95 214 / 0.22);
+}
+
+h1,
+h2,
+h3,
+p {
+    margin: 0;
+}
+
+a {
+    color: var(--primary);
+    text-underline-offset: 3px;
+}
+
+:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+    color: inherit;
+}
+
+input,
+select,
+textarea {
+    font-size: max(16px, 1rem);
+}
+
+.num,
+time {
+    font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.primary,
+.secondary,
+.icon-button {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-decoration: none;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition:
+        background-color 120ms ease-out,
+        border-color 120ms ease-out,
+        box-shadow 120ms ease-out;
+}
+
+.primary {
+    background: var(--primary);
+    color: #ffffff;
+}
+
+.primary:hover {
+    background: var(--primary-hover);
+}
+
+.primary:active {
+    background: var(--primary-active);
+}
+
+.secondary,
+.icon-button {
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--line);
+}
+
+.secondary:hover,
+.icon-button:hover {
+    background: #eef2f6;
+}
+
+.secondary:active,
+.icon-button:active {
+    background: #e2e8ee;
+}
+
+.icon-button {
+    width: 44px;
+    padding: 0;
+}
+
+.primary:disabled,
+.secondary:disabled,
+.icon-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Still clickable: a blocked action explains what to fix. */
+.primary[data-blocked] {
+    background: #7d9bd0;
+}
+
+.spin {
+    animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .spin {
+        animation-duration: 2400ms;
+    }
+}
