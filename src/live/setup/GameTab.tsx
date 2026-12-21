@@ -185,8 +185,8 @@ export function GameTab({
                     </button>
                 </div>
                 <p className="help">
-                    Pick up to {SIZE_GUIDANCE[draft.size].stops[1]} rail and bus
-                    stops that hiders can reach in time.
+                    Use RTD schedules to pick up to{" "}
+                    {SIZE_GUIDANCE[draft.size].stops[1]} hiding stops.
                 </p>
             </div>
 

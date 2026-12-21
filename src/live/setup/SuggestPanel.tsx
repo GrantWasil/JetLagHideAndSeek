@@ -104,18 +104,24 @@ function Reach({
     const min = samples[0].reached;
     const max = samples[samples.length - 1].reached;
     const total = formatCount(ids.length);
+    const range =
+        min === max
+            ? formatCount(max)
+            : `${formatCount(min)} to ${formatCount(max)}`;
     const reach =
         min === ids.length
-            ? `all ${total}`
-            : `${min === max ? "" : `${formatCount(min)} to `}${formatCount(max)} of the ${total}`;
+            ? ids.length === 1
+                ? "the suggested stop"
+                : `all ${total} suggested stops`
+            : `${range} of the ${total} suggested ${ids.length === 1 ? "stop" : "stops"}`;
     return (
         <section className="reach num" aria-label="Suggested stops">
             <p>
                 {start.kind === "fixed"
-                    ? `Leaving ${start.stop.name} at ${formatTime(start.departureMinutes)} Denver time, hiders could reach ${reach} suggested stops in ${minutes} min.`
-                    : `Hiders could reach ${reach} suggested stops in ${minutes} min, depending on where and when they start.`}
+                    ? `Leaving ${start.stop.name} at ${formatTime(start.departureMinutes)} Denver time, hiders could reach ${reach} in ${minutes} min.`
+                    : `Hiders could reach ${reach} in ${minutes} min, depending on where and when they start.`}
                 {kept > 0 &&
-                    ` The map also keeps ${formatCount(kept)} you added, not counted here.`}
+                    ` The map also keeps ${formatCount(kept)} extra ${kept === 1 ? "stop" : "stops"} you added.`}
             </p>
             {start.kind === "varied" ? <Trips samples={samples} /> : null}
             <p className="help">
@@ -363,8 +369,8 @@ export function SuggestPanel({
                         </div>
                         {form.start === "varied" ? (
                             <p className="help">
-                                Tries places across the map, leaving between 9
-                                AM and 5 PM.
+                                For role swaps, try starts across the map from 9
+                                AM to 5 PM Denver time.
                             </p>
                         ) : (
                             <StartPicker
@@ -393,6 +399,10 @@ export function SuggestPanel({
                                     change({ time: event.target.value })
                                 }
                             />
+                            <p className="help">
+                                Use Denver time. Each suggested stop needs a
+                                scheduled ride from this start.
+                            </p>
                         </div>
                     ) : null}
                     <div className="field">
@@ -519,7 +529,7 @@ export function SuggestStatus({
         >
             <p>
                 {!suggested
-                    ? `Pick up to ${SIZE_GUIDANCE[size].stops[1]} rail and bus stops that hiders can reach in time.`
+                    ? `Use RTD schedules to pick up to ${SIZE_GUIDANCE[size].stops[1]} hiding stops.`
                     : changes.length
                       ? `Suggested stops are out of date. You changed the ${sentenceList(changes)}. No new stops were added.`
                       : "Using suggested stops. Undo brings back your earlier routes and stops."}

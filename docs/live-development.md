@@ -59,4 +59,4 @@ See the [data guide](denver-geography.md) for coverage, limitations, source attr
 
 Allow up to 100 questions per round and one JPEG per answer (480 KiB and 1,280 pixels on the longer side). The most recent 20 alert subscriptions per team receive pushes. These limits apply to the test app.
 
-Players handle card rules, bonuses and curses separately. Timings in the app are the unadjusted elapsed time. The app cannot determine if a particular route is safe, accessible or reachable from a starting point at a particular time.
+Players handle card rules, bonuses and curses separately. Timings in the app are the unadjusted elapsed time. [Suggested stops](adr/0015-suggest-hiding-stops.md) use scheduled trips and approximate walks. Players need to check accessibility, pedestrian routes and live service disruptions.

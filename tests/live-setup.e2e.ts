@@ -693,7 +693,7 @@ test("keeps hand edits when suggesting again", async ({ page }) => {
     await findStops(page);
     await expect(
         page.getByRole("region", { name: "Suggested stops" }),
-    ).toContainText("The map also keeps 1 you added, not counted here.");
+    ).toContainText("The map also keeps 1 extra stop you added.");
     expect(await stopCount(page)).toBeLessThanOrEqual(500);
     await page.getByRole("button", { name: "Use these stops" }).click();
     await page

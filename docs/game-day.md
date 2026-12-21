@@ -27,7 +27,7 @@ Tap **Suggest stops** on **Game** or **Stops**. You can leave the bus lines unch
 
 1. Choose **Different starts** if you plan to swap roles. It checks up to 32 trips across the map from 9 a.m. to 5 p.m. Choose **One start** if you know the starting stop and departure time in Denver.
 2. Start with a **Stop limit** of **100** for Small or **500** for Medium. Tap **Find stops**. The planner keeps reachable rail stations first and favors bus stops that add more hiding area.
-3. Check the preview and the number of stops hiders could reach within the timer. With different starts, each stop only needs to work for one sampled trip. If the low end is zero, try your actual start and time.
+3. Check the preview. With **Different starts**, each stop needs to work for at least one sampled trip. Open the list of trips to see the starting places, departure times and counts, fewest first. If your start has few options, try **One start** with your actual departure time.
 4. Tap **Use these stops**. You can still add or exclude stops, **Suggest again** after a change, or **Undo** to restore your original routes and stops. Both teams get the same list when you create the game.
 
 The planner estimates walking and allows up to two transfers. It counts a stop when a vehicle can drop you there by the deadline. Check for delays and hard crossings. For a role swap far from frequent service, agree in advance on a nearby station where the next round can start.
