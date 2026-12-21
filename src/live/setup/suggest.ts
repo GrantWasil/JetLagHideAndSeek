@@ -5,7 +5,12 @@ const METERS_PER_MILE = 1609.344;
 const METERS_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
 const START_DELAYS = [5, 10, 15];
 
-const MAX_HUBS = 16;
+const DEPARTURES = [
+    { from: 9 * 60, step: 73 },
+    { from: 13 * 60 + 15, step: 67 },
+];
+const TRIP_MASK_BITS = 32;
+const MAX_HUBS = Math.floor(TRIP_MASK_BITS / DEPARTURES.length);
 const HUB_METERS = 350;
 const TRANSFER_ROUTE_COUNT = 3;
 const TRANSFER_BONUS = 1.25;
@@ -17,7 +22,6 @@ export type Start =
     | { kind: "fixed"; stop: DayStop; departureMinutes: number };
 
 export interface SuggestionInput {
-    /** Stops the hider may use. The travel network can be larger. */
     candidates: readonly DayStop[];
     boundary: Ring;
     radiusMiles: number;
@@ -28,14 +32,11 @@ export interface SuggestionInput {
 
 type Trip = { origin: DayStop; departureMinutes: number };
 
-/** `reached` counts the suggested stops that this trip can get to in time. */
-export type Sample = Trip & { reached: number };
+export type Sample = Trip & { reachedCount: number };
 
 export interface Suggestion {
-    /** Rail stops first, then buses, each with the most useful first. */
     ids: string[];
-    /** Candidates that at least one sampled trip reaches, before the limit. */
-    reachableCount: number;
+    reachableCandidateCount: number;
     samples: Sample[];
 }
 
@@ -48,19 +49,17 @@ type Reach = (query: {
 type Meters = { x: number; y: number };
 type Place = Meters & { stop: DayStop };
 
-/** Sets of trips are 32-bit masks, with one bit for each sampled trip. */
+type TripMask = number;
 type Option = Place & {
-    trips: number;
-    tripCount: number;
+    trips: TripMask;
     elapsed: number;
     cells: Cell[];
-    /** Cells this stop would newly cover, summed over the trips that reach it. */
-    gain: number;
+    uncoveredTripCells: number;
     weight: number;
 };
-type Cell = { coveredTrips: number; options: Option[] };
+type Cell = { coveredTrips: TripMask; options: Option[] };
 
-function countBits(mask: number): number {
+function countBits(mask: TripMask): number {
     let count = 0;
     for (let rest = mask; rest !== 0; rest &= rest - 1) count++;
     return count;
@@ -146,10 +145,12 @@ function sampleTrips(
             { origin: start.stop, departureMinutes: start.departureMinutes },
         ];
     }
-    return pickHubs(places, connections).flatMap((origin, i) => [
-        { origin, departureMinutes: 9 * 60 + ((i * 73) % 210) },
-        { origin, departureMinutes: 13 * 60 + 15 + ((i * 67) % 210) },
-    ]);
+    return pickHubs(places, connections).flatMap((origin, i) =>
+        DEPARTURES.map(({ from, step }) => ({
+            origin,
+            departureMinutes: from + ((i * step) % 210),
+        })),
+    );
 }
 
 function crossingsAt(border: readonly Meters[], y: number): number[] {
@@ -162,11 +163,6 @@ function crossingsAt(border: readonly Meters[], y: number): number[] {
     return crossings;
 }
 
-/**
- * Lays each zone on a shared grid, centered on the cell that holds its stop, so
- * zones of the same size count the same cells. That center cell counts even
- * when a border thinner than a cell misses its middle.
- */
 function layZones(
     options: readonly Option[],
     border: readonly Meters[],
@@ -189,14 +185,14 @@ function layZones(
         return row;
     };
     const newCell = (): Cell => ({ coveredTrips: 0, options: [] });
-    const centers = options.map(({ x, y }) => ({
-        column: Math.round(x / step),
-        row: Math.round(y / step),
-    }));
-    for (const { column, row } of centers) {
+    function seedCenter({ x, y }: Meters) {
+        const column = Math.round(x / step);
+        const row = Math.round(y / step);
         const { cells } = rowAt(row);
         if (!cells.has(column)) cells.set(column, newCell());
+        return { column, row };
     }
+    const centers = options.map(seedCenter);
     options.forEach((option, i) => {
         const { column, row } = centers[i];
         for (let dy = -CELLS_PER_RADIUS; dy <= CELLS_PER_RADIUS; dy++) {
@@ -215,19 +211,30 @@ function layZones(
                 option.cells.push(cell);
             }
         }
-        option.gain = option.cells.length * option.tripCount;
     });
 }
 
-/** Expects better options first, because the earliest wins a tied gain. */
 function pickStops(
     options: readonly Option[],
     limit: number,
-    unserved: number,
+    fixedStart: boolean,
 ): Option[] {
+    const tripWeight = (mask: TripMask) =>
+        countBits(mask) + (fixedStart ? mask & 1 : 0);
+    let unserved: TripMask = 0;
+    for (const option of options) {
+        if (!fixedStart) unserved |= option.trips;
+        option.uncoveredTripCells =
+            option.cells.length * tripWeight(option.trips);
+    }
     const picked: Option[] = [];
     for (const mode of ["rail", "bus"]) {
         const pool = options.filter(({ stop }) => stop.mode === mode);
+        pool.sort(
+            (a, b) =>
+                countBits(b.trips) - countBits(a.trips) ||
+                a.elapsed - b.elapsed,
+        );
         while (picked.length < limit && pool.length > 0) {
             let best = 0;
             for (let i = 1; i < pool.length; i++) {
@@ -239,7 +246,9 @@ function pickStops(
                     : 0;
                 if (
                     newStarts > 0 ||
-                    (newStarts === 0 && a.gain * a.weight > b.gain * b.weight)
+                    (newStarts === 0 &&
+                        a.uncoveredTripCells * a.weight >
+                            b.uncoveredTripCells * b.weight)
                 )
                     best = i;
             }
@@ -251,7 +260,9 @@ function pickStops(
                 if (newTrips === 0) continue;
                 cell.coveredTrips |= newTrips;
                 for (const option of cell.options)
-                    option.gain -= countBits(option.trips & newTrips);
+                    option.uncoveredTripCells -= tripWeight(
+                        option.trips & newTrips,
+                    );
             }
         }
     }
@@ -270,10 +281,9 @@ export function suggestStops(input: SuggestionInput, reach: Reach): Suggestion {
     const options: Option[] = places.map((place, i) => ({
         ...place,
         trips: 0,
-        tripCount: 0,
         elapsed: 0,
         cells: [],
-        gain: 0,
+        uncoveredTripCells: 0,
         weight: connections[i] >= TRANSFER_ROUTE_COUNT ? TRANSFER_BONUS : 1,
     }));
     function measure(
@@ -296,33 +306,25 @@ export function suggestStops(input: SuggestionInput, reach: Reach): Suggestion {
     trips.forEach((trip, i) => measure(trip, i, options));
 
     const reachable = options.filter((option) => option.trips !== 0);
-    let unserved = 0;
-    if (start.kind === "varied") {
-        for (const option of reachable) unserved |= option.trips;
-    } else if (reachable.length > limit) {
-        // Keep the requested departure mandatory and give it twice the weight of a later one.
-        for (const option of reachable) option.trips |= 2;
+    if (start.kind === "fixed" && reachable.length > limit) {
         for (const [i, delay] of START_DELAYS.entries()) {
             const departureMinutes = start.departureMinutes + delay;
-            measure({ origin: start.stop, departureMinutes }, i + 2, reachable);
+            measure({ origin: start.stop, departureMinutes }, i + 1, reachable);
         }
     }
-    for (const option of reachable) option.tripCount = countBits(option.trips);
-    reachable.sort(
-        (a, b) => b.tripCount - a.tripCount || a.elapsed - b.elapsed,
-    );
     layZones(
         reachable,
         boundary.map(([lng, lat]) => project(lng, lat)),
         Math.max(input.radiusMiles * METERS_PER_MILE, MIN_RADIUS_METERS),
     );
-    const picked = pickStops(reachable, limit, unserved);
+    const picked = pickStops(reachable, limit, start.kind === "fixed");
     return {
         ids: picked.map((option) => option.stop.id),
-        reachableCount: reachable.length,
+        reachableCandidateCount: reachable.length,
         samples: trips.map((trip, i) => ({
             ...trip,
-            reached: picked.filter((option) => option.trips & (1 << i)).length,
+            reachedCount: picked.filter((option) => option.trips & (1 << i))
+                .length,
         })),
     };
 }

@@ -47,8 +47,16 @@ function formatTime(minutes: number): string {
     return clock.format(minutes * 60_000);
 }
 
-function Trips({ samples }: { samples: readonly Sample[] }) {
-    const missed = samples.filter(({ reached }) => reached === 0).length;
+function Trips({
+    samples,
+    pool,
+}: {
+    samples: readonly Sample[];
+    pool: number;
+}) {
+    const missed = samples.filter(
+        ({ reachedCount }) => reachedCount === 0,
+    ).length;
     return (
         <details className="trips">
             <summary>
@@ -64,8 +72,10 @@ function Trips({ samples }: { samples: readonly Sample[] }) {
             </summary>
             <table>
                 <caption>
-                    These counts are estimates, fewest first. Departures are in
-                    Denver time.
+                    Across all trips, {formatCount(pool)}{" "}
+                    {pool === 1 ? "stop was" : "stops were"} within reach before
+                    the limit. Estimated counts below cover the suggested list
+                    only. Departures are in Denver time.
                 </caption>
                 <thead>
                     <tr>
@@ -75,15 +85,21 @@ function Trips({ samples }: { samples: readonly Sample[] }) {
                     </tr>
                 </thead>
                 <tbody>
-                    {samples.map(({ origin, departureMinutes, reached }) => (
-                        <tr key={`${origin.id} ${departureMinutes}`}>
-                            <th scope="row">{origin.name}</th>
-                            <td>{formatTime(departureMinutes)}</td>
-                            <td className={reached ? undefined : "is-danger"}>
-                                {formatCount(reached)}
-                            </td>
-                        </tr>
-                    ))}
+                    {samples.map(
+                        ({ origin, departureMinutes, reachedCount }) => (
+                            <tr key={`${origin.id} ${departureMinutes}`}>
+                                <th scope="row">{origin.name}</th>
+                                <td>{formatTime(departureMinutes)}</td>
+                                <td
+                                    className={
+                                        reachedCount ? undefined : "is-danger"
+                                    }
+                                >
+                                    {formatCount(reachedCount)}
+                                </td>
+                            </tr>
+                        ),
+                    )}
                 </tbody>
             </table>
         </details>
@@ -97,12 +113,12 @@ function Reach({
     run: Extract<SuggestRun, { status: "ready" }>;
     minutes: string;
 }) {
-    const { ids } = suggestion;
+    const { ids, reachableCandidateCount } = suggestion;
     const samples = [...suggestion.samples].sort(
-        (a, b) => a.reached - b.reached,
+        (a, b) => a.reachedCount - b.reachedCount,
     );
-    const min = samples[0].reached;
-    const max = samples[samples.length - 1].reached;
+    const min = samples[0].reachedCount;
+    const max = samples[samples.length - 1].reachedCount;
     const total = formatCount(ids.length);
     const range =
         min === max
@@ -123,7 +139,9 @@ function Reach({
                 {kept > 0 &&
                     ` The map also keeps ${formatCount(kept)} extra ${kept === 1 ? "stop" : "stops"} you added.`}
             </p>
-            {start.kind === "varied" ? <Trips samples={samples} /> : null}
+            {start.kind === "varied" ? (
+                <Trips samples={samples} pool={reachableCandidateCount} />
+            ) : null}
             <p className="help">
                 {action.routeIds.length > 0 &&
                     "Using these stops also selects every RTD route running that day. "}

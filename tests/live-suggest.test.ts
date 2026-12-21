@@ -89,7 +89,7 @@ function line(count: number, spacing: number): DayStop[] {
 }
 
 function reached({ samples }: Suggestion): number[] {
-    return samples.map((sample) => sample.reached);
+    return samples.map((sample) => sample.reachedCount);
 }
 
 const isMorning = ({ departureMinutes }: { departureMinutes: number }) =>
@@ -110,8 +110,10 @@ describe("fixed start", () => {
         ]);
         expect(suggestion).toEqual({
             ids: ["a", "b"],
-            reachableCount: 2,
-            samples: [{ origin: start, departureMinutes: 617, reached: 2 }],
+            reachableCandidateCount: 2,
+            samples: [
+                { origin: start, departureMinutes: 617, reachedCount: 2 },
+            ],
         });
     });
 
@@ -127,7 +129,7 @@ describe("fixed start", () => {
             { start: FIXED },
         );
         expect(result.ids).toEqual(["near"]);
-        expect(result.reachableCount).toBe(1);
+        expect(result.reachableCandidateCount).toBe(1);
     });
 
     test.each([617, 1439])(
@@ -147,10 +149,10 @@ describe("fixed start", () => {
                 { start: { ...FIXED, departureMinutes: minute }, limit: 1 },
             );
             expect(result.ids).toEqual(["frequent"]);
-            expect(result.reachableCount).toBe(2);
+            expect(result.reachableCandidateCount).toBe(2);
             expect(result.queries).toHaveLength(4);
             expect(result.samples).toEqual([
-                { origin: start, departureMinutes: minute, reached: 1 },
+                { origin: start, departureMinutes: minute, reachedCount: 1 },
             ]);
         },
     );
@@ -165,7 +167,7 @@ describe("varied starts", () => {
             queries.map(({ origin, departureMinutes }) => ({
                 origin: expect.objectContaining(origin),
                 departureMinutes,
-                reached: 80,
+                reachedCount: 80,
             })),
         );
 
@@ -243,9 +245,12 @@ describe("varied starts", () => {
                     : { always: 600 },
         );
         expect(result.ids).toEqual(["always", "mornings"]);
-        expect(result.reachableCount).toBe(2);
+        expect(result.reachableCandidateCount).toBe(2);
         expect(
-            result.samples.map((sample) => [isMorning(sample), sample.reached]),
+            result.samples.map((sample) => [
+                isMorning(sample),
+                sample.reachedCount,
+            ]),
         ).toEqual([
             [true, 2],
             [false, 1],
@@ -271,7 +276,7 @@ describe("varied starts", () => {
                 { limit: 2 },
             );
             expect(result.ids).toEqual(["pair-1", "single"]);
-            expect(result.reachableCount).toBe(3);
+            expect(result.reachableCandidateCount).toBe(3);
             expect(reached(result)).toEqual(
                 queries.map((query) => (query === only ? 2 : 0)),
             );
@@ -325,7 +330,7 @@ describe("choosing within the limit", () => {
         expect(result.ids).toEqual(
             expect.arrayContaining(spread.map(({ id }) => id)),
         );
-        expect(result.reachableCount).toBe(13);
+        expect(result.reachableCandidateCount).toBe(13);
         expect(reached(result)).toEqual([4]);
     });
 
@@ -445,11 +450,18 @@ describe("unusual games", () => {
         const stops = [stop("a", 0, 0), stop("b", 2000, 0)];
         const { queries, ...unreached } = suggest(stops, () => ({}));
         expect(queries).toHaveLength(4);
-        expect(unreached).toMatchObject({ ids: [], reachableCount: 0 });
+        expect(unreached).toMatchObject({
+            ids: [],
+            reachableCandidateCount: 0,
+        });
         expect(reached(unreached)).toEqual([0, 0, 0, 0]);
         const { queries: none, ...empty } = suggest([], () => ({ a: 60 }));
         expect(none).toEqual([]);
-        expect(empty).toEqual({ ids: [], reachableCount: 0, samples: [] });
+        expect(empty).toEqual({
+            ids: [],
+            reachableCandidateCount: 0,
+            samples: [],
+        });
     });
 
     test("spreads out along a border thinner than any zone", () => {
@@ -522,7 +534,7 @@ describe("unusual games", () => {
             );
             expect(performance.now() - started).toBeLessThan(1500);
             expect(new Set(result.ids).size).toBe(500);
-            expect(result.reachableCount).toBe(stops.length);
+            expect(result.reachableCandidateCount).toBe(stops.length);
             expect(reached(result)).toEqual(Array(32).fill(500));
         },
     );
