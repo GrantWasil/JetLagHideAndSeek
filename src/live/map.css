@@ -39,6 +39,14 @@
     box-shadow: var(--shadow);
 }
 
+.map-retry {
+    position: absolute;
+    bottom: 24px;
+    left: max(12px, env(safe-area-inset-left));
+    z-index: 999;
+    box-shadow: var(--shadow);
+}
+
 @container (height < 182px) {
     .map-tools {
         flex-direction: row;
@@ -49,6 +57,7 @@
 }
 
 @container (height < 72px) {
+    .map-retry,
     .map-tools {
         display: none;
     }

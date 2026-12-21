@@ -532,6 +532,29 @@ test("shows the parent's busy and error states", async ({ page }) => {
     await shot(page, "busy-error");
 });
 
+test("recovers a missing street map without losing stop filters", async ({
+    page,
+}) => {
+    await open(page);
+    let available = false;
+    await page.route("https://tile.openstreetmap.org/**", (route) =>
+        available
+            ? route.fulfill({ contentType: "image/png", body: TILE })
+            : route.abort(),
+    );
+    await page.reload();
+    const retry = page.getByRole("button", { name: "Retry street map" });
+    await expect(retry).toBeVisible();
+    await page.getByRole("radio", { name: "Small" }).check();
+    expect(await stopCount(page)).toBe(31);
+    available = true;
+    await retry.click();
+    await expect(page.locator("img.leaflet-tile-loaded").first()).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Small" })).toBeChecked();
+    expect(await stopCount(page)).toBe(31);
+});
+
 test("GameMap shows play overlays as text and reports taps", async ({
     page,
     hasTouch,

@@ -2,7 +2,7 @@ import "leaflet/dist/leaflet.css";
 import "./map.css";
 
 import * as L from "leaflet";
-import { Maximize2, Minus, Plus } from "lucide-react";
+import { Maximize2, Minus, Plus, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
     Circle,
@@ -377,6 +377,20 @@ export function GameMap({
     editing = false,
 }: GameMapProps) {
     const [map, setMap] = useState<L.Map | null>(null);
+    const streets = useRef<L.TileLayer>(null);
+    const [missingStreets, setMissingStreets] = useState(false);
+    const streetEvents = useMemo(
+        () => ({
+            load() {
+                const layer = streets.current?.getContainer();
+                if (layer)
+                    setMissingStreets(
+                        !layer.querySelector("img.leaflet-tile-loaded"),
+                    );
+            },
+        }),
+        [],
+    );
     const ring = useMemo(() => toLatLngs(boundary), [boundary]);
     const bounds = useMemo(() => L.latLngBounds(ring), [ring]);
     const selected = useMemo(
@@ -400,6 +414,8 @@ export function GameMap({
                 className="game-map__leaflet"
             >
                 <TileLayer
+                    ref={streets}
+                    eventHandlers={streetEvents}
                     url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
                     attribution={OSM_ATTRIBUTION}
                     maxZoom={19}
@@ -515,6 +531,16 @@ export function GameMap({
                 <ViewKeeper bounds={bounds} editing={editing} focus={focus} />
                 {children}
             </MapContainer>
+            {missingStreets && (
+                <button
+                    type="button"
+                    className="secondary map-retry"
+                    onClick={() => streets.current?.redraw()}
+                >
+                    <RefreshCw aria-hidden size={16} />
+                    Retry street map
+                </button>
+            )}
             <div className="map-tools">
                 <button
                     type="button"
