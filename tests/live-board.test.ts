@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { lineString, pointToLineDistance } from "@turf/turf";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -133,12 +134,29 @@ describe("boundary geometry", () => {
     });
 
     test("measures the starter areas in square miles", () => {
-        expect(ringAreaSqMi(SMALL_BOUNDARY)).toBeCloseTo(99.83, 2);
+        expect(ringAreaSqMi(SMALL_BOUNDARY)).toBeCloseTo(99.9, 2);
         expect(ringAreaSqMi(MEDIUM_BOUNDARY)).toBeCloseTo(672.31, 2);
     });
 });
 
 describe("previewBoard on the real feed", () => {
+    test("Small leaves room for a 500 m zone around every starter station", () => {
+        const small = starterSetup(catalog, "small", "2026-12-26");
+        const border = lineString(small.boundary);
+        const { stops } = previewBoard(catalog, small);
+        expect(stops).toHaveLength(31);
+        for (const stop of stops) {
+            const clearance = pointToLineDistance(
+                [stop.lng, stop.lat],
+                border,
+                {
+                    units: "meters",
+                },
+            );
+            expect(clearance, stop.name).toBeGreaterThanOrEqual(500);
+        }
+    });
+
     test("old border holds 62 rail and 5972 bus stops on December 21", () => {
         const preview = previewBoard(catalog, setup({ routeIds: allRouteIds }));
         expect(preview.issues).toEqual([]);
