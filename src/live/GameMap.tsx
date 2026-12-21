@@ -5,6 +5,7 @@ import * as L from "leaflet";
 import { Maximize2, Minus, Plus, RefreshCw } from "lucide-react";
 import {
     type ReactNode,
+    type RefObject,
     useEffect,
     useMemo,
     useReducer,
@@ -18,7 +19,6 @@ import {
     Polygon,
     Polyline,
     TileLayer,
-    Tooltip,
     useMap,
 } from "react-leaflet";
 
@@ -68,6 +68,29 @@ const WORLD: L.LatLngTuple[] = [
     [-85, 360],
 ];
 const FIT = { padding: [20, 20] as L.PointTuple };
+const POINT_RADIUS = 7;
+const POINT_STROKE = 2.5;
+const POINT_REACH = POINT_RADIUS + POINT_STROKE / 2;
+const LABEL_OFFSET = 8;
+const LEAFLET_TOOLTIP_ARROW = 6;
+const LABEL_SPACE = 4;
+const MAP_CONTROLS = ".map-tools, .map-badge, .map-retry, .leaflet-control";
+
+type Side = "top" | "bottom" | "right" | "left";
+const OFFSETS: Record<Side, L.PointTuple> = {
+    top: [0, -LABEL_OFFSET],
+    bottom: [0, LABEL_OFFSET],
+    right: [LABEL_OFFSET, 0],
+    left: [-LABEL_OFFSET, 0],
+};
+const SIDES: Side[] = ["top", "bottom", "right", "left"];
+
+interface Box {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+}
 
 type Look = "dim" | "excluded" | "bus" | "rail";
 const ORDER: Look[] = ["dim", "excluded", "bus", "rail"];
@@ -354,6 +377,134 @@ function ViewKeeper({
     return null;
 }
 
+function labelBox(
+    { x, y }: L.Point,
+    [width, height]: [number, number],
+    side: Side,
+): Box {
+    const reach = LABEL_OFFSET + LEAFLET_TOOLTIP_ARROW;
+    const left =
+        side === "right"
+            ? x + reach
+            : side === "left"
+              ? x - reach - width
+              : x - width / 2;
+    const top =
+        side === "bottom"
+            ? y + reach
+            : side === "top"
+              ? y - reach - height
+              : y - height / 2;
+    return { left, top, right: left + width, bottom: top + height };
+}
+
+function apart(a: Box, b: Box): boolean {
+    return (
+        a.right + LABEL_SPACE <= b.left ||
+        b.right + LABEL_SPACE <= a.left ||
+        a.bottom + LABEL_SPACE <= b.top ||
+        b.bottom + LABEL_SPACE <= a.top
+    );
+}
+
+function PointLabels({
+    points,
+    root,
+}: {
+    points: NonNullable<GameMapProps["points"]>;
+    root: RefObject<HTMLDivElement | null>;
+}) {
+    const map = useMap();
+
+    useEffect(() => {
+        const labels = points
+            .filter(({ label }) => label.trim())
+            .map((point) => ({
+                point,
+                tip: L.tooltip({
+                    permanent: true,
+                    direction: "top",
+                    offset: OFFSETS.top,
+                    className: "map-label",
+                })
+                    .setLatLng(point)
+                    .setContent(
+                        Object.assign(document.createElement("span"), {
+                            textContent: point.label,
+                        }),
+                    )
+                    .addTo(map),
+            }));
+
+        const arrange = () => {
+            const origin = map.getContainer().getBoundingClientRect();
+            const view = map.getSize();
+            const taken: Box[] = points.map((point) => {
+                const { x, y } = map.latLngToContainerPoint(point);
+                return {
+                    left: x - POINT_REACH,
+                    top: y - POINT_REACH,
+                    right: x + POINT_REACH,
+                    bottom: y + POINT_REACH,
+                };
+            });
+            for (const control of root.current?.querySelectorAll(
+                MAP_CONTROLS,
+            ) ?? []) {
+                const box = control.getBoundingClientRect();
+                if (box.width === 0 || box.height === 0) continue;
+                taken.push({
+                    left: box.left - origin.left,
+                    top: box.top - origin.top,
+                    right: box.right - origin.left,
+                    bottom: box.bottom - origin.top,
+                });
+            }
+            const sides = labels.map(({ point, tip }) => {
+                const element = tip.getElement();
+                if (!element) return undefined;
+                const anchor = map.latLngToContainerPoint(point);
+                const size: [number, number] = [
+                    element.offsetWidth,
+                    element.offsetHeight,
+                ];
+                const side = SIDES.find((side) => {
+                    const box = labelBox(anchor, size, side);
+                    return (
+                        box.left >= LABEL_SPACE &&
+                        box.top >= LABEL_SPACE &&
+                        box.right <= view.x - LABEL_SPACE &&
+                        box.bottom <= view.y - LABEL_SPACE &&
+                        taken.every((other) => apart(box, other))
+                    );
+                });
+                if (side) taken.push(labelBox(anchor, size, side));
+                return side;
+            });
+            labels.forEach(({ tip }, i) => {
+                const side = sides[i];
+                tip.getElement()?.classList.toggle("map-label--hidden", !side);
+                if (side && side !== tip.options.direction) {
+                    L.setOptions(tip, {
+                        direction: side,
+                        offset: OFFSETS[side],
+                    });
+                    tip.update();
+                }
+            });
+        };
+
+        arrange();
+        map.on("moveend resize", arrange);
+        return () => {
+            map.off("moveend resize", arrange);
+            for (const { tip } of labels) tip.remove();
+        };
+    }, [map, points, root]);
+
+    return null;
+}
+
 function toLatLngs(ring: Ring): L.LatLngTuple[] {
     return ring.map(([lng, lat]) => [lat, lng]);
 }
@@ -376,6 +527,7 @@ export function GameMap({
     editingBorder = false,
 }: GameMapProps) {
     const [map, setMap] = useState<L.Map | null>(null);
+    const root = useRef<HTMLDivElement>(null);
     const streets = useRef<L.TileLayer>(null);
     const [missingStreets, setMissingStreets] = useState(false);
     const streetEvents = useMemo(
@@ -402,7 +554,12 @@ export function GameMap({
     const dash = preview ? "6 6" : undefined;
 
     return (
-        <div className="game-map" role="region" aria-label="Game map">
+        <div
+            ref={root}
+            className="game-map"
+            role="region"
+            aria-label="Game map"
+        >
             <MapContainer
                 ref={setMap}
                 bounds={bounds}
@@ -508,26 +665,18 @@ export function GameMap({
                     <CircleMarker
                         key={`p${i}`}
                         center={[point.lat, point.lng]}
-                        radius={7}
+                        radius={POINT_RADIUS}
                         pane="markerPane"
                         pathOptions={{
                             color: "#ffffff",
-                            weight: 2.5,
+                            weight: POINT_STROKE,
                             fillColor: INK,
                             fillOpacity: 1,
                             interactive: false,
                         }}
-                    >
-                        <Tooltip
-                            permanent
-                            direction="top"
-                            offset={[0, -8]}
-                            className="map-label"
-                        >
-                            {point.label}
-                        </Tooltip>
-                    </CircleMarker>
+                    />
                 ))}
+                {points ? <PointLabels points={points} root={root} /> : null}
                 <ViewKeeper
                     bounds={bounds}
                     editingBorder={editingBorder}
