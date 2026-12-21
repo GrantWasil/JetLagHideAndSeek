@@ -74,6 +74,13 @@ const TABS: { id: Tab; label: string }[] = [
     { id: "stops", label: "Stops" },
 ];
 
+const gameDate = new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+});
+
 function issueText(issues: Issue[]): string | null {
     const issue = issues[0];
     if (!issue) return null;
@@ -326,7 +333,21 @@ export function SetupScreen({
             data-expanded={expanded ? "" : undefined}
         >
             <header className="setup-top">
-                <h1>New game</h1>
+                <div className="setup-title">
+                    <img src="/live/icon.svg" alt="" width="40" height="40" />
+                    <div>
+                        <h1>Denver Hide &amp; Seek</h1>
+                        <p className="num">
+                            {errors.date
+                                ? "Check game date"
+                                : gameDate.format(
+                                      new Date(draft.date + "T12:00Z"),
+                                  )}
+                            {!errors.hidingMinutes &&
+                                ` · ${Number(draft.hidingMinutes)} min to hide`}
+                        </p>
+                    </div>
+                </div>
                 <button type="button" className="secondary" onClick={onJoin}>
                     Join game
                 </button>

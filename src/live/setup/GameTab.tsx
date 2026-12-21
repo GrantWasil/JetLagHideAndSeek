@@ -23,6 +23,10 @@ const LOST_TEXT: Record<Custom, string> = {
 };
 const REFERENCES = [
     {
+        href: "https://store.nebula.tv/products/jet-lag-the-game-hide-and-seek-transit-game",
+        label: "Game editions",
+    },
+    {
         href: "https://jqchong.github.io/jet-lag/docs/setting_up_your_map/choosing_a_transit_system",
         label: "Choosing a transit system",
     },
@@ -178,8 +182,7 @@ export function GameTab({
                     </div>
                 ) : (
                     <p className="help">
-                        Changing size loads that size’s border, routes and
-                        hiding time.
+                        Small starts with rail. Medium adds bus route 0.
                     </p>
                 )}
             </fieldset>
@@ -299,8 +302,8 @@ export function GameTab({
                     </div>
                 </dl>
                 <p className="help">
-                    These estimates come from community guides. You can play
-                    outside these ranges.
+                    These ranges are suggestions. Check how far hiders can
+                    travel from your starting point in the time allowed.
                 </p>
                 <ul className="links">
                     {REFERENCES.map((link) => (
@@ -317,8 +320,8 @@ export function GameTab({
                 </h2>
                 <p className="help">
                     Stops come from RTD’s published schedule for the game date.
-                    Detours, closures and delays are not included. This app is
-                    independent and not affiliated with RTD.
+                    Check RTD alerts for detours, closures and delays. This app
+                    is independent of RTD.
                 </p>
                 <ul className="links">
                     <ExternalLinkItem href={GTFS_URL}>

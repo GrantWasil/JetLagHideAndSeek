@@ -131,6 +131,9 @@ test("lets the organizer inspect and exclude a zone that crosses the border", as
 }) => {
     await open(page);
     await page.getByLabel("Game date").fill("2026-12-21");
+    await expect(page.getByRole("banner")).toContainText(
+        "Mon, Dec 21 · 60 min to hide",
+    );
     const total = await stopCount(page);
     await page
         .getByRole("button", { name: "Review 1 zone at the border" })
@@ -147,6 +150,9 @@ test("lets the organizer inspect and exclude a zone that crosses the border", as
     expect(await stopCount(page)).toBe(total);
     await page.getByRole("tab", { name: "Game" }).click();
     await page.getByRole("radio", { name: "Small" }).check();
+    await expect(page.getByRole("banner")).toContainText(
+        "Mon, Dec 21 · 30 min to hide",
+    );
     await expect(
         page.getByRole("button", { name: /zones? at the border/ }),
     ).toHaveCount(0);
@@ -347,16 +353,22 @@ test("edits the border with drag, keyboard, midpoint and undo", async ({
     await expect(page.locator(".border-bar__hint")).toHaveText(
         /Moved the point back/,
     );
+    await expect(stats).toHaveText(before ?? "");
     const back = await center(corners.nth(0));
-    expect(Math.abs(back.x - points[0].x)).toBeLessThan(3);
-    expect(Math.abs(back.y - points[0].y)).toBeLessThan(3);
+    const anchor = await center(corners.nth(1));
+    const drift = {
+        x: anchor.x - points[1].x,
+        y: anchor.y - points[1].y,
+    };
+    expect(Math.abs(back.x - points[0].x - drift.x)).toBeLessThan(3);
+    expect(Math.abs(back.y - points[0].y - drift.y)).toBeLessThan(3);
     await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
 
     const out = { x: points[0].x - mid.x, y: points[0].y - mid.y };
     const length = Math.hypot(out.x, out.y);
-    await drag(page, points[0], {
-        x: points[0].x + (out.x / length) * 40,
-        y: points[0].y + (out.y / length) * 40,
+    await drag(page, back, {
+        x: back.x + (out.x / length) * 40,
+        y: back.y + (out.y / length) * 40,
     });
     await expect(stats).not.toHaveText(before ?? "");
     await page.getByRole("button", { name: "Undo" }).click();

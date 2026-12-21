@@ -19,9 +19,31 @@
     color: #ffffff;
 }
 
-.setup-top h1 {
-    font-size: 1.125rem;
+.setup-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.setup-title h1 {
+    font-size: 1.0625rem;
     font-weight: 700;
+    line-height: 1.3;
+}
+
+.setup-title p {
+    margin-top: 2px;
+    font-size: 0.8125rem;
+    color: #d3e3f1;
+}
+
+@media (max-width: 389px) {
+    .setup-title img {
+        display: none;
+    }
+    .setup-title p {
+        font-size: 0.75rem;
+    }
 }
 
 .setup-top .secondary {
