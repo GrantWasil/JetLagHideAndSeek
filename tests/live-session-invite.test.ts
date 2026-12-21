@@ -197,6 +197,35 @@ describe("saved links", () => {
         expect(store.savedInvite()).toEqual(invites.b);
     });
 
+    test("an open tab observes alerts turned off on the same phone", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        const prefs = { deviceId: crypto.randomUUID(), alerts: false };
+        const updated = vi.fn();
+        const events = new EventTarget();
+        vi.stubGlobal("window", events);
+        const send = (key: string) =>
+            events.dispatchEvent(
+                Object.assign(new Event("storage"), {
+                    key,
+                    storageArea: local,
+                }),
+            );
+        try {
+            const stop = store.watchPrefs(gameId, "a", updated);
+            store.savePrefs(gameId, "a", prefs);
+            send(`denver-live:prefs:${gameId}:b`);
+            expect(updated).not.toHaveBeenCalled();
+            send(`denver-live:prefs:${gameId}:a`);
+            expect(updated).toHaveBeenCalledExactlyOnceWith(prefs);
+            stop();
+            send(`denver-live:prefs:${gameId}:a`);
+            expect(updated).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     test("leaving forgets only the link that was left", () => {
         const local = memory();
         const tab = memory();

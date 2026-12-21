@@ -43,6 +43,11 @@ export interface Store {
     forgetCreation(gameId: string): void;
     prefs(gameId: string, team: TeamId): Prefs | null;
     savePrefs(gameId: string, team: TeamId, prefs: Prefs): void;
+    watchPrefs(
+        gameId: string,
+        team: TeamId,
+        update: (prefs: Prefs | null) => void,
+    ): () => void;
 }
 
 function attempt<T>(run: () => T): T | undefined {
@@ -118,6 +123,18 @@ export function openStore(
             read(local, KEY.prefs(gameId, team), prefsSchema),
         savePrefs: (gameId, team, prefs) =>
             write(local, KEY.prefs(gameId, team), prefs),
+        watchPrefs(gameId, team, update) {
+            const key = KEY.prefs(gameId, team);
+            const changed = (event: StorageEvent) => {
+                if (
+                    event.storageArea === local &&
+                    (event.key === key || event.key === null)
+                )
+                    update(read(local, key, prefsSchema));
+            };
+            window.addEventListener("storage", changed);
+            return () => window.removeEventListener("storage", changed);
+        },
     };
 }
 

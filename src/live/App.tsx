@@ -506,6 +506,9 @@ function GameScreen(props: GameScreenProps) {
         const next = existing ?? { deviceId: randomId(random), alerts: false };
         if (!existing) store.savePrefs(invite.gameId, team, next);
         setPrefs(next);
+        return store.watchPrefs(invite.gameId, team, (saved) =>
+            setPrefs(saved ?? { deviceId: next.deviceId, alerts: false }),
+        );
     }, [team, invite, store, api, random]);
 
     const isReady = ready !== null;
