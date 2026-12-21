@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-21T20:10:13+00:00",
+  "generatedAt": "2026-12-21T20:53:58+00:00",
   "title": "Design System: Denver Hide & Seek live",
   "extensions": {
     "scope": {
@@ -604,7 +604,7 @@
       "outsideStop": "rgba(86, 100, 117, 0.3) dot at 40% size, hidden below zoom 12 in setup",
       "stopRadius": "4px to 7.5px by zoom",
       "selectedStop": "white halo at radius plus 4px with a 3px #1d5fd6 ring",
-      "point": "7px #1f2f3f dot, white 2.5px stroke, permanent label"
+      "point": "7px #1f2f3f dot, white 2.5px stroke. Fit labels above, below, right or left with 4px clearance. Hide a label if no side fits."
     }
   },
   "components": [
@@ -756,6 +756,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "ca3d2151cea85ec45d3e280c141a5d04bcd0cc874129520f94fd441144aedde7"
+    "digest": "bb0cceb03e5d7931d26acf95cc36e1bf214660d6348ea4ec24a63b6c665c339d"
   }
 }

@@ -421,7 +421,9 @@ Banners stack above the map under the status bar in 52px rows. Amber banners rep
 
 ### Map marks
 
-Map points are 7px ink dots with a white ring and a permanent label in a white tag (13px, 600, 6px corners, Float shadow). The setup legend lists Rail, Bus, Excluded, and Not in game with the same glyphs. The street retry button appears at bottom left when no tile loads.
+Map points are 7px ink dots with a white ring. Each name sits in a white tag (13px, 600, 6px corners, Float shadow). Try above the point, then below, right and left. Leave 4px around tags, points, controls and the edge of the map. If no side fits, keep the dot and hide the tag. Check again after a pan, zoom or resize. The full list of places stays in the question panel.
+
+The setup legend lists Rail, Bus, Excluded, and Not in game with the same glyphs. The street retry button appears at bottom left when no tile loads.
 
 ### Round end and role swap
 
