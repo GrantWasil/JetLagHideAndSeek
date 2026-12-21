@@ -20,6 +20,7 @@ const LOST_TEXT: Record<Custom, string> = {
     timing: "your hiding time and radius",
 };
 const REFERENCES = [
+    { href: "/guide/", label: "Game day guide" },
     {
         href: "https://store.nebula.tv/products/jet-lag-the-game-hide-and-seek-transit-game",
         label: "Game editions",
