@@ -7,7 +7,7 @@ import {
     reachableStops,
     type Timetable,
 } from "@/live/setup/timetable";
-import { parseCatalog, serviceDay } from "@/live/transit";
+import { parseCatalog, type ServiceDay, serviceDay } from "@/live/transit";
 
 const PUBLIC = new URL("../public-live", import.meta.url);
 const readPublic = (path: string) =>
@@ -97,10 +97,19 @@ function file(url: string, change: Record<string, unknown> = {}) {
     };
 }
 
+const [template] = SATURDAY.stops;
+const withFakeStops = (day: ServiceDay): ServiceDay => ({
+    ...day,
+    stops: PLATFORMS.map(([id, , , station = id]) => ({
+        ...template,
+        id: station,
+    })),
+});
+
 function loadPatterns(...patterns: unknown[]): Promise<Timetable> {
     respond = (url) =>
         Response.json(file(url, url.includes("service-") ? { patterns } : {}));
-    return loadTimetable(catalog, SATURDAY);
+    return loadTimetable(catalog, withFakeStops(SATURDAY));
 }
 
 const reach = (
@@ -253,6 +262,169 @@ describe("reachableStops", () => {
     });
 });
 
+describe("a departure window near midnight", () => {
+    const FRIDAY = serviceDay(catalog, "2026-12-18");
+    const early = { departureMinutes: 30, hidingMinutes: 60 };
+    const late = { departureMinutes: 23 * 60 + 30, hidingMinutes: 180 };
+    const servicesFor = async (
+        date: string,
+        window: { departureMinutes: number; hidingMinutes: number },
+    ) => {
+        requests.length = 0;
+        const day = serviceDay(catalog, date);
+        await loadTimetable(catalog, day, undefined, window);
+        return requests
+            .flatMap((url) => /service-(.*)\.json$/.exec(url)?.[1] ?? [])
+            .sort();
+    };
+
+    test("rides the previous date's last trips after midnight", async () => {
+        respond = (url) =>
+            Response.json(
+                file(
+                    url,
+                    url.includes("service-WK")
+                        ? {
+                              patterns: [
+                                  ride("HOME", "B", "24:40"),
+                                  ride("HOME", "C", "23:50", 3600),
+                                  ride("HOME", "D", "0:40"),
+                              ],
+                          }
+                        : url.includes("service-")
+                          ? { patterns: [ride("B", "E", "0:55")] }
+                          : {},
+                ),
+            );
+        const timetable = await loadTimetable(
+            catalog,
+            withFakeStops(serviceDay(catalog, "2026-12-19")),
+            undefined,
+            early,
+        );
+        expect(reach(timetable, { leave: "0:30" })).toEqual({
+            B: 1200,
+            E: 2100,
+        });
+    });
+
+    test("changes to the next date's trips after midnight", async () => {
+        respond = (url) =>
+            Response.json(
+                file(
+                    url,
+                    url.includes("service-SA")
+                        ? { patterns: [ride("B", "C", "0:10")] }
+                        : url.includes("service-")
+                          ? { patterns: [ride("HOME", "B", "23:40")] }
+                          : {},
+                ),
+            );
+        const timetable = await loadTimetable(
+            catalog,
+            withFakeStops(FRIDAY),
+            undefined,
+            late,
+        );
+        expect(reach(timetable, { leave: "23:30" })).toEqual({
+            B: 1200,
+            C: 3000,
+        });
+    });
+
+    test("rides through a stop that the chosen date doesn't serve without listing it", async () => {
+        respond = (url) =>
+            Response.json(
+                file(
+                    url,
+                    url.includes("service-")
+                        ? {
+                              patterns: [
+                                  ride("HOME", "B", "24:40"),
+                                  ride("B", "C", "24:55"),
+                              ],
+                          }
+                        : {},
+                ),
+            );
+        const day = withFakeStops(serviceDay(catalog, "2026-12-19"));
+        const timetable = await loadTimetable(
+            catalog,
+            { ...day, stops: day.stops.filter(({ id }) => id !== "B") },
+            undefined,
+            early,
+        );
+        expect(reach(timetable, { leave: "0:30" })).toEqual({ C: 2100 });
+    });
+
+    test("fetches a service that runs on both dates once and applies it to each", async () => {
+        respond = (url) =>
+            Response.json(
+                file(
+                    url,
+                    url.includes("service-")
+                        ? {
+                              patterns: [
+                                  ride("HOME", "B", "0:40"),
+                                  ride("HOME", "C", "24:45"),
+                              ],
+                          }
+                        : {},
+                ),
+            );
+        const tuesday = withFakeStops(serviceDay(catalog, "2026-12-22"));
+        const timetable = await loadTimetable(
+            catalog,
+            tuesday,
+            undefined,
+            early,
+        );
+        expect(requests.sort()).toEqual([
+            "/live/times/platforms.json",
+            "/live/times/service-MT.json",
+            "/live/times/service-WK.json",
+        ]);
+        expect(reach(timetable, { leave: "0:30" })).toEqual({
+            B: 1200,
+            C: 1500,
+        });
+    });
+
+    test("adds a neighboring date only when the window touches it", async () => {
+        const hidingMinutes = 60;
+        const on = (departureMinutes: number) =>
+            servicesFor("2026-12-26", { departureMinutes, hidingMinutes });
+        expect(await on(4 * 60 - 1)).toEqual(["SA", "SU"]);
+        expect(await on(4 * 60)).toEqual(["SA"]);
+        expect(await on(22 * 60 + 45)).toEqual(["SA"]);
+        expect(await on(22 * 60 + 46)).toEqual(["SA", "SU"]);
+    });
+
+    test("follows holidays, schedule changes and the feed's first and last dates", async () => {
+        expect(await servicesFor("2026-12-24", late)).toEqual([
+            "MT",
+            "SU",
+            "WK",
+        ]);
+        expect(await servicesFor("2027-01-02", late)).toEqual([
+            "SA",
+            "SU_3883",
+        ]);
+        expect(await servicesFor("2027-01-03", early)).toEqual([
+            "SA",
+            "SU_3883",
+        ]);
+        expect(await servicesFor(catalog.validFrom, early)).toEqual(["SU"]);
+        expect(await servicesFor(catalog.validTo, late)).toEqual(["SA_3883"]);
+    });
+
+    test("leaves the catalog's cached day alone", async () => {
+        const day = serviceDay(catalog, "2026-12-26");
+        await loadTimetable(catalog, day, undefined, early);
+        expect(catalog.currentDay).toBe(day);
+    });
+});
+
 describe("loadTimetable", () => {
     test("requests the platforms and only that day's services", async () => {
         const weekday = await loadTimetable(
@@ -303,6 +475,15 @@ describe("loadTimetable", () => {
         ["a fractional dwell", { patterns: [[[1, 0, 0.5, 18, 1, 0], [0]]] }],
         ["an unknown platform", { patterns: [[[400, 0, 0], [0]]] }],
         ["no starts", { patterns: [[[1, 0, 0], []]] }],
+        ["patterns that aren't a list", { patterns: {} }],
+        [
+            "a clock that overflows",
+            { patterns: [[[1, 2 ** 31 - 1, 0, 18, 1, 0], [0]]] },
+        ],
+        [
+            "a start that overflows on the next date",
+            { patterns: [[[1, 0, 0], [2 ** 31 - 1]]] },
+        ],
         [
             "unsorted starts",
             {
@@ -320,18 +501,35 @@ describe("loadTimetable", () => {
         await expect(loadTimetable(catalog, SATURDAY)).rejects.toThrow();
     });
 
-    test("rejects a platform without coordinates", async () => {
+    test.each([
+        ["no latitude", ["X", null, LNG]],
+        ["a text longitude", ["X", 39.7, "-105"]],
+        ["a latitude off the globe", ["X", 397, LNG]],
+        ["a numeric id", [7, 39.7, LNG, "STATION"]],
+    ])("rejects a platform with %s", async (_, row) => {
         respond = (url) =>
             Response.json(
                 file(
                     url,
                     url.includes("platforms")
-                        ? { platforms: [...PLATFORMS, ["X", null, LNG]] }
+                        ? { platforms: [...PLATFORMS, row] }
                         : {},
                 ),
             );
-        await expect(loadTimetable(catalog, SATURDAY)).rejects.toThrow();
+        await expect(loadTimetable(catalog, SATURDAY)).rejects.toThrow(
+            "Malformed timetable platform",
+        );
     });
+
+    test.each([null, [], "times"])(
+        "rejects a file that holds %j",
+        async (body) => {
+            respond = () => Response.json(body);
+            await expect(loadTimetable(catalog, SATURDAY)).rejects.toThrow(
+                "not a timetable",
+            );
+        },
+    );
 
     test("rejects a missing file and a page served in its place", async () => {
         respond = (url) =>
@@ -375,6 +573,45 @@ describe("the published RTD timetable", () => {
             expect(reached.size).toBe(count);
         },
     );
+
+    test.each([
+        ["2026-12-19", "2026-12-18"],
+        ["2026-12-26", "2026-12-25"],
+        ["2027-01-03", "2027-01-02"],
+    ])(
+        "at 12:15 a.m. on %s rides the last trips of %s",
+        async (date, previous) => {
+            const day = serviceDay(catalog, date);
+            const window = { departureMinutes: 15, hidingMinutes: 60 };
+            const reached = reachableStops(
+                await loadTimetable(catalog, day, undefined, window),
+                { origin: UNION, ...window },
+            );
+            const lastTrips = reachableStops(
+                await loadTimetable(catalog, serviceDay(catalog, previous)),
+                { origin: UNION, departureMinutes: 1455, hidingMinutes: 60 },
+            );
+            const eligible = new Set(day.stops.map((stop) => stop.id));
+            expect(reached.size).toBeGreaterThan(100);
+            expect(reached).toEqual(
+                new Map([...lastTrips].filter(([id]) => eligible.has(id))),
+            );
+        },
+    );
+
+    test("ends every trip by 4 a.m. on the next date", () => {
+        for (const { id } of catalog.services) {
+            const { patterns }: { patterns: [number[], number[]][] } =
+                JSON.parse(readPublic(`/live/times/service-${id}.json`));
+            const ends = patterns.map(([calls, starts]) =>
+                calls.reduce(
+                    (end, value, i) => (i % 3 === 0 ? end : end + value),
+                    starts[starts.length - 1],
+                ),
+            );
+            expect(Math.max(...ends)).toBeLessThanOrEqual(at("28:00"));
+        }
+    });
 
     test("reaches the airport on the 10:15 A Line but not in 51 minutes", async () => {
         const timetable = await loadTimetable(catalog, SATURDAY);

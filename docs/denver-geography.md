@@ -24,7 +24,7 @@ Check the selected routes, holiday service, station counts, both starter borders
 
 ## Travel times
 
-The [timetable files](../public-live/live/times/) come from the same ZIP as the stop catalog. [`timetable.ts`](../src/live/setup/timetable.ts) reads them on the phone to list the stops a hider can reach before the hiding time ends. A date loads `platforms.json` and the services that `serviceDay` returns, so Christmas loads `service-SU.json`. Each file records the feed version and the ZIP checksum. The app rejects a file that doesn't match the loaded catalog.
+The [timetable files](../public-live/live/times/) come from the same ZIP as the stop catalog. [`timetable.ts`](../src/live/setup/timetable.ts) reads them on the phone to list the stops a hider can reach before the hiding time ends. A date loads `platforms.json` and the services that `serviceDay` returns, so Christmas loads `service-SU.json`. When the host chooses one departure time, a search near midnight also loads the services of the previous or next date. Each file records the feed version and the ZIP checksum. The app rejects a file that doesn't match the loaded catalog.
 
 `platforms.json` lists every stop and rail platform that a trip uses, with its own coordinates. A rail platform also names its station in the catalog. Each service file groups trips with the same stops and timing into a row of `[calls, starts]`:
 
@@ -38,7 +38,11 @@ The estimate follows these rules:
 - Walking time uses the straight-line distance times 1.23 at 1.25 m/s. It ignores the street layout, so a river, rail yard or highway can make the real walk longer.
 - A stop counts when a vehicle is scheduled to drop off there by the deadline. A stop within walking distance doesn't count unless a vehicle also reaches it in time.
 - Delays, cancellations and detours are not included.
-- Trips after midnight belong to the date they started on. A search before 3:09 a.m. misses the previous date's last trips. A search that runs past midnight misses trips from the next date.
+- Trips after midnight belong to the date they started on. A departure before 4 a.m. includes the previous date's last trips. The last one in this schedule ends at 3:09 a.m.
+- A search includes the next date's trips if the hiding time plus 15 minutes runs past midnight. The 15 minutes cover the later departures that the suggestions also score.
+- The feed's first date has no previous trips, and its last date has no next trips. A search without one chosen departure time uses only the trips of its own date.
+- A stop counts only if the catalog lists a drop-off there on the game's date. The hider can still change vehicles at other stops.
+- Neighboring dates are 24 hours apart. When the clocks change overnight, trips from the neighboring date can be an hour off.
 
 To refresh, import the stop catalog first. Then use the same ZIP:
 

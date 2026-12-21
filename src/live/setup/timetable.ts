@@ -1,10 +1,23 @@
-import type { Catalog, ServiceDay } from "@/live/transit";
+import { z } from "zod";
+
+import {
+    type Catalog,
+    dateProblem,
+    type ServiceDay,
+    serviceDay,
+} from "@/live/transit";
 
 const FOLDER = "/live/times";
 const FORMAT = "denver-timetable";
 const SCHEMA = 1;
 const PICKUP = 1;
 const DROP_OFF = 2;
+
+const DAY_MINUTES = 24 * 60;
+/** No trip runs later than this into the next calendar day. */
+const LAST_ARRIVAL_MINUTES = 4 * 60;
+/** Suggestions also score departures up to this much later. */
+const MAX_DELAY_MINUTES = 15;
 
 const MAX_VEHICLES = 3;
 const ORIGIN_METERS = 450;
@@ -14,6 +27,23 @@ const TRANSFER_SECONDS = 90;
 const DETOUR = 1.23;
 const WALK_METERS_PER_SECOND = 1.25;
 const METERS_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
+
+const fileSchema = z.object({
+    format: z.literal(FORMAT),
+    schema: z.literal(SCHEMA),
+    feedVersion: z.string(),
+    sha256: z.string(),
+    service: z.string().optional(),
+    platforms: z.array(z.unknown()).optional(),
+    patterns: z.array(z.unknown()).optional(),
+});
+const platformSchema = z
+    .tuple([
+        z.string(),
+        z.number().min(-90).max(90),
+        z.number().min(-180).max(180),
+    ])
+    .rest(z.string());
 
 type Point = { lat: number; lng: number };
 type Platform = Point & { stopId: string };
@@ -29,15 +59,20 @@ type Pattern = {
 
 export interface Timetable {
     date: string;
+    /** Stops where the catalog lets a hider get off on this date. */
+    destinations: ReadonlySet<string>;
     platforms: Platform[];
     patterns: Pattern[];
     transfers: Walk[][];
 }
 
-export interface ReachQuery {
-    origin: Point;
+export interface TravelWindow {
     departureMinutes: number;
     hidingMinutes: number;
+}
+
+export interface ReachQuery extends TravelWindow {
+    origin: Point;
 }
 
 function metersBetween(a: Point, b: Point): number {
@@ -60,12 +95,8 @@ async function fetchRows(
     const response = await fetch(url, { signal });
     if (!response.ok)
         throw new Error(`Could not load ${url} (${response.status})`);
-    const file = (await response.json()) as Record<string, unknown> | null;
-    if (
-        file?.format !== FORMAT ||
-        file.schema !== SCHEMA ||
-        file.service !== service
-    )
+    const { data: file } = fileSchema.safeParse(await response.json());
+    if (!file || file.service !== service)
         throw new Error(`${url} is not a timetable this app can read`);
     if (
         file.sha256 !== catalog.source.sha256 ||
@@ -73,26 +104,25 @@ async function fetchRows(
     )
         throw new Error(`${url} does not match the loaded RTD schedule`);
     const rows = service ? file.patterns : file.platforms;
-    if (!Array.isArray(rows) || rows.length === 0)
-        throw new Error(`${url} is empty`);
+    if (!rows?.length) throw new Error(`${url} is empty`);
     return rows;
 }
 
 function parsePlatform(row: unknown): Platform {
-    const [id, lat, lng, station = id] = Array.isArray(row) ? row : [];
-    if (
-        typeof station !== "string" ||
-        !Number.isFinite(lat) ||
-        !Number.isFinite(lng)
-    )
-        throw new Error("Malformed timetable platform");
+    const { data } = platformSchema.safeParse(row);
+    if (!data) throw new Error("Malformed timetable platform");
+    const [id, lat, lng, station = id] = data;
     return { stopId: station, lat, lng };
 }
 
 const isCount = (value: unknown): value is number =>
     typeof value === "number" && (value | 0) === value && value >= 0;
 
-function parsePattern(row: unknown, platformCount: number): Pattern {
+function parsePattern(
+    row: unknown,
+    platformCount: number,
+    dayOffset: number,
+): Pattern {
     const [calls, starts] = Array.isArray(row) ? row : [];
     if (
         !Array.isArray(calls) ||
@@ -110,7 +140,10 @@ function parsePattern(row: unknown, platformCount: number): Pattern {
         flags: new Uint8Array(length),
         arrivals: new Int32Array(length),
         departures: new Int32Array(length),
-        starts: Int32Array.from(starts),
+        starts: Int32Array.from(
+            starts,
+            (start: number) => start + dayOffset * DAY_MINUTES * 60,
+        ),
     };
     let clock = 0;
     for (let i = 0; i < length; i++) {
@@ -122,6 +155,8 @@ function parsePattern(row: unknown, platformCount: number): Pattern {
         pattern.arrivals[i] = clock += calls[i * 3 + 1];
         pattern.departures[i] = clock += calls[i * 3 + 2];
     }
+    if (!isCount(starts[starts.length - 1] + clock + DAY_MINUTES * 60))
+        throw new Error("Timetable pattern runs too long");
     return pattern;
 }
 
@@ -145,22 +180,51 @@ function findTransfers(platforms: Platform[]): Walk[][] {
     return transfers;
 }
 
+function serviceRuns(catalog: Catalog, day: ServiceDay, window?: TravelWindow) {
+    const runs = [{ serviceIds: day.serviceIds, dayOffset: 0 }];
+    function addNeighbor(dayOffset: number) {
+        const midnight = new Date(`${day.date}T00:00:00Z`);
+        midnight.setUTCDate(midnight.getUTCDate() + dayOffset);
+        const date = midnight.toISOString().slice(0, 10);
+        if (dateProblem(catalog, date)) return;
+        // The copy keeps this date from replacing the catalog's cached day.
+        const { serviceIds } = serviceDay({ ...catalog }, date);
+        runs.push({ serviceIds, dayOffset });
+    }
+    if (window) {
+        const { departureMinutes, hidingMinutes } = window;
+        if (departureMinutes < LAST_ARRIVAL_MINUTES) addNeighbor(-1);
+        if (departureMinutes + hidingMinutes + MAX_DELAY_MINUTES > DAY_MINUTES)
+            addNeighbor(1);
+    }
+    return runs;
+}
+
+/** Pass `window` to include trips from the dates before and after that it touches. */
 export async function loadTimetable(
     catalog: Catalog,
     day: ServiceDay,
     signal?: AbortSignal,
+    window?: TravelWindow,
 ): Promise<Timetable> {
+    const runs = serviceRuns(catalog, day, window);
+    const ids = [...new Set(runs.flatMap((run) => run.serviceIds))];
     const [platformRows, ...services] = await Promise.all([
         fetchRows(catalog, signal),
-        ...day.serviceIds.map((id) => fetchRows(catalog, signal, id)),
+        ...ids.map((id) => fetchRows(catalog, signal, id)),
     ]);
     const platforms = platformRows.map(parsePlatform);
     return {
         date: day.date,
+        destinations: new Set(day.stops.map((stop) => stop.id)),
         platforms,
-        patterns: services
-            .flat()
-            .map((row) => parsePattern(row, platforms.length)),
+        patterns: runs.flatMap(({ serviceIds, dayOffset }) =>
+            serviceIds.flatMap((id) =>
+                services[ids.indexOf(id)].map((row) =>
+                    parsePattern(row, platforms.length, dayOffset),
+                ),
+            ),
+        ),
         transfers: findTransfers(platforms),
     };
 }
@@ -180,7 +244,7 @@ export function reachableStops(
     timetable: Timetable,
     query: ReachQuery,
 ): Map<string, number> {
-    const { platforms, patterns, transfers } = timetable;
+    const { destinations, platforms, patterns, transfers } = timetable;
     const departure = query.departureMinutes * 60;
     const deadline = departure + query.hidingMinutes * 60;
     const arrived = new Float64Array(platforms.length).fill(Infinity);
@@ -234,6 +298,7 @@ export function reachableStops(
     arrived.forEach((arrival, index) => {
         if (arrival === Infinity) return;
         const { stopId } = platforms[index];
+        if (!destinations.has(stopId)) return;
         const elapsed = arrival - departure;
         if (elapsed < (reachable.get(stopId) ?? Infinity))
             reachable.set(stopId, elapsed);
