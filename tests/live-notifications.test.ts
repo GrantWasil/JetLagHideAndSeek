@@ -470,13 +470,13 @@ function openPhone(start: Prefs) {
         prefs = next;
         show(next);
     };
-    function Phone() {
+    function Phone({ serverKey }: { serverKey: string | null }) {
         const [current, setCurrent] = useState(start);
         show = setCurrent;
         alerts = useAlerts(
             api as unknown as GameApi,
             INVITE,
-            SERVER_KEY,
+            serverKey,
             current,
             savePrefs,
         );
@@ -499,7 +499,8 @@ function openPhone(start: Prefs) {
         api,
         prefs: () => prefs,
         state: () => alerts.state,
-        open: () => step(() => root.render(createElement(Phone))),
+        open: (serverKey: string | null = SERVER_KEY) =>
+            step(() => root.render(createElement(Phone, { serverKey }))),
         turnOn: () => step(() => alerts.turnOn()),
         turnOff: () => step(() => alerts.turnOff()),
         rename: (name: string) => step(() => savePrefs({ ...prefs, name })),
@@ -513,6 +514,24 @@ function openPhone(start: Prefs) {
 describe("useAlerts", () => {
     beforeEach(() => {
         vi.useFakeTimers();
+    });
+
+    test("while the phone is checking a configured server, it does not report a missing key", async () => {
+        const env = install({ permission: "granted" });
+        const ready = later();
+        env.serviceWorker.getRegistration.mockImplementationOnce(async () => {
+            await ready.promise;
+            return env.registration;
+        });
+        const phone = openPhone({ deviceId: DEVICE, alerts: false });
+        await phone.open(null);
+        expect(phone.state()).toBe("no-key");
+        await phone.open();
+        expect(phone.state()).toBe("working");
+        ready.answer();
+        await phone.wait(0);
+        expect(phone.state()).toBe("off");
+        await phone.leave();
     });
 
     test("opening a game with alerts on re-registers this phone without asking again", async () => {
@@ -545,7 +564,7 @@ describe("useAlerts", () => {
         expect(phone.prefs()).toEqual({ deviceId: DEVICE, alerts: false });
     });
 
-    test("leaving the game while the subscription is being saved keeps alerts off on this phone", async () => {
+    test("leaving while a subscription is being saved removes it after the server responds", async () => {
         install({ permission: "granted" });
         const phone = openPhone({ deviceId: DEVICE, alerts: false });
         await phone.open();
@@ -556,9 +575,14 @@ describe("useAlerts", () => {
         });
         await phone.turnOn();
         await phone.leave();
+        expect(phone.api.unsubscribe).not.toHaveBeenCalled();
         stored.answer();
         await phone.wait(0);
         expect(phone.prefs()).toEqual({ deviceId: DEVICE, alerts: false });
+        expect(phone.api.unsubscribe).toHaveBeenCalledExactlyOnceWith(
+            INVITE,
+            DEVICE,
+        );
     });
 
     test("leaving the game while alerts re-register never saves the subscription again", async () => {
