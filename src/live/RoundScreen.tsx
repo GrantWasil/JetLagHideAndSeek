@@ -56,6 +56,7 @@ import {
     emptyReply,
     type ReplyDraft,
 } from "@/live/play/reply";
+import { ReplyPhoto } from "@/live/play/ReplyPhoto";
 import {
     formatCount,
     formatMiles,
@@ -784,6 +785,17 @@ export function RoundScreen({
                                 candidate={candidate}
                                 pending={pending}
                                 answered={answered}
+                                answeredPhoto={
+                                    answered && (
+                                        <ReplyPhoto
+                                            round={view.roundNumber}
+                                            seq={answered.seq}
+                                            team={hiders}
+                                            photoIds={photoSet}
+                                            loadPhoto={loadPhoto}
+                                        />
+                                    )
+                                }
                                 answerProblem={answerProblem}
                                 actions={actions}
                                 hidePicker={

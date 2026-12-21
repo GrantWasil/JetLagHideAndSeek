@@ -193,3 +193,176 @@ test("the creator can recover a lost response and a bad invite without losing ei
     await page.reload();
     await expect(game).toBeVisible();
 });
+
+const button = (phone: Page, name: string) =>
+    phone.getByRole("button", { name, exact: true });
+
+function tab(phone: Page, name: "Plan" | "Play" | "History") {
+    return phone.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+}
+
+async function confirm(phone: Page, name: string) {
+    const dialog = phone.getByRole("alertdialog");
+    await expect(dialog).toHaveCount(1);
+    await dialog.getByRole("button", { name, exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+}
+
+test("four independent players rehearse a timed round and swap on their original links", async ({
+    page: hider,
+    browser,
+    baseURL,
+}) => {
+    await prepareGame(hider);
+    const started = hider.waitForRequest("**/api/games");
+    await create(hider).click();
+    await confirm(hider, "Create game");
+    const { tokens, gameId } = (await started).postDataJSON() as CreateRequest;
+    await button(hider, "I'm on Team A").click();
+    await button(hider, "Open Team A anyway").click();
+
+    const join = async (token: string) => {
+        const phone = await browser.newPage({ baseURL });
+        await stubTiles(phone);
+        await phone.goto(`/#join=${gameId}.${token}`);
+        await expect(phone.locator(".play-top")).toBeVisible();
+        expect(new URL(phone.url()).hash).toBe("");
+        return phone;
+    };
+    const [partner, seeker, other] = await Promise.all([
+        join(tokens.a),
+        join(tokens.b),
+        join(tokens.b),
+    ]);
+    const phones = [hider, partner, seeker, other];
+    const sent: string[] = [];
+    for (const phone of phones)
+        phone.on("request", (request) => {
+            if (request.url().endsWith("/commands"))
+                sent.push(request.postDataJSON().command.type);
+        });
+    try {
+        await button(hider, "Start hiding").click();
+        await confirm(hider, "Cancel");
+        expect(sent).toEqual([]);
+        await button(hider, "Start hiding").click();
+        await confirm(hider, "Start hiding");
+        await expect(partner.getByRole("timer")).toContainText(
+            "Hiding ends in",
+        );
+        await partner.getByLabel("Find your hiding stop").fill("Union Station");
+        await partner
+            .getByRole("button", { name: /^Union Station/ })
+            .first()
+            .click();
+        await button(partner, "I'm here").click();
+        await confirm(partner, "I'm here");
+        await expect(
+            hider.getByText("Your hiding stop", { exact: true }),
+        ).toBeVisible();
+        await other.reload();
+        await expect(other.getByRole("timer")).toContainText("Hiding ends in");
+        await expect(other.getByText("Your hiding stop")).toHaveCount(0);
+
+        await tab(seeker, "Plan");
+        await seeker.getByRole("textbox", { name: "Distance" }).fill("2");
+        await seeker.getByRole("button", { name: /^Inside/ }).click();
+        await button(seeker, "Save trial").click();
+        await expect(seeker.locator(".play-count strong")).toHaveText("9");
+        await expect(other.locator(".play-count strong")).toHaveText("31");
+        await tab(other, "Plan");
+        await other.getByRole("textbox", { name: "Distance" }).fill("4");
+        await other.getByRole("button", { name: /^Outside/ }).click();
+        await expect(other.locator(".play-count strong")).toHaveText("13");
+        await expect(button(seeker, "Send question")).toHaveAttribute(
+            "aria-disabled",
+            "true",
+        );
+        await expect(seeker.getByRole("timer")).toContainText("Seeking for", {
+            timeout: 75000,
+        });
+
+        await button(seeker, "Send question").click();
+        await button(other, "Send question").click();
+        await expect(other.getByRole("alertdialog")).toBeVisible();
+        expect(sent).toEqual(["start", "lock"]);
+        await confirm(seeker, "Send question");
+        await expect(other.getByRole("alertdialog")).toContainText(
+            "nothing was sent",
+        );
+        await confirm(other, "Back");
+        await expect(
+            hider.getByText("New question 1 from Team B.", { exact: true }),
+        ).toHaveCount(1);
+        await expect(hider.getByText("Suggested: Inside.")).toBeVisible();
+        await hider.getByRole("radio", { name: /^Outside/ }).check();
+        await expect(
+            partner.getByRole("radio", { name: /^Inside/ }),
+        ).toBeChecked();
+        await hider.getByLabel("Note (optional)").fill("On the platform");
+        await hider
+            .locator('input[type="file"]')
+            .setInputFiles("tests/live-play-fixtures/iphone-15.jpg");
+        await expect(
+            hider.getByRole("img", { name: "The photo you will send" }),
+        ).toBeVisible();
+        await button(hider, "Send answer").click();
+        await expect(hider.getByRole("alertdialog")).toContainText("Outside");
+        await confirm(hider, "Cancel");
+        expect(sent).toEqual(["start", "lock", "ask"]);
+        await button(hider, "Send answer").click();
+        await confirm(hider, "Send answer");
+        await expect(seeker.locator(".play-notices")).toContainText(
+            "Team A answered question 1: Outside.",
+        );
+        await expect(seeker.locator(".play-count strong")).toHaveText("24");
+        await expect(seeker.locator(".play-tabpanel")).toContainText(
+            "On the platform",
+        );
+        await button(seeker, "Show photo").click();
+        const photo = seeker.getByRole("img", {
+            name: "Photo from Team A for question 1",
+        });
+        await expect(photo).toBeVisible();
+        await expect
+            .poll(() =>
+                photo.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+            )
+            .toBeGreaterThan(100);
+        await expect(partner.locator(".play-notices")).toContainText(
+            "A teammate answered question 1",
+        );
+        await expect(button(partner, "Answer")).toHaveCount(0);
+
+        await tab(other, "Play");
+        await button(other, "Found").click();
+        await confirm(other, "Found");
+        await expect(partner.getByRole("timer")).toContainText("Found after");
+        const time = await partner.locator(".play-top__time").innerText();
+        await button(partner, "Swap roles").click();
+        await confirm(partner, "Swap roles");
+        for (const phone of phones)
+            await expect(
+                phone.getByText("Round 2", { exact: true }),
+            ).toBeVisible();
+        await seeker.reload();
+        await expect(button(seeker, "Start hiding")).toBeVisible();
+        await expect(
+            hider.getByRole("heading", { name: "Team A · Seeking" }),
+        ).toBeVisible();
+        await tab(seeker, "History");
+        await expect(seeker.locator(".play-round summary")).toContainText(
+            `found after ${time}`,
+        );
+        expect(sent).toEqual([
+            "start",
+            "lock",
+            "ask",
+            "answer",
+            "finish",
+            "swap",
+        ]);
+    } finally {
+        await Promise.all([partner.close(), seeker.close(), other.close()]);
+    }
+});

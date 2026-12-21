@@ -25,11 +25,13 @@ function ExchangeCard({
     exchange,
     atlas,
     title,
+    photo,
     onShow,
 }: {
     exchange: ExchangeRecord;
     atlas: Atlas;
     title: string;
+    photo?: ReactNode;
     onShow: () => void;
 }) {
     const text = describe(exchange.question, atlas);
@@ -52,6 +54,7 @@ function ExchangeCard({
                     {exchange.askedBy ? ` by ${exchange.askedBy}` : ""}
                 </p>
             )}
+            {photo}
             {exchange.question.kind === "manual" ? null : (
                 <button type="button" className="play-link" onClick={onShow}>
                     <MapPin aria-hidden size={14} />
@@ -94,6 +97,7 @@ export function PlayTab({
     candidate,
     pending,
     answered,
+    answeredPhoto,
     answerProblem,
     actions,
     hidePicker,
@@ -111,6 +115,7 @@ export function PlayTab({
     candidate: BoardStop | undefined;
     pending: ExchangeRecord | undefined;
     answered: ExchangeRecord | undefined;
+    answeredPhoto: ReactNode;
     answerProblem: string | null;
     actions: PlayActions;
     hidePicker: ReactNode;
@@ -284,6 +289,7 @@ export function PlayTab({
                         ) : answered ? (
                             <ExchangeCard
                                 exchange={answered}
+                                photo={answeredPhoto}
                                 atlas={atlas}
                                 title={`${hiders} answered question ${answered.seq}`}
                                 onShow={() => actions.show(answered.seq)}
