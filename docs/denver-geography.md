@@ -1,41 +1,44 @@
-# Denver geography for the Live map
+# Denver map data
 
-The Live map answers area and landmark questions from two static files in `public-live/live`. A phone downloads each file once and does every lookup locally. Looking up a place does not send player coordinates to a geocoder. A sent question can include the reference point the seeker chose. Map tiles show the tile provider which part of the map the player is viewing.
+The live app uses a dated RTD schedule, Census boundaries and OpenStreetMap landmarks. It loads each file from the same origin as the app. Place lookups run on the player's phone. Pan and zoom still request [OpenStreetMap tiles](https://operations.osmfoundation.org/policies/tiles/) for the visible area. A sent question can include the reference points the seeker chooses.
 
-## Areas: `public-live/live/denver-areas.json`
+## Transit
 
-- **Source.** U.S. Census Bureau TIGERweb. Counties come from `State_County/MapServer/1`, which describes itself as the January 1, 2026 vintage. Incorporated places come from `Places_CouSub_ConCity_SubMCD/MapServer/4`. Both queries ran on 2026-12-21 for Colorado (`STATE='08'`) features that intersect the envelope `-105.9,39.15,-104.2,40.4`. The file's `metadata` records the full query URLs and the SHA-256 of each downloaded response.
-- **License.** U.S. government work in the public domain. Credit the U.S. Census Bureau, TIGERweb.
-- **Processing.** Geometries become MultiPolygons, coordinates are rounded to 5 decimals (about 1 m), and each feature stores its bbox. The file has 15 counties and 76 places. It is 1.29 MB raw, 322 KB gzip and 182 KB brotli.
-- **Coverage.** The coverage is the query envelope. Every place that touches the envelope is in the file. So a point inside the envelope that falls in no place is unincorporated and belongs to `Uninc. <County>` (ADR 0002). A point outside the envelope, or too close to its edge, is `uncovered`.
+[RTD's GTFS schedule](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs) supplies [the local stop catalog](../public-live/live/rtd.json), subject to [RTD's terms](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs-realtime-license-agreement). RTD retains the rights to its data. This app is independent of RTD. The schedule in this build runs from September 27, 2026 through March 27, 2027. The catalog records the original download URL, checksum, feed version and timezone.
 
-## Landmarks: `public-live/live/denver-landmarks.json`
+- The service date uses Denver time. Weekday patterns, holiday exceptions and the [January 3 service change](https://www.rtd-denver.com/service-changes/final-january-27-service-changes) can change which lines and stops are available.
+- To qualify, the stop center must be on or inside the border and accept a scheduled passenger drop-off on a selected line that day. RTD rail platforms with a common parent count as one station. Bus stops and gates keep separate stop IDs. Excluding one stop does not exclude another with the same name.
+- For a shared-route question, the game compares all active lines serving the two eligible stops. The setup filter determines where a player may hide.
+- The starter borders are examples. Small uses seven straight edges around 31 central stations. The closest station is about 503 m from the border. Medium uses the original [Denver area](adr/0001-denver-only-tuning.md). The app flags stops where a zone might extend beyond the border and leaves eligibility up to the group.
 
-- **Source.** OpenStreetMap, from Geofabrik's `colorado-261220.osm.pbf` (replication timestamp 2026-12-20T21:21:20Z). Its MD5 `631277af978af652e6aea7bf82e703b9` matched the publisher's `.md5` file.
-- **License.** © OpenStreetMap contributors, under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). This file is a derivative database under the ODbL. The repository's MIT license does not cover it. It is public at `/live/denver-landmarks.json`. Every screen that shows a landmark answer or choice must show `LandmarkSet.attribution` and link its `licenseUrl`, `copyrightUrl` and `dataUrl`.
-- **Content.** Each place has a name (`name:en`, else `name`) and one position, sorted into the ten protocol categories. The source tags include `amenity=cinema|hospital|library`, `diplomatic=consulate` (honorary consuls excluded), `leisure=golf_course|park`, `natural=peak` and `tourism=museum|theme_park|zoo`. Aquariums are left out because the protocol has no aquarium category. A position is the OSM node, or the bbox center of a way or area, which matches Overpass `out center` in the original map. Places with the same category and name (ignoring case and punctuation) within 150 m are merged. The file keeps 2,944 places inside the same envelope as the Census file. It is 126 KB raw and 42 KB gzip.
-- **Limits.** OSM is community-mapped. The file is neither complete nor authoritative.
+To refresh, review RTD's current terms, get the schedule ZIP and pass the actual download URL. Use the schedule that includes the dates you plan to play. The importer reads the local ZIP. To compare releases before replacing the catalog, write the first result to a temporary file.
 
-## Refresh
+```sh
+python3 -I scripts/import-rtd.py "$RTD_ZIP" public-live/live/rtd.json --source-url "$RTD_URL"
+python3 -I -B scripts/test_import_rtd.py
+pnpm exec vitest run tests/live-transit.test.ts tests/live-board.test.ts
+```
 
-1. Download the two TIGERweb queries from `metadata.sources[].query` and a new Geofabrik Colorado extract. Check the extract against the publisher's `.md5`.
-2. Build each file. The script reads only local files.
+Check the selected routes, holiday service, station counts, both starter borders and the validity range against the new source before updating date-specific test expectations. Existing games keep their frozen board.
 
-    ```sh
-    python3 scripts/import-geography.py areas counties.geojson places.geojson YYYY-MM-DD
-    uv run --no-project --with osmium==4.4.0 python scripts/import-geography.py landmarks colorado-YYMMDD.osm.pbf
-    ```
+## Areas
 
-3. Update `EXTRACT_URL` in the script when the extract name changes. Run each command twice and confirm that the outputs are byte-identical.
-4. Run `pnpm vitest run tests/live-geography.test.ts`. The tests pin counts, dates and known places, so a refresh will fail them until you have reviewed and updated those values.
+The [U.S. Census Bureau's TIGERweb](https://www.census.gov/data/developers/data-sets/TIGERweb-map-service.html) provides the [public domain county and incorporated place boundaries](../public-live/live/denver-areas.json). The file records the full queries, download date and SHA-256 digests. The Colorado slice includes 15 counties and 76 incorporated places that intersect the rectangle from 105.9°W, 39.15°N to 104.2°W, 40.4°N. Each feature uses multipolygons rounded to five decimal places and a bounding box.
 
-## Using `src/live/geography.ts`
+A location inside a county and outside every incorporated place gets an unincorporated label for that county, following [the Denver area convention](adr/0002-admin-zones-county-osm-municipality-custom.md). Close to a boundary the lookup returns possible areas. The margin is at least 30 meters and expands to account for an uncertain position. At the edge of the source rectangle, the app may have insufficient coverage.
 
-- `loadAreas()` and `loadLandmarks()` fetch and validate each file once. After a failure, the next call fetches again. `parseAreas` and `parseLandmarks` take the parsed JSON directly, for tests and tools.
-- `findArea(areas, "county" | "municipality", point)` returns one of three statuses. `inside` means one exact area. `border` lists every area within the margin. `uncovered` means the file cannot answer.
-- The margin is 30 m, or `point.accuracyMeters` if that is larger. For a GPS fix, pass `GeolocationCoordinates.accuracy`. Stops on a boundary road sit 10–20 m from the line, so they come back as `border` (415 of 7,448 RTD stop locations for counties and 827 for municipalities).
-- `matchArea`, `matchNearestLandmark` and `measureNearestLandmark` return a protocol answer code or `undefined`. `undefined` means the app suggests nothing and the player answers by hand. A hider must confirm a suggestion before sending it. For measuring, `closer` means the hider is closer to their nearest landmark than the seeker is to theirs.
-- `nearestLandmark` returns `uncovered` when a place outside the file's bounds could be closer. It also lists every landmark within twice the margin of the nearest, so a near tie never gives a confident match. Two places that share a name more than 1 km apart never match.
-- `filterLandmarks(set, keep)` applies the game's play boundary. Landmarks outside the boundary do not count.
-- `tentacleChoices(set, category, center, miles)` returns up to 12 named choices, nearest first, with names made unique for the protocol. Otherwise it returns `none`, `too-many` or `uncovered`.
-- `areaGeometry(areas, area)` returns a MultiPolygon for a map overlay. Unincorporated areas are computed as the county minus its places, so compute them on demand.
+## Landmarks
+
+The [landmark data](../public-live/live/denver-landmarks.json) © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) comes from [Geofabrik's Colorado extract](https://download.geofabrik.de/north-america/us/colorado.html) dated December 20, 2026. It is a derivative database under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/), separate from the repository's software license. The deployed download path is `/live/denver-landmarks.json`.
+
+The extract holds 2,944 named cinemas, consulates, golf courses, hospitals, libraries, museums, parks, peaks, theme parks and zoos. It uses the mapped node or the center of a feature's bounding box. The importer merges same-category name matches within 150 m, ignoring case and punctuation. This community data can miss places. Only landmarks within the game's boundary count. Near a tie or where coverage ends, the hider may have to choose the answer manually.
+
+To refresh, download the two queries stored under `metadata.sources` in the areas file. Get the Colorado extract, check its publisher checksum and set `EXTRACT_URL` in the importer to the matching archive URL before running it. Use the Census retrieval date in YYYY-MM-DD format.
+
+```sh
+python3 scripts/import-geography.py areas counties.geojson places.geojson "$DOWNLOAD_DATE"
+uv run --no-project --with osmium==4.4.0 python scripts/import-geography.py landmarks "$COLORADO_PBF"
+pnpm exec vitest run tests/live-geography.test.ts
+```
+
+Refresh between games. Current area and landmark lookups on each phone use the files from the deployed build. Compare counts, example locations, attribution and margins with the previous version before updating the tests.
