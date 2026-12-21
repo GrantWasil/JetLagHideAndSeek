@@ -147,9 +147,29 @@ describe("saved links", () => {
         expect(player.tabCreation()).toBeNull();
         expect(player.tabInvite()).toEqual(invites.b);
         expect(openStore(local, memory()).savedCreation()).toEqual(creation);
-        creator.forgetCreation();
+        creator.forgetCreation(creation.request.gameId);
         expect(creator.tabCreation()).toBeNull();
         expect(creator.savedCreation()).toBeNull();
+    });
+
+    test("joining one game keeps another tab's unshared invitations recoverable", () => {
+        const local = memory();
+        const creator = openStore(local, memory());
+        const another = openStore(local, memory());
+        const first = {
+            request: newCreateRequest(setup, crypto),
+            created: true,
+        };
+        const second = {
+            request: newCreateRequest(setup, crypto),
+            created: true,
+        };
+        creator.saveCreation(first);
+        another.saveCreation(second);
+        creator.forgetCreation(first.request.gameId);
+        expect(creator.tabCreation()).toBeNull();
+        expect(another.tabCreation()).toEqual(second);
+        expect(openStore(local, null).savedCreation()).toEqual(second);
     });
 
     test("leaving forgets only the link that was left", () => {

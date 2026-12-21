@@ -215,14 +215,6 @@ export default function App() {
         return () => window.removeEventListener("hashchange", onHash);
     }, [go, openInvite]);
 
-    useEffect(() => {
-        if (route.screen !== "game") return;
-        store.saveInvite(route.invite);
-        if (store.savedCreation()?.request.gameId === route.invite.gameId) {
-            store.forgetCreation();
-        }
-    }, [route, store]);
-
     const runCreate = useCallback(
         (request: CreateRequest, review: Review, now: boolean) => {
             setCreateError(undefined);
@@ -237,7 +229,7 @@ export default function App() {
                     pending?.request.gameId === request.gameId &&
                     !pending.created
                 ) {
-                    store.forgetCreation();
+                    store.forgetCreation(request.gameId);
                 }
                 if (now) setRoute({ screen: "setup" });
             });
@@ -275,7 +267,7 @@ export default function App() {
                         catalog={catalog.catalog}
                         onCreate={onCreate}
                         onJoin={() => setJoinOpen(true)}
-                        creating={dialog !== null}
+                        creating={dialog?.stage === "sending"}
                         error={createError}
                     />
                 ) : catalog.status === "loading" ? (
@@ -323,10 +315,9 @@ export default function App() {
                 <Handoff
                     request={route.request}
                     saving={store.saving}
-                    onOpen={(team) => {
-                        store.forgetCreation();
-                        openInvite(teamInvites(route.request)[team]);
-                    }}
+                    onOpen={(team) =>
+                        openInvite(teamInvites(route.request)[team])
+                    }
                 />
             );
             break;
@@ -356,7 +347,7 @@ export default function App() {
                                 className="secondary"
                                 disabled={dialog !== null}
                                 onClick={() => {
-                                    store.forgetCreation();
+                                    store.forgetCreation(route.request.gameId);
                                     go({ screen: "setup" });
                                 }}
                             >
@@ -509,11 +500,13 @@ function GameScreen(props: GameScreenProps) {
 
     useEffect(() => {
         if (!team || !random) return;
+        store.saveInvite(invite);
+        store.forgetCreation(invite.gameId);
         const existing = store.prefs(invite.gameId, team);
         const next = existing ?? { deviceId: randomId(random), alerts: false };
         if (!existing) store.savePrefs(invite.gameId, team, next);
         setPrefs(next);
-    }, [team, invite.gameId, store, random]);
+    }, [team, invite, store, random]);
 
     const isReady = ready !== null;
     useEffect(() => {

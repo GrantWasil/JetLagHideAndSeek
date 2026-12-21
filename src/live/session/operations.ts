@@ -96,7 +96,7 @@ export function createOperation(
             }
             const message = failureText(result.failure);
             if (result.failure.kind === "rejected") {
-                store.forgetCreation();
+                store.forgetCreation(request.gameId);
                 return { kind: "failed", message };
             }
             return { kind: "retry", message };
@@ -106,8 +106,8 @@ export function createOperation(
 
 const DAY = new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
-    weekday: "long",
-    month: "long",
+    weekday: "short",
+    month: "short",
     day: "numeric",
 });
 
@@ -117,10 +117,10 @@ const plural = (count: number, word: string) =>
 export function createReview(setup: Setup, stops?: number): Review {
     const size = setup.size === "small" ? "Small" : "Medium";
     const day = DAY.format(new Date(`${setup.date}T12:00:00Z`));
-    const eligible = stops === undefined ? "" : ` and ${plural(stops, "stop")}`;
+    const eligible = stops === undefined ? "" : ` · ${plural(stops, "stop")}`;
     return {
         title: "Create this game?",
-        detail: `${size} game for ${day} with ${plural(setup.routeIds.length, "line")}${eligible}, a ${setup.hidingMinutes}-minute hiding period and ${setup.radiusMiles}-mile hiding zones. The date, border, lines and stops are locked once the game exists, and both teams play on the same board. Next you get one invite link for each team.`,
+        detail: `${size} · ${day}\n${plural(setup.routeIds.length, "line")}${eligible} · ${setup.radiusMiles} mi zones\n${setup.hidingMinutes}-minute hiding period\n\nThis locks the settings, border and stops for both teams. You’ll get one invite link for each team.`,
         confirm: "Create game",
     };
 }

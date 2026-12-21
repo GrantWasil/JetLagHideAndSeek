@@ -72,10 +72,7 @@ export function ShareLink({ url, team, onShared }: ShareLinkProps) {
                     <button
                         type="button"
                         className="secondary"
-                        onClick={() => {
-                            setShown(true);
-                            onShared?.();
-                        }}
+                        onClick={() => setShown(true)}
                     >
                         <Link2 size={18} aria-hidden />
                         Show link

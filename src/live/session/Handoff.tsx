@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { CreateRequest } from "@/live/api";
 import type { TeamId } from "@/live/protocol";
@@ -28,6 +28,11 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
         b: false,
     });
     const [pending, setPending] = useState<TeamId | null>(null);
+    const choice = useRef<HTMLElement>(null);
+
+    useEffect(() => {
+        if (pending) choice.current?.scrollIntoView({ block: "nearest" });
+    }, [pending]);
 
     function open(team: TeamId) {
         if (shared[other(team)] || pending === team) onOpen(team);
@@ -37,9 +42,8 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
     return (
         <Page title="Send each team its link">
             <p>
-                Each link works like a password: anyone who has it can act for
-                that team. Send Team A&apos;s link only to Team A, and Team
-                B&apos;s only to Team B.
+                Anyone with a link can play for that team. Share each link
+                privately with everyone on that team.
             </p>
             {!saving && (
                 <p className="live-message" data-tone="warning">
@@ -59,23 +63,26 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
                     <ShareLink
                         url={inviteLink(window.location.origin, invites[team])}
                         team={teamName(team)}
-                        onShared={() =>
+                        onShared={() => {
                             setShared((current) => ({
                                 ...current,
                                 [team]: true,
-                            }))
-                        }
+                            }));
+                            setPending((current) =>
+                                current === other(team) ? null : current,
+                            );
+                        }}
                     />
                 </section>
             ))}
             <section
+                ref={choice}
                 className="live-section"
                 aria-labelledby="live-handoff-open"
             >
                 <h2 id="live-handoff-open">Which team are you on?</h2>
                 <p className="live-muted">
-                    This phone keeps only the team you open. The other link
-                    won&apos;t be shown here again.
+                    After you join, this phone keeps only your team&apos;s link.
                 </p>
                 {pending && (
                     <p
@@ -83,9 +90,8 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
                         data-tone="warning"
                         role="alert"
                     >
-                        You haven&apos;t shared {teamName(other(pending))}
-                        &apos;s link yet. Share it first. If it gets lost,
-                        you&apos;ll need to create a new game.
+                        Save {teamName(other(pending))}&apos;s link first. If
+                        everyone loses it, you&apos;ll need a new game.
                     </p>
                 )}
                 <div className="live-page-actions">
@@ -94,7 +100,9 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
                             key={team}
                             type="button"
                             className={
-                                pending === team ? "primary" : "secondary"
+                                pending === team
+                                    ? "secondary live-danger"
+                                    : "secondary"
                             }
                             onClick={() => open(team)}
                         >

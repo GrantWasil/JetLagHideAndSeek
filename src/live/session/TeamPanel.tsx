@@ -120,9 +120,8 @@ export function TeamPanel(props: TeamPanelProps) {
                         >
                             <h3 id="live-device-heading">Other phones</h3>
                             <p className="live-muted">
-                                There are no accounts. Your team link is the
-                                sign-in: open it on each phone, or paste it with
-                                Join a game in a Home Screen app.
+                                Open your team link on each phone. In the Home
+                                Screen app, tap Join game and paste the link.
                             </p>
                             <div className="live-row">
                                 <button

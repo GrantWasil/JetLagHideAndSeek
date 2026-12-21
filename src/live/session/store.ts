@@ -40,7 +40,7 @@ export interface Store {
     tabCreation(): Creation | null;
     savedCreation(): Creation | null;
     saveCreation(creation: Creation): void;
-    forgetCreation(): void;
+    forgetCreation(gameId: string): void;
     prefs(gameId: string, team: TeamId): Prefs | null;
     savePrefs(gameId: string, team: TeamId, prefs: Prefs): void;
 }
@@ -106,9 +106,13 @@ export function openStore(
             write(session, KEY.creation, creation);
             write(local, KEY.creation, creation);
         },
-        forgetCreation() {
-            remove(session, KEY.creation);
-            remove(local, KEY.creation);
+        forgetCreation(gameId) {
+            for (const storage of [session, local]) {
+                const creation = read(storage, KEY.creation, creationSchema);
+                if (creation?.request.gameId === gameId) {
+                    remove(storage, KEY.creation);
+                }
+            }
         },
         prefs: (gameId, team) =>
             read(local, KEY.prefs(gameId, team), prefsSchema),
