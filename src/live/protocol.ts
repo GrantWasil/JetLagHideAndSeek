@@ -181,7 +181,7 @@ export const questionSchema = z
 export type Question = z.infer<typeof questionSchema>;
 export type QuestionKind = Question["kind"];
 
-const ANSWER_CODES = {
+export const ANSWER_CODES = {
     radius: ["inside", "outside"],
     thermometer: ["hotter", "colder"],
     matching: ["same", "different"],
