@@ -28,7 +28,13 @@ import {
     type SetupAction,
     type SetupState,
     stopsInside,
+    suggestionChanges,
 } from "@/live/setup/draft";
+import {
+    planSuggestion,
+    type SuggestForm,
+    suggestForm,
+} from "@/live/setup/suggest-request";
 import { parseCatalog, serviceDay } from "@/live/transit";
 
 const catalog = parseCatalog(
@@ -263,6 +269,245 @@ describe("setup draft", () => {
             ),
         );
         expect(preview.stops.length).toBe(inside.length);
+    });
+});
+
+describe("suggested stops", () => {
+    const day = serviceDay(catalog, DAY);
+    const routeIds = day.routes.map((route) => route.id);
+    const inside = stopsInside(day.stops, MEDIUM_BOUNDARY).map(({ id }) => id);
+    const picks = inside.filter((_, i) => i % 40 === 0);
+    const unpicked = inside.filter((_, i) => i % 40 !== 0);
+    const suggest: SetupAction = { type: "suggest", stopIds: picks, routeIds };
+
+    const then = (state: SetupState, ...actions: SetupAction[]) =>
+        actions.reduce(
+            (current, action) => reduceSetup(catalog, current, action),
+            state,
+        );
+    const inGame = (state: SetupState) =>
+        previewBoard(catalog, previewSetup(catalog, state))
+            .stops.map(({ id }) => id)
+            .sort();
+    const plan = (state: SetupState, form: Partial<SuggestForm> = {}) =>
+        planSuggestion(catalog, state, {
+            ...suggestForm(state.draft.size),
+            ...form,
+        });
+    function planned(state: SetupState, form?: Partial<SuggestForm>) {
+        const result = plan(state, form);
+        if (!result.ok) throw new Error(result.text);
+        return { ...result, input: result.request.input };
+    }
+
+    test("considers every stop inside the border up to the size guide", () => {
+        const medium = planned(run());
+        expect(medium.input).toMatchObject({
+            limit: 500,
+            hidingMinutes: 60,
+            radiusMiles: 0.25,
+            start: { kind: "varied" },
+        });
+        expect(medium.input.candidates.map(({ id }) => id)).toEqual(inside);
+
+        const small = planned(run({ type: "size", size: "small" }));
+        expect(small.request.date).toBe(DAY);
+        expect(small.input).toMatchObject({ limit: 100, hidingMinutes: 30 });
+        expect(small.input.candidates).toHaveLength(
+            stopsInside(day.stops, SMALL_BOUNDARY).length,
+        );
+        expect(small.input.candidates.some((stop) => stop.mode === "bus")).toBe(
+            true,
+        );
+    });
+
+    test("can stay on the selected routes", () => {
+        const { input, routeIds } = planned(
+            run({ type: "size", size: "small" }),
+            { chosenRoutesOnly: true },
+        );
+        expect(routeIds).toEqual([]);
+        expect(input.candidates).toHaveLength(31);
+        expect(input.candidates.every((stop) => stop.mode === "rail")).toBe(
+            true,
+        );
+    });
+
+    test("uses one exact stop and Denver departure time", () => {
+        const stop = day.stops.find((stop) => stop.direction === "E");
+        const { input } = planned(run(), {
+            start: "fixed",
+            startId: stop?.id,
+            time: "13:05",
+        });
+        expect(input.start).toEqual({
+            kind: "fixed",
+            stop,
+            departureMinutes: 785,
+        });
+    });
+
+    test("explains why it can't suggest stops yet", () => {
+        const fixed = { start: "fixed", startId: day.stops[0].id } as const;
+        const empty: Ring = [
+            [-105.0, 41],
+            [-104.9, 41],
+            [-104.9, 41.1],
+            [-105.0, 41],
+        ];
+        for (const [state, form, field, text] of [
+            [run({ type: "date", date: "" }), {}, undefined, /game date/],
+            [
+                run({ type: "date", date: "2030-01-01" }),
+                {},
+                undefined,
+                /schedule here covers/,
+            ],
+            [
+                run({ type: "hidingMinutes", value: "0" }),
+                {},
+                undefined,
+                /whole minutes/,
+            ],
+            [run(), { limit: "501" }, "limit", /100 to 500 for Medium/],
+            [run(), { limit: "99" }, "limit", /100 to 500 for Medium/],
+            [run(), { limit: "" }, "limit", /100 to 500 for Medium/],
+            [run(), { ...fixed, startId: null }, "start", /where hiders start/],
+            [run(), { ...fixed, startId: "gone" }, "start", /where hiders/],
+            [run(), { ...fixed, time: "" }, "time", /time hiders leave/],
+            [
+                run({ type: "boundary", ring: empty }),
+                {},
+                undefined,
+                /inside the border/,
+            ],
+            [
+                run({ type: "noRoutes" }),
+                { chosenRoutesOnly: true },
+                undefined,
+                /selected routes/,
+            ],
+        ] as const) {
+            const result = plan(state, form);
+            expect(result).toMatchObject({ ok: false, field });
+            expect(!result.ok && result.text).toMatch(text);
+        }
+    });
+
+    test("creates exactly the previewed stops with an ordinary setup", () => {
+        const manual = picks[0];
+        const state = run(
+            { type: "stops", ids: [manual], excluded: true },
+            suggest,
+        );
+        const setup = finalSetup(catalog, state);
+        const result = createBoard(catalog, setup);
+        if (!setup || !result.ok) throw new Error("expected a playable board");
+        expect(result.board.stops.map(({ id }) => id).sort()).toEqual(
+            picks.slice(1).sort(),
+        );
+        expect(inGame(state)).toEqual(picks.slice(1).sort());
+        expect(Object.keys(setup).sort()).toEqual(
+            Object.keys(starterSetup(catalog, "medium", DAY)).sort(),
+        );
+        expect([...state.draft.excludedStopIds]).toEqual([manual]);
+    });
+
+    test("keeps added and removed stops when suggesting again", () => {
+        const edited = run(
+            suggest,
+            { type: "stops", ids: [picks[0]], excluded: true },
+            { type: "stops", ids: [unpicked[0]], excluded: false },
+        );
+        expect(inGame(edited)).toEqual([...picks.slice(1), unpicked[0]].sort());
+
+        const again = planned(edited);
+        const pool = again.input.candidates.map(({ id }) => id);
+        expect(pool).toHaveLength(inside.length - 2);
+        expect(pool).toContain(unpicked[1]);
+        expect(pool).not.toContain(picks[0]);
+        expect(again).toMatchObject({ kept: 1, input: { limit: 499 } });
+
+        const replaced = then(edited, {
+            type: "suggest",
+            stopIds: [unpicked[1], unpicked[2]],
+            routeIds,
+        });
+        expect(inGame(replaced)).toEqual(unpicked.slice(0, 3).sort());
+
+        const crowded = then(edited, {
+            type: "stops",
+            ids: unpicked.slice(0, 120),
+            excluded: false,
+        });
+        expect(plan(crowded, { limit: "120" })).toMatchObject({
+            ok: false,
+            field: "limit",
+        });
+    });
+
+    test("later setup changes mark the picks out of date without adding stops", () => {
+        const state = run(suggest);
+        expect(suggestionChanges(state)).toEqual([]);
+        const wide: Ring = [
+            [-105.4, 39.4],
+            [-104.5, 39.4],
+            [-104.5, 40.1],
+            [-105.4, 40.1],
+            [-105.4, 39.4],
+        ];
+        for (const [action, changed] of [
+            [{ type: "date", date: "2026-12-26" }, "game date"],
+            [{ type: "hidingMinutes", value: "90" }, "hiding time"],
+            [{ type: "radiusMiles", value: "0.5" }, "zone radius"],
+            [{ type: "boundary", ring: wide }, "border"],
+            [{ type: "routes", ids: ["15"], on: false }, "routes"],
+        ] as [SetupAction, string][]) {
+            const after = then(state, action);
+            expect(suggestionChanges(after)).toEqual([changed]);
+            const stops = inGame(after);
+            expect(stops.length).toBeGreaterThan(0);
+            expect(stops.filter((id) => !picks.includes(id))).toEqual([]);
+        }
+        expect(
+            suggestionChanges(
+                then(
+                    state,
+                    { type: "hidingMinutes", value: "90" },
+                    { type: "hidingMinutes", value: "60" },
+                ),
+            ),
+        ).toEqual([]);
+    });
+
+    test("undo brings back the routes and stops from before any suggestion", () => {
+        const before = run({
+            type: "stops",
+            ids: [inside[0]],
+            excluded: true,
+        });
+        const undone = then(
+            before,
+            suggest,
+            { type: "stops", ids: [picks[1]], excluded: true },
+            { type: "suggest", stopIds: unpicked.slice(0, 5), routeIds },
+            { type: "hidingMinutes", value: "45" },
+            { type: "undoSuggestion" },
+        );
+        expect(finalSetup(catalog, undone)).toEqual({
+            ...finalSetup(catalog, before),
+            hidingMinutes: 45,
+        });
+    });
+
+    test("a size change says it replaces suggested stops and can undo that", () => {
+        const state = run(suggest);
+        const small = then(state, { type: "size", size: "small" });
+        expect(small.replaced?.lost).toContain("suggestion");
+        expect(inGame(small)).toHaveLength(31);
+        expect(inGame(then(small, { type: "undoSize" }))).toEqual(
+            inGame(state),
+        );
     });
 });
 

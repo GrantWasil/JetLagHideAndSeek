@@ -1,4 +1,4 @@
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, MapPinned } from "lucide-react";
 
 import { type Fit, type Size, SIZE_GUIDANCE } from "@/live/board";
 import {
@@ -17,6 +17,7 @@ const LOST_TEXT: Record<Custom, string> = {
     border: "your border",
     routes: "your route choices",
     exclusions: "your excluded stops",
+    suggestion: "your suggested stops",
     timing: "your hiding time and radius",
 };
 const REFERENCES = [
@@ -46,7 +47,7 @@ const GTFS_URL =
     "https://www.rtd-denver.com/open-records/open-spatial-information/gtfs";
 const ALERTS_URL = "https://www.rtd-denver.com/service-alerts";
 
-function sentenceList(items: string[]): string {
+export function sentenceList(items: string[]): string {
     if (items.length <= 1) return items.join("");
     return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
@@ -117,12 +118,14 @@ export function GameTab({
     errors,
     fit,
     dispatch,
+    onSuggest,
 }: {
     catalog: Catalog;
     state: SetupState;
     errors: FieldErrors;
     fit: Fit | null;
     dispatch: (action: SetupAction) => void;
+    onSuggest: () => void;
 }) {
     const { draft, replaced } = state;
     const sizeLabel = SIZE_LABEL[draft.size];
@@ -169,6 +172,23 @@ export function GameTab({
                     </p>
                 )}
             </fieldset>
+
+            <div className="field">
+                <div className="button-row">
+                    <button
+                        type="button"
+                        className="secondary"
+                        onClick={onSuggest}
+                    >
+                        <MapPinned aria-hidden size={18} />
+                        Suggest stops
+                    </button>
+                </div>
+                <p className="help">
+                    Pick up to {SIZE_GUIDANCE[draft.size].stops[1]} rail and bus
+                    stops that hiders can reach in time.
+                </p>
+            </div>
 
             <div className="field">
                 <label htmlFor="setup-date">Game date</label>

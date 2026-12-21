@@ -49,6 +49,8 @@ import {
     type SetupState,
     SIZE_LABEL,
     stopsInside,
+    type SuggestAction,
+    suggestionChanges,
 } from "@/live/setup/draft";
 import { GameTab } from "@/live/setup/GameTab";
 import { RoutePicker } from "@/live/setup/RoutePicker";
@@ -58,6 +60,12 @@ import {
     StopPicker,
     type StopStatus,
 } from "@/live/setup/StopPicker";
+import { suggestForm } from "@/live/setup/suggest-request";
+import {
+    SuggestPanel,
+    type SuggestRun,
+    SuggestStatus,
+} from "@/live/setup/SuggestPanel";
 import { type Catalog, serviceDay, type TransitStop } from "@/live/transit";
 
 export interface SetupScreenProps {
@@ -142,7 +150,17 @@ export function SetupScreen({
         catalog,
         (source) => initialSetup(source, denverToday(source.timezone)),
     );
-    const { draft } = state;
+    const [form, setForm] = useState(() => suggestForm(state.draft.size));
+    const [suggesting, setSuggesting] = useState<SuggestRun | null>(null);
+    const previewing = suggesting?.status === "ready";
+    const shown = useMemo(
+        () =>
+            suggesting?.status === "ready"
+                ? reduceSetup(catalog, state, suggesting.action)
+                : state,
+        [catalog, state, suggesting],
+    );
+    const { draft } = shown;
     const [tab, setTab] = useState<Tab>("game");
     const [expanded, setExpanded] = useState(false);
     const [selectedId, setSelectedId] = useState<string>();
@@ -169,8 +187,8 @@ export function SetupScreen({
     );
     const ring = editedRing ?? draft.boundary;
     const preview = useMemo(
-        () => previewBoard(catalog, previewSetup(catalog, state, ring)),
-        [catalog, state, ring],
+        () => previewBoard(catalog, previewSetup(catalog, shown, ring)),
+        [catalog, shown, ring],
     );
     const inside = useMemo(() => stopsInside(day.stops, ring), [day, ring]);
     const insideIds = useMemo(
@@ -182,10 +200,13 @@ export function SetupScreen({
         () => new Set(preview.stops.map((stop) => stop.id)),
         [preview],
     );
-    const excludedIds = useMemo(
-        () => new Set(preview.excludedStops.map((stop) => stop.id)),
-        [preview],
-    );
+    const [excludedIds, filteredIds] = useMemo(() => {
+        const excluded = new Set<string>();
+        const filtered = new Set<string>();
+        for (const { id } of preview.excludedStops)
+            (draft.excludedStopIds.has(id) ? excluded : filtered).add(id);
+        return [excluded, filtered];
+    }, [preview, draft.excludedStopIds]);
     const stopById = useMemo(
         () => new Map(day.stops.map((stop) => [stop.id, stop as TransitStop])),
         [day],
@@ -208,7 +229,8 @@ export function SetupScreen({
     }, [catalog, draft.excludedStopIds, stopById]);
 
     const errors = fieldErrors(catalog, draft);
-    const setup = finalSetup(catalog, state, preview);
+    const setup = finalSetup(catalog, shown, preview);
+    const outdated = suggestionChanges(state).length > 0;
     const blocking = Object.values(errors)[0] ?? issueText(preview.issues);
     const fit = preview.fit;
     const sizeLabel = SIZE_LABEL[draft.size];
@@ -222,9 +244,10 @@ export function SetupScreen({
         (stop: TransitStop): StopStatus => {
             if (possibleIds.has(stop.id)) return "in";
             if (draft.excludedStopIds.has(stop.id)) return "excluded";
+            if (filteredIds.has(stop.id)) return "filtered";
             return insideIds.has(stop.id) ? "offRoute" : "outside";
         },
-        [possibleIds, insideIds, draft.excludedStopIds],
+        [possibleIds, filteredIds, insideIds, draft.excludedStopIds],
     );
     const exclude = useCallback(
         (ids: string[], excluded: boolean) =>
@@ -232,6 +255,12 @@ export function SetupScreen({
         [],
     );
     const selected = selectedId ? stopById.get(selectedId) : undefined;
+    const startPoint = useMemo(() => {
+        const stop = form.startId ? stopById.get(form.startId) : undefined;
+        return suggesting && form.start === "fixed" && stop
+            ? [{ lat: stop.lat, lng: stop.lng, label: "Start" }]
+            : undefined;
+    }, [suggesting, form, stopById]);
 
     function startBorder(mode: EditorMode) {
         setSelectedId(undefined);
@@ -273,6 +302,43 @@ export function SetupScreen({
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [editing, editBorder, endBorder]);
+
+    function openSuggest() {
+        const field = (Object.keys(errors) as Field[])[0];
+        if (field) return showField(field);
+        const routesEdited = suggestionChanges(state).includes("routes");
+        const current =
+            form.size === draft.size ? form : suggestForm(draft.size);
+        setForm(
+            routesEdited ? { ...current, chosenRoutesOnly: true } : current,
+        );
+        setTab("stops");
+        setSelectedId(undefined);
+        setSuggesting({ status: "idle" });
+    }
+
+    function closeSuggest() {
+        setSuggesting(null);
+        setSelectedId(undefined);
+        focusSuggest();
+    }
+
+    function undoSuggest() {
+        dispatch({ type: "undoSuggestion" });
+        setForm({ ...form, chosenRoutesOnly: false });
+        focusSuggest();
+    }
+
+    function focusSuggest() {
+        requestAnimationFrame(() =>
+            document.getElementById("setup-suggest")?.focus(),
+        );
+    }
+
+    function runSuggest(run: SuggestRun) {
+        setSuggesting(run);
+        if (run.status === "ready") setExpanded(false);
+    }
 
     function showField(field: Field) {
         setTab("game");
@@ -316,6 +382,35 @@ export function SetupScreen({
             };
         return { tone: "success", text: `Within the ${sizeLabel} guide` };
     })();
+
+    const summary = (
+        <div className="summary" aria-live="polite">
+            <p className="summary__count num">
+                <strong>{formatCount(fit?.counts.total ?? 0)}</strong> stops ·{" "}
+                <strong>{formatArea(fit?.areaSqMi ?? 0)}</strong> sq mi
+            </p>
+            <p className="summary__detail num">
+                {formatCount(fit?.counts.rail ?? 0)} rail ·{" "}
+                {formatCount(fit?.counts.bus ?? 0)} bus ·{" "}
+                <span className={`is-${fitNote.tone}`}>{fitNote.text}</span>
+            </p>
+        </div>
+    );
+    const panelToggle = (
+        <button
+            type="button"
+            className="icon-button panel-toggle"
+            aria-expanded={expanded}
+            aria-label={expanded ? "Show more map" : "Show more settings"}
+            onClick={() => setExpanded(!expanded)}
+        >
+            {expanded ? (
+                <ChevronDown aria-hidden size={20} />
+            ) : (
+                <ChevronUp aria-hidden size={20} />
+            )}
+        </button>
+    );
 
     const editStats = editedRing
         ? `${formatCount(preview.fit?.counts.total ?? 0)} stops · ${formatArea(preview.fit?.areaSqMi ?? 0)} sq mi`
@@ -367,6 +462,8 @@ export function SetupScreen({
                         onPoint={mapClick}
                         focusRequest={focusRequest}
                         editingBorder={editing}
+                        points={startPoint}
+                        preview={previewing}
                     >
                         {editor ? (
                             <BorderHandles
@@ -377,13 +474,13 @@ export function SetupScreen({
                             />
                         ) : null}
                     </GameMap>
-                    {editor ? null : <Legend />}
+                    {editor || previewing ? null : <Legend />}
                     {selected && !editor ? (
                         <StopCard
                             stop={selected}
                             status={statusOf(selected)}
                             routeById={catalog.routeById}
-                            onExclude={exclude}
+                            onExclude={suggesting ? undefined : exclude}
                             onClose={() => setSelectedId(undefined)}
                         />
                     ) : null}
@@ -415,49 +512,28 @@ export function SetupScreen({
                             onCancel={endBorder}
                             onFinish={finishBorder}
                         />
+                    ) : suggesting ? (
+                        <SuggestPanel
+                            catalog={catalog}
+                            state={state}
+                            stops={day.stops}
+                            form={form}
+                            run={suggesting}
+                            summary={summary}
+                            toggle={panelToggle}
+                            onForm={setForm}
+                            onRun={runSuggest}
+                            onApply={(action: SuggestAction) => {
+                                dispatch(action);
+                                closeSuggest();
+                            }}
+                            onCancel={closeSuggest}
+                        />
                     ) : (
                         <>
                             <div className="panel-head">
-                                <div className="summary" aria-live="polite">
-                                    <p className="summary__count num">
-                                        <strong>
-                                            {formatCount(
-                                                fit?.counts.total ?? 0,
-                                            )}
-                                        </strong>{" "}
-                                        stops ·{" "}
-                                        <strong>
-                                            {formatArea(fit?.areaSqMi ?? 0)}
-                                        </strong>{" "}
-                                        sq mi
-                                    </p>
-                                    <p className="summary__detail num">
-                                        {formatCount(fit?.counts.rail ?? 0)}{" "}
-                                        rail ·{" "}
-                                        {formatCount(fit?.counts.bus ?? 0)} bus
-                                        ·{" "}
-                                        <span className={`is-${fitNote.tone}`}>
-                                            {fitNote.text}
-                                        </span>
-                                    </p>
-                                </div>
-                                <button
-                                    type="button"
-                                    className="icon-button panel-toggle"
-                                    aria-expanded={expanded}
-                                    aria-label={
-                                        expanded
-                                            ? "Show more map"
-                                            : "Show more settings"
-                                    }
-                                    onClick={() => setExpanded(!expanded)}
-                                >
-                                    {expanded ? (
-                                        <ChevronDown aria-hidden size={20} />
-                                    ) : (
-                                        <ChevronUp aria-hidden size={20} />
-                                    )}
-                                </button>
+                                {summary}
+                                {panelToggle}
                                 <div
                                     className="tabs"
                                     role="tablist"
@@ -507,6 +583,7 @@ export function SetupScreen({
                                         errors={errors}
                                         fit={fit}
                                         dispatch={dispatch}
+                                        onSuggest={openSuggest}
                                     />
                                 ) : tab === "border" ? (
                                     <BorderTab
@@ -544,7 +621,23 @@ export function SetupScreen({
                                         onNone={() =>
                                             dispatch({ type: "noRoutes" })
                                         }
-                                    />
+                                    >
+                                        {fit?.stops === "above" ? (
+                                            <div className="notice">
+                                                <p>
+                                                    That&apos;s more stops than
+                                                    the {sizeLabel} guide.
+                                                </p>
+                                                <button
+                                                    type="button"
+                                                    className="secondary compact"
+                                                    onClick={openSuggest}
+                                                >
+                                                    Suggest stops
+                                                </button>
+                                            </div>
+                                        ) : null}
+                                    </RoutePicker>
                                 ) : (
                                     <StopPicker
                                         inside={inside}
@@ -552,13 +645,20 @@ export function SetupScreen({
                                         excluded={excludedStops}
                                         statusOf={statusOf}
                                         routeById={catalog.routeById}
+                                        suggested={draft.suggested !== null}
                                         onExclude={exclude}
                                         onShow={(stop) => {
                                             setSelectedId(stop.id);
                                             focusOn(stop);
                                             setExpanded(false);
                                         }}
-                                    />
+                                    >
+                                        <SuggestStatus
+                                            state={state}
+                                            onSuggest={openSuggest}
+                                            onUndo={undoSuggest}
+                                        />
+                                    </StopPicker>
                                 )}
                             </div>
                             <footer className="panel-foot">
@@ -575,6 +675,20 @@ export function SetupScreen({
                                         id="setup-blocking"
                                     >
                                         {blocking}
+                                    </p>
+                                ) : outdated && tab !== "stops" ? (
+                                    <p className="foot-message" role="status">
+                                        Suggested stops are out of date.{" "}
+                                        <button
+                                            type="button"
+                                            className="foot-link"
+                                            onClick={() => {
+                                                setTab("stops");
+                                                focusSuggest();
+                                            }}
+                                        >
+                                            Review
+                                        </button>
                                     </p>
                                 ) : null}
                                 <button

@@ -20,9 +20,31 @@ export interface Draft {
     boundary: Ring;
     routeIds: ReadonlySet<string>;
     excludedStopIds: ReadonlySet<string>;
+    suggested: Suggested | null;
 }
 
-export type Custom = "border" | "routes" | "exclusions" | "timing";
+export interface Suggested {
+    stopIds: ReadonlySet<string>;
+    addedIds: ReadonlySet<string>;
+    madeFor: Record<Basis, string>;
+    before: Pick<Draft, "routeIds" | "excludedStopIds">;
+}
+
+const BASES = [
+    "game date",
+    "hiding time",
+    "zone radius",
+    "border",
+    "routes",
+] as const;
+export type Basis = (typeof BASES)[number];
+
+export type Custom =
+    | "border"
+    | "routes"
+    | "exclusions"
+    | "suggestion"
+    | "timing";
 export type Field = "date" | "hidingMinutes" | "radiusMiles";
 export type FieldErrors = Partial<Record<Field, string>>;
 
@@ -41,7 +63,15 @@ export type SetupAction =
     | { type: "routes"; ids: readonly string[]; on: boolean }
     | { type: "noRoutes" }
     | { type: "stops"; ids: readonly string[]; excluded: boolean }
+    | SuggestAction
+    | { type: "undoSuggestion" }
     | { type: "undoSize" };
+
+export interface SuggestAction {
+    type: "suggest";
+    stopIds: readonly string[];
+    routeIds: readonly string[];
+}
 
 export function denverToday(timeZone: string, now = new Date()): string {
     const parts = new Intl.DateTimeFormat("en-US", {
@@ -95,6 +125,7 @@ function fromSetup(setup: Setup, date: string): Draft {
         boundary: setup.boundary,
         routeIds: new Set(setup.routeIds),
         excludedStopIds: new Set(setup.excludedStopIds),
+        suggested: null,
     };
 }
 
@@ -147,7 +178,7 @@ export function previewSetup(
     { draft, lastValidDate }: SetupState,
     boundary: Ring = draft.boundary,
 ): Setup {
-    return {
+    const setup: Setup = {
         feedVersion: catalog.feedVersion,
         size: draft.size,
         date: lastValidDate,
@@ -161,6 +192,37 @@ export function previewSetup(
             DEFAULT_HIDING_MINUTES[draft.size],
         radiusMiles: parseRadius(draft.radiusMiles) ?? DEFAULT_RADIUS_MILES,
     };
+    const { suggested } = draft;
+    if (!suggested) return setup;
+    const filtered = previewBoard(catalog, setup)
+        .stops.map((stop) => stop.id)
+        .filter(
+            (id) => !suggested.stopIds.has(id) && !suggested.addedIds.has(id),
+        );
+    return {
+        ...setup,
+        excludedStopIds: [...setup.excludedStopIds, ...filtered].sort(),
+    };
+}
+
+function suggestionBasis({
+    draft,
+    lastValidDate,
+}: SetupState): Record<Basis, string> {
+    return {
+        "game date": lastValidDate,
+        "hiding time": String(parseMinutes(draft.hidingMinutes)),
+        "zone radius": String(parseRadius(draft.radiusMiles)),
+        border: draft.boundary.join(),
+        routes: [...draft.routeIds].sort().join(),
+    };
+}
+
+export function suggestionChanges(state: SetupState): Basis[] {
+    const { suggested } = state.draft;
+    if (!suggested) return [];
+    const now = suggestionBasis(state);
+    return BASES.filter((basis) => now[basis] !== suggested.madeFor[basis]);
 }
 
 export function finalSetup(
@@ -192,6 +254,7 @@ export function customized(catalog: Catalog, state: SetupState): Custom[] {
     if (!sameRing(draft.boundary, starter.boundary)) lost.push("border");
     if (!sameSet(draft.routeIds, starter.routeIds)) lost.push("routes");
     if (draft.excludedStopIds.size > 0) lost.push("exclusions");
+    if (draft.suggested) lost.push("suggestion");
     if (
         parseMinutes(draft.hidingMinutes) !== starter.hidingMinutes ||
         parseRadius(draft.radiusMiles) !== starter.radiusMiles
@@ -266,7 +329,37 @@ export function reduceSetup(
                     action.ids,
                     action.excluded,
                 ),
+                suggested: draft.suggested && {
+                    ...draft.suggested,
+                    addedIds: toggle(
+                        draft.suggested.addedIds,
+                        action.ids,
+                        !action.excluded,
+                    ),
+                },
             });
+        case "suggest": {
+            const routeIds = toggle(draft.routeIds, action.routeIds, true);
+            return edit({
+                routeIds,
+                suggested: {
+                    stopIds: new Set(action.stopIds),
+                    addedIds: draft.suggested?.addedIds ?? new Set(),
+                    madeFor: suggestionBasis({
+                        ...state,
+                        draft: { ...draft, routeIds },
+                    }),
+                    before: draft.suggested?.before ?? {
+                        routeIds: draft.routeIds,
+                        excludedStopIds: draft.excludedStopIds,
+                    },
+                },
+            });
+        }
+        case "undoSuggestion":
+            return draft.suggested
+                ? edit({ ...draft.suggested.before, suggested: null })
+                : state;
         case "undoSize":
             return state.replaced
                 ? { ...state, draft: state.replaced.draft, replaced: null }

@@ -265,6 +265,88 @@
     color: var(--danger);
 }
 
+.foot-message.muted {
+    color: var(--muted);
+}
+
+.foot-link {
+    margin: -8px 0;
+    padding: 8px 4px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.foot-actions .secondary {
+    flex: none;
+    padding: 0 16px;
+}
+
+.suggest {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.suggest .panel-head {
+    align-items: center;
+    padding-bottom: 8px;
+}
+
+.suggest h2 {
+    font-size: 1.125rem;
+}
+
+.suggest .panel-head :focus {
+    outline: none;
+}
+
+.reach {
+    display: grid;
+    gap: 6px;
+}
+
+.check-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.check-row input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+}
+
+.suggest-status {
+    display: grid;
+    gap: 8px;
+    margin-bottom: 16px;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.suggest-status .secondary {
+    flex: 1 1 auto;
+    white-space: nowrap;
+}
+
+.suggest-status[data-outdated] {
+    padding: 10px 12px;
+    border: 1px solid #e6c98f;
+    border-radius: var(--radius);
+    background: #fdf6e7;
+    color: var(--ink);
+}
+
 .game-tab {
     display: grid;
     gap: 22px;
@@ -292,7 +374,7 @@
     margin-bottom: 6px;
 }
 
-.field input[type="date"],
+.field input:is([type="date"], [type="time"]),
 .unit-input {
     width: 100%;
     min-height: 44px;
@@ -301,7 +383,7 @@
     background: var(--surface);
 }
 
-.field input[type="date"] {
+.field input:is([type="date"], [type="time"]) {
     padding: 0 12px;
 }
 
@@ -565,6 +647,10 @@
     font-size: 0.875rem;
 }
 
+.route-picker .notice {
+    margin-top: 12px;
+}
+
 .route-group h2,
 .excluded h2 {
     display: flex;
@@ -703,6 +789,7 @@
     color: var(--danger);
 }
 
+.stop-status.is-filtered,
 .stop-status.is-offRoute,
 .stop-status.is-outside {
     color: var(--muted);
@@ -886,13 +973,15 @@
 }
 
 .border-bar__tools,
-.border-bar__actions {
+.border-bar__actions,
+.foot-actions {
     display: flex;
     gap: 8px;
 }
 
 .border-bar__tools .secondary,
-.border-bar__actions > * {
+.border-bar__actions > *,
+.foot-actions > * {
     flex: 1;
     padding: 0 10px;
 }

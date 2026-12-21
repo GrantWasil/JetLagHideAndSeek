@@ -1,16 +1,28 @@
 import { Search, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { formatCount, searchStops } from "@/live/setup/draft";
 import type { Direction, TransitRoute, TransitStop } from "@/live/transit";
 
-export type StopStatus = "in" | "excluded" | "offRoute" | "outside";
+export type StopStatus =
+    | "in"
+    | "excluded"
+    | "filtered"
+    | "offRoute"
+    | "outside";
 
 const STATUS_TEXT: Record<StopStatus, string> = {
     in: "In the game",
     excluded: "Excluded",
+    filtered: "Not a suggested stop",
     offRoute: "Not on a chosen route",
     outside: "Outside the border",
+};
+
+const ACTION: Partial<Record<StopStatus, string>> = {
+    in: "Exclude",
+    excluded: "Restore",
+    filtered: "Add",
 };
 
 const HEADING: Record<Direction, string> = {
@@ -42,7 +54,7 @@ export function StopGlyph({ mode }: { mode: TransitStop["mode"] }) {
     );
 }
 
-function describe(
+export function describe(
     stop: TransitStop,
     routeById: ReadonlyMap<string, TransitRoute>,
 ): string {
@@ -68,31 +80,20 @@ function StopAction({
 }: {
     stop: TransitStop;
     status: StopStatus;
-    onExclude: (ids: string[], excluded: boolean) => void;
+    onExclude?: (ids: string[], excluded: boolean) => void;
 }) {
-    if (status === "in") {
-        return (
-            <button
-                type="button"
-                className="secondary compact"
-                onClick={() => onExclude([stop.id], true)}
-            >
-                Exclude<span className="sr-only"> {stop.name}</span>
-            </button>
-        );
-    }
-    if (status === "excluded") {
-        return (
-            <button
-                type="button"
-                className="secondary compact"
-                onClick={() => onExclude([stop.id], false)}
-            >
-                Restore<span className="sr-only"> {stop.name}</span>
-            </button>
-        );
-    }
-    return null;
+    const label = ACTION[status];
+    if (!label || !onExclude) return null;
+    return (
+        <button
+            type="button"
+            className="secondary compact"
+            onClick={() => onExclude([stop.id], status === "in")}
+        >
+            {label}
+            <span className="sr-only"> {stop.name}</span>
+        </button>
+    );
 }
 
 export function StopCard({
@@ -105,7 +106,7 @@ export function StopCard({
     stop: TransitStop;
     status: StopStatus;
     routeById: ReadonlyMap<string, TransitRoute>;
-    onExclude: (ids: string[], excluded: boolean) => void;
+    onExclude?: (ids: string[], excluded: boolean) => void;
     onClose: () => void;
 }) {
     return (
@@ -139,16 +140,20 @@ export function StopPicker({
     excluded,
     statusOf,
     routeById,
+    suggested,
     onExclude,
     onShow,
+    children,
 }: {
     inside: readonly TransitStop[];
     edge: readonly TransitStop[];
     excluded: readonly TransitStop[];
     statusOf: (stop: TransitStop) => StopStatus;
     routeById: ReadonlyMap<string, TransitRoute>;
+    suggested: boolean;
     onExclude: (ids: string[], excluded: boolean) => void;
     onShow: (stop: TransitStop) => void;
+    children: ReactNode;
 }) {
     const [query, setQuery] = useState("");
     const [edgeLimit, setEdgeLimit] = useState(20);
@@ -186,6 +191,7 @@ export function StopPicker({
 
     return (
         <div className="stop-picker">
+            {children}
             <label className="search-field">
                 <Search aria-hidden size={18} />
                 <input
@@ -201,7 +207,7 @@ export function StopPicker({
             <p className="muted small">
                 {short
                     ? "Type at least 2 letters."
-                    : "Search, or tap a stop on the map to exclude or restore it."}
+                    : `Search, or tap a stop on the map to exclude it or ${suggested ? "add" : "restore"} it.`}
             </p>
             {results.length > 0 ? (
                 <ul className="stop-list" aria-label="Matching stops">
@@ -290,8 +296,9 @@ export function StopPicker({
                     </>
                 ) : (
                     <p className="muted small">
-                        None. Every stop on a chosen route inside the border is
-                        in the game.
+                        {suggested
+                            ? "None. Search to add stops that weren't suggested."
+                            : "None. Every stop on a chosen route inside the border is in the game."}
                     </p>
                 )}
             </section>

@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { searchRoutes, type TransitRoute } from "@/live/transit";
 
@@ -14,6 +14,7 @@ export function RoutePicker({
     inactive,
     onToggle,
     onNone,
+    children,
 }: {
     routes: readonly TransitRoute[];
     chosen: ReadonlySet<string>;
@@ -21,6 +22,7 @@ export function RoutePicker({
     inactive: ReadonlySet<string>;
     onToggle: (ids: string[], on: boolean) => void;
     onNone: () => void;
+    children?: ReactNode;
 }) {
     const [query, setQuery] = useState("");
     const sorted = useMemo(() => [...routes].sort(byCode), [routes]);
@@ -82,6 +84,7 @@ export function RoutePicker({
                     None
                 </button>
             </div>
+            {children}
             {groups.map((group) =>
                 group.shown.length > 0 ? (
                     <section key={group.mode} className="route-group">
