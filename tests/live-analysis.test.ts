@@ -497,6 +497,40 @@ describe("nearest places", () => {
         }
     });
 
+    it("treats the two almost equidistant stations at Federal and 35th as a tie", () => {
+        const atFederal = { lat: 39.765891, lng: -105.025055 };
+        const arena = station(small, "Ball Arena / Elitch Gardens Station");
+        const differenceMeters =
+            Math.abs(miles(atFederal, UNION) - miles(atFederal, arena)) *
+            1609.344;
+        expect(differenceMeters).toBeGreaterThan(0);
+        expect(differenceMeters).toBeLessThan(0.02);
+        const question: Question = {
+            kind: "matching",
+            at: atFederal,
+            subject: { type: "nearest-rail-station" },
+        };
+        for (const stop of [UNION, arena]) {
+            expect(
+                possible(smallAnalysis, question, code("same")).has(stop.id),
+            ).toBe(true);
+            expect(
+                possible(smallAnalysis, question, code("different")).has(
+                    stop.id,
+                ),
+            ).toBe(true);
+            expect(
+                smallAnalysis.suggest(question, stop.id, {
+                    ...at(stop),
+                    accuracyMiles: 0.002,
+                }).answer,
+            ).toBeNull();
+        }
+        expect(smallAnalysis.suggest(question, OSAGE.id).answer).toEqual(
+            code("different"),
+        );
+    });
+
     it("never drops a zone by its nearest rail station", () => {
         const question: Question = {
             kind: "matching",

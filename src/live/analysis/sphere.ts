@@ -43,12 +43,9 @@ export function bisector(
         Math.asin(Math.max(-1, Math.min(1, px * x + py * y + pz * z)));
 }
 
-export type Nearest<T> = { miles: number; points: T[] };
-
 export interface PointIndex<T extends Coordinate> {
-    readonly size: number;
     within(center: Coordinate, miles: number): T[];
-    nearest(center: Coordinate): Nearest<T> | undefined;
+    nearestMiles(center: Coordinate): number;
 }
 
 export function pointIndex<T extends Coordinate>(
@@ -76,22 +73,19 @@ export function pointIndex<T extends Coordinate>(
         }
         return found;
     };
-    const nearest = (center: Coordinate) => {
-        for (let miles = 0.5; miles < 4 * EARTH_MILES * Math.PI; miles *= 2) {
-            const found = within(center, miles);
-            if (found.length === 0) continue;
-            const distances = found.map((point) =>
-                distanceMiles(center, point),
-            );
-            const best = Math.min(...distances);
-            return {
-                miles: best,
-                points: found.filter(
-                    (_, i) => distances[i] <= best + TIE_MILES,
-                ),
-            };
+    const nearestMiles = (center: Coordinate) => {
+        let north = firstAtLeast(center.lat);
+        let south = north - 1;
+        let best = Infinity;
+        while (north < lats.length || south >= 0) {
+            const above =
+                north < lats.length ? lats[north] - center.lat : Infinity;
+            const below = south >= 0 ? center.lat - lats[south] : Infinity;
+            if (Math.min(above, below) * RADIANS * EARTH_MILES >= best) break;
+            const index = above <= below ? north++ : south--;
+            best = Math.min(best, distanceMiles(center, sorted[index]));
         }
-        return undefined;
+        return best;
     };
-    return { size: sorted.length, within, nearest };
+    return { within, nearestMiles };
 }

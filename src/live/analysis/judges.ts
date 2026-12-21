@@ -54,6 +54,7 @@ type Measuring = Extract<Question, { kind: "measuring" }>;
 type Tentacles = Extract<Question, { kind: "tentacles" }>;
 
 const LANDMARK_SLACK_MILES = 0.1;
+const STATION_TIE_MILES = 1 / METERS_PER_MILE;
 
 export function context(board: Board, geography?: Geography): Context {
     const landmarks = new Map<LandmarkCategory, Places>();
@@ -116,7 +117,7 @@ function localPlaces(
     spot: Spot,
     seeker: readonly Landmark[],
 ): LandmarkSet {
-    const nearest = index.nearest(spot)?.miles ?? Infinity;
+    const nearest = index.nearestMiles(spot);
     const margin = 2 * Math.max(spot.miles, 30 / METERS_PER_MILE);
     const nearby = index.within(spot, nearest + margin + LANDMARK_SLACK_MILES);
     return { ...set, landmarks: [...new Set([...seeker, ...nearby])] };
@@ -161,17 +162,21 @@ function areaJudge(
 }
 
 function railMatchJudge(question: Matching, rail: PointIndex<BoardStop>) {
-    const seeker = rail.nearest(question.at);
-    if (!seeker) return undefined;
-    const [only] = seeker.points;
+    const seeker = rail.nearestMiles(question.at);
+    if (!Number.isFinite(seeker)) return undefined;
+    const candidates = rail.within(question.at, seeker + STATION_TIE_MILES);
+    const [only] = candidates;
     return atSpot((spot) => {
-        const nearest = rail.nearest(spot)?.miles ?? Infinity;
-        const hider = rail.within(spot, nearest + 2 * spot.miles);
+        const nearest = rail.nearestMiles(spot);
+        const hider = rail.within(
+            spot,
+            nearest + 2 * spot.miles + STATION_TIE_MILES,
+        );
         return possible(
-            ["same", hider.some((stop) => seeker.points.includes(stop))],
+            ["same", hider.some((stop) => candidates.includes(stop))],
             [
                 "different",
-                seeker.points.length > 1 || hider.some((stop) => stop !== only),
+                candidates.length > 1 || hider.some((stop) => stop !== only),
             ],
         );
     });
@@ -224,11 +229,9 @@ function measuringJudge(question: Measuring, ctx: Context): Judge | undefined {
     }
     const index =
         subject.type === "nearest-rail-station" ? ctx.rail : ctx.stops;
-    const seeker = index.nearest(question.at);
-    if (!seeker) return undefined;
-    return atSpot((spot) =>
-        compare(index.nearest(spot)?.miles ?? Infinity, spot, seeker.miles),
-    );
+    const seeker = index.nearestMiles(question.at);
+    if (!Number.isFinite(seeker)) return undefined;
+    return atSpot((spot) => compare(index.nearestMiles(spot), spot, seeker));
 }
 
 function tentaclesJudge({ center, miles, choices }: Tentacles): Judge {

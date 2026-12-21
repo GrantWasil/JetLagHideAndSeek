@@ -68,6 +68,12 @@ export function because(
 }
 
 export function unsure(question: Question, basis: Basis): string {
+    if (
+        question.kind === "matching" &&
+        question.subject.type === "nearest-rail-station"
+    ) {
+        return "More than one station could be nearest for you or the seekers. Check the map and choose an answer.";
+    }
     return question.kind === "matching" || question.kind === "measuring"
         ? `Your ${basis} is near a border or a tie. Choose an answer.`
         : `Your ${basis} crosses the line. Choose an answer.`;
