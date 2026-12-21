@@ -127,6 +127,21 @@ def build(feed, catalog):
     return files
 
 
+def is_service_export(path):
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return (
+        isinstance(data, dict)
+        and data.get("format") == FORMAT
+        and data.get("service") == path.stem.removeprefix("service-")
+        and isinstance(data.get("patterns"), list)
+    )
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip")
@@ -139,14 +154,14 @@ def main(argv):
         print(f"import-timetable: {error}", file=sys.stderr)
         return 1
     args.out.mkdir(parents=True, exist_ok=True)
-    for old in args.out.glob("service-*.json"):
-        if old.name not in files:
-            old.unlink()
     for name, content in sorted(files.items()):
         text = rtd.encode(content)
-        (args.out / name).write_text(text, encoding="utf-8", newline="\n")
+        (args.out / name).write_bytes(text.encode("utf-8"))
         rows = content.get("patterns") or content["platforms"]
         print(f"{name}: {len(rows)} rows, {len(text)} bytes")
+    for old in args.out.glob("service-*.json"):
+        if old.name not in files and is_service_export(old):
+            old.unlink()
     return 0
 
 

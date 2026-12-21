@@ -126,7 +126,10 @@ class TimetableTests(unittest.TestCase):
             catalog.write_text(rtd.encode(rtd.import_feed(feed, "https://example.com/feed.zip")), "utf-8")
             out = folder / "times"
             out.mkdir()
-            (out / "service-OLD.json").write_text("{}")
+            (out / "service-OLD.json").write_text(json.dumps({
+                "format": "denver-timetable", "schema": 1, "service": "OLD", "patterns": [],
+            }))
+            (out / "service-notes.json").write_text('{"notes":"keep"}')
             (out / "other.json").write_text("{}")
 
             def contents():
@@ -135,6 +138,7 @@ class TimetableTests(unittest.TestCase):
             self.assertEqual(run_cli(feed, catalog, out).returncode, 0)
             first = contents()
             self.assertNotIn("service-OLD.json", first)
+            self.assertEqual(first["service-notes.json"], b'{"notes":"keep"}')
             self.assertIn("other.json", first)
             self.assertEqual(json.loads(first["service-SU.json"])["patterns"], [[[23, 0, 0], [32400]]])
             self.assertEqual(run_cli(feed, catalog, out).returncode, 0)
