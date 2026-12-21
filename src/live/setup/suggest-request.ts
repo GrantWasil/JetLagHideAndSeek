@@ -119,18 +119,31 @@ export function planSuggestion(
     };
 }
 
-export function findStops(
+export async function findStops(
     request: SuggestRequest,
     signal: AbortSignal,
 ): Promise<Suggestion> {
+    signal.throwIfAborted();
     const worker = new Worker(new URL("./suggest-worker.ts", import.meta.url), {
         type: "module",
     });
-    return new Promise<Suggestion>((resolve, reject) => {
-        signal.addEventListener("abort", reject, { once: true });
-        worker.onerror = reject;
-        worker.onmessage = ({ data }: MessageEvent<SuggestReply>) =>
-            data === "unavailable" ? reject(new Error(data)) : resolve(data);
-        worker.postMessage(request);
-    }).finally(() => worker.terminate());
+    let timeout: number | undefined;
+    try {
+        return await new Promise<Suggestion>((resolve, reject) => {
+            timeout = window.setTimeout(
+                () => reject(new Error("Timetable timeout")),
+                30_000,
+            );
+            signal.addEventListener("abort", reject, { once: true });
+            worker.onerror = worker.onmessageerror = reject;
+            worker.onmessage = ({ data }: MessageEvent<SuggestReply>) =>
+                data === "unavailable"
+                    ? reject(new Error(data))
+                    : resolve(data);
+            worker.postMessage(request);
+        });
+    } finally {
+        window.clearTimeout(timeout);
+        worker.terminate();
+    }
 }

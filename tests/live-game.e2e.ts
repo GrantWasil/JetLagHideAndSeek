@@ -224,6 +224,53 @@ async function confirm(phone: Page, name: string) {
     await expect(dialog).toHaveCount(0);
 }
 
+test("a blocked search can retry and both teams get the suggested stops", async ({
+    page,
+    browser,
+    baseURL,
+}) => {
+    await stubTiles(page);
+    await page.goto("/");
+    await page.getByLabel("Game date").fill("2026-12-26");
+    await button(page, "Suggest stops").click();
+    await page.evaluate(() => {
+        window.Worker = new Proxy(window.Worker, {
+            construct(Worker) {
+                window.Worker = Worker;
+                throw new DOMException("Blocked by browser", "SecurityError");
+            },
+        });
+    });
+    await button(page, "Find stops").click();
+    await expect(page.getByRole("alert")).toContainText("RTD schedule");
+    await button(page, "Try again").click();
+    await expect(page.locator(".summary__count")).toContainText("500 stops");
+    await button(page, "Use these stops").click();
+    await create(page).click();
+    await expect(page.getByRole("alertdialog")).toContainText("500 stops");
+    const request = page.waitForRequest("**/api/games");
+    await confirm(page, "Create game");
+    const { gameId, tokens } = (await request).postDataJSON() as CreateRequest;
+    await button(page, "I'm on Team A").click();
+    const first = waitForBoard(page);
+    await button(page, "Open Team A anyway").click();
+    const board = await first;
+    expect(board.stops).toHaveLength(500);
+    expect(board.stops.some((stop) => stop.mode === "bus")).toBe(true);
+    expect(board.stops.some((stop) => stop.mode === "rail")).toBe(true);
+    const second = await browser.newPage({ baseURL });
+    try {
+        await stubTiles(second);
+        const other = waitForBoard(second);
+        await second.goto(`/#join=${gameId}.${tokens.b}`);
+        expect((await other).stops.map((s) => s.id)).toEqual(
+            board.stops.map((s) => s.id),
+        );
+    } finally {
+        await second.close();
+    }
+});
+
 test("four independent players rehearse a timed round and swap on their original links", async ({
     page: hider,
     browser,
