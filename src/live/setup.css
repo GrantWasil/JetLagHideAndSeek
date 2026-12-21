@@ -218,6 +218,14 @@
 }
 
 @media (max-width: 359px) {
+    .setup-title h1 {
+        font-size: 1rem;
+    }
+
+    .setup-top .secondary {
+        padding-inline: 10px;
+    }
+
     .tab {
         font-size: 0.9375rem;
         padding: 0 3px;

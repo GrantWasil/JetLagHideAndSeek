@@ -1,3 +1,10 @@
+@font-face {
+    font-family: Poppins;
+    font-weight: 700;
+    font-display: swap;
+    src: url("./poppins-latin-700.woff2") format("woff2");
+}
+
 :root {
     --ink: #1f2f3f;
     --muted: #566475;
@@ -55,6 +62,13 @@ h2,
 h3,
 p {
     margin: 0;
+}
+
+h1,
+h2,
+h3 {
+    font-family: Poppins, system-ui, sans-serif;
+    font-weight: 700;
 }
 
 a {

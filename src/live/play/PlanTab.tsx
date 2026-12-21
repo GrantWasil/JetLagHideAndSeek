@@ -35,18 +35,12 @@ import {
     KIND_LABEL,
     type Outcome,
     outcomeLabel,
+    type previewAnswers,
 } from "./questions";
 import { formatCount, formatMiles, routeLabel, stopMeta } from "./stops";
 import { Action, StopSearch } from "./ui";
 
-export interface OutcomeCount {
-    outcome: Outcome;
-    count: number;
-}
-
-export interface PlanPreview {
-    counts: OutcomeCount[];
-    available: boolean;
+export interface PlanPreview extends ReturnType<typeof previewAnswers> {
     trialCounts: ReadonlyMap<number, number>;
 }
 
@@ -603,17 +597,16 @@ function Fields({
 
 function OutcomeButtons({
     question,
-    counts,
-    available,
+    preview,
     outcome,
     onPick,
 }: {
     question: Question;
-    counts: readonly OutcomeCount[];
-    available: boolean;
+    preview: PlanPreview;
     outcome: Outcome | null;
     onPick: (outcome: Outcome | null) => void;
 }) {
+    const { available, choices, overlap } = preview;
     if (!available) return null;
     return (
         <div
@@ -623,7 +616,7 @@ function OutcomeButtons({
         >
             <p className="play-label">If they answer</p>
             <div className="play-outcomes__row">
-                {counts.map(({ outcome: option, count }) => (
+                {Array.from(choices, ([option, { size: count }]) => (
                     <button
                         key={String(option)}
                         type="button"
@@ -642,6 +635,15 @@ function OutcomeButtons({
                     </button>
                 ))}
             </div>
+            {overlap > 0 && (
+                <p className="play-muted small num">
+                    {formatCount(overlap)}{" "}
+                    {overlap === 1 ? "zone fits" : "zones fit"}{" "}
+                    {choices.size === 2
+                        ? "either answer."
+                        : "more than one answer."}
+                </p>
+            )}
         </div>
     );
 }
@@ -763,8 +765,7 @@ export function PlanTab({
                     {question ? (
                         <OutcomeButtons
                             question={question}
-                            counts={preview.counts}
-                            available={preview.available}
+                            preview={preview}
                             outcome={outcome}
                             onPick={(next) =>
                                 dispatch({ type: "outcome", outcome: next })

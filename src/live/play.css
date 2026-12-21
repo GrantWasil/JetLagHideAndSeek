@@ -123,7 +123,19 @@
     height: 80dvh;
 }
 
+@media (width < 900px) {
+    .play:not([data-expanded]) .play-panel:not([data-tab="plan"]) {
+        height: auto;
+        max-height: max(300px, 52dvh);
+        min-height: 0;
+    }
+}
+
 @media (max-height: 520px) {
+    .play:not([data-expanded]) .play-panel:not([data-tab="plan"]) {
+        max-height: 60dvh;
+    }
+
     .play-panel {
         min-height: 0;
         height: 60dvh;
@@ -284,14 +296,14 @@
 }
 
 .play-tabpanel {
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
 }
 
 .play-scroll {
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -646,17 +658,20 @@
     padding: 0 14px;
     border: 1px solid var(--line);
     border-radius: 999px;
-    background: var(--surface);
-    color: var(--ink);
+    background: var(--paper);
+    color: var(--muted);
     font-weight: 600;
     cursor: pointer;
 }
 
 .play-chip[aria-pressed="true"],
 .play-chip[aria-checked="true"] {
-    border-color: var(--primary);
-    background: var(--primary);
-    color: #ffffff;
+    border-color: var(--ink);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow:
+        0 0 0 1px var(--ink),
+        0 1px 3px rgb(31 47 63 / 0.18);
 }
 
 .play-pin {

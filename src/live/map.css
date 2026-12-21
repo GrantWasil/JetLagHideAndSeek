@@ -19,6 +19,10 @@
     outline-offset: -3px;
 }
 
+.game-map .leaflet-tile-pane img {
+    filter: saturate(0.28) contrast(0.83) brightness(1.1);
+}
+
 .game-map .leaflet-control-attribution {
     font-size: 11px;
     color: var(--ink);

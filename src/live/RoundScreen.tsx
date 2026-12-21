@@ -46,7 +46,7 @@ import {
     describe,
     focusOf,
     NO_SHAPES,
-    outcomesOf,
+    previewAnswers,
     type Shapes,
     shapesOf,
 } from "@/live/play/questions";
@@ -193,31 +193,21 @@ export function RoundScreen({
     const parsed = useMemo(() => toQuestion(draft, env), [draft, env]);
     const question = parsed.ok ? parsed.question : null;
     const outcome = validOutcome(question, plan.outcome);
-    const activeTrials = useMemo<Evidence[]>(
-        () =>
-            plan.trials
+    const trialEvidence = useMemo<Evidence[]>(
+        () => [
+            ...confirmed,
+            ...plan.trials
                 .filter((trial) => trial.on)
                 .map((trial) => ({
                     question: trial.question,
                     answer: answerFor(trial.outcome),
                 })),
-        [plan.trials],
+        ],
+        [confirmed, plan.trials],
     );
-    const preview = useMemo<PlanPreview>(() => {
-        const available = question !== null && analysis.available(question);
-        const base = [...confirmed, ...activeTrials];
-        return {
-            available,
-            counts:
-                question && available
-                    ? outcomesOf(question).map((option) => ({
-                          outcome: option,
-                          count: analysis.possibleIds([
-                              ...base,
-                              { question, answer: answerFor(option) },
-                          ]).size,
-                      }))
-                    : [],
+    const preview = useMemo<PlanPreview>(
+        () => ({
+            ...previewAnswers(question, analysis, trialEvidence),
             trialCounts: new Map(
                 plan.trials.map((trial) => [
                     trial.id,
@@ -230,20 +220,20 @@ export function RoundScreen({
                     ]).size,
                 ]),
             ),
-        };
-    }, [analysis, confirmed, activeTrials, question, plan.trials]);
-    const planIds = useMemo(() => {
-        const evidence = [
-            ...confirmed,
-            ...activeTrials,
-            ...(question && outcome !== null
-                ? [{ question, answer: answerFor(outcome) }]
-                : []),
-        ];
-        return evidence.length === confirmed.length
-            ? confirmedIds
-            : analysis.possibleIds(evidence);
-    }, [analysis, confirmed, confirmedIds, activeTrials, question, outcome]);
+        }),
+        [analysis, confirmed, trialEvidence, question, plan.trials],
+    );
+    const trialIds = useMemo(
+        () =>
+            trialEvidence.length === confirmed.length
+                ? confirmedIds
+                : analysis.possibleIds(trialEvidence),
+        [analysis, confirmed, confirmedIds, trialEvidence],
+    );
+    const planIds =
+        outcome === null
+            ? trialIds
+            : (preview.choices.get(outcome) ?? trialIds);
 
     const planning = tab === "plan" && !plan.confirmedOnly;
     const possibleIds = planning ? planIds : confirmedIds;
@@ -640,7 +630,7 @@ export function RoundScreen({
                         </section>
                     ) : null}
                 </div>
-                <aside className="play-panel" aria-label="Round">
+                <aside className="play-panel" data-tab={tab} aria-label="Round">
                     <div className="play-head">
                         <div className="play-count" aria-live="polite">
                             <p data-zero={count === 0 ? "" : undefined}>

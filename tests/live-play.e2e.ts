@@ -196,6 +196,30 @@ test("hiders start the round and lock a stop after one review each", async ({
     expect(outside).toEqual([]);
 });
 
+test("a short waiting panel leaves the rest of the phone screen for the map", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    const plan = page.getByRole("button", { name: "Plan questions" });
+    await expect(plan).toBeInViewport();
+    await page.evaluate(() => document.fonts.ready);
+    const map = page.getByRole("region", { name: "Game map" });
+    const waiting = await map.evaluate((node) => node.clientHeight);
+    await plan.click();
+    await expect(
+        page.getByRole("button", { name: "Send question" }),
+    ).toBeInViewport();
+    await expect
+        .poll(() => map.evaluate((node) => node.clientHeight))
+        .toBeLessThan(waiting);
+    await tab(page, "Play");
+    await expect
+        .poll(() => map.evaluate((node) => node.clientHeight))
+        .toBe(waiting);
+});
+
 test("seekers try private trials, then send one question when seeking starts", async ({
     page,
 }) => {
@@ -218,6 +242,7 @@ test("seekers try private trials, then send one question when seeking starts", a
     await expect(page.getByRole("button", { name: /^Outside/ })).toContainText(
         "24 zones",
     );
+    await expect(page.getByText("2 zones fit either answer.")).toBeVisible();
 
     await inside.click();
     await expect(page.locator(".play-count")).toContainText(

@@ -19,6 +19,8 @@ Operate mode. Players check a phone between stops, sometimes in bright sunlight,
 
 **FIRST VIEWPORT** Place a compact top bar above the map and a thumb-reachable control panel below. Keep the primary action visible. Move the panel beside the map at desktop widths.
 
-**FORM** Map with a planning drawer. seed: none (pinned) “see the effects of a couple different questions.”
+**FORM** Map with a planning drawer. seed: none (pinned). Revise the user’s supplied Denver transit map so teammates can “see the effects of a couple different questions.”
+
+Keep OpenStreetMap street tiles muted beneath the route labels and stop markers. The original Voyager layer would require a [CARTO grant or license](https://docs.carto.com/faqs/carto-basemaps). Serve the original map’s Poppins locally for headings and keep tabular system numerals for stop counts and timers.
 
 **FINISH** "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance"

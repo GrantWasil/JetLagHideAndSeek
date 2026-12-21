@@ -37,6 +37,7 @@ import {
     divider,
     outcomeLabel,
     outcomesOf,
+    previewAnswers,
     shapesOf,
 } from "@/live/play/questions";
 import {
@@ -392,15 +393,42 @@ describe("private trials", () => {
     };
 
     it("counts the Union Station two-mile split as 9 inside and 24 outside", () => {
-        const counts = outcomesOf(radius2).map(
-            (outcome) =>
-                analysis.possibleIds([
-                    { question: radius2, answer: answerFor(outcome) },
-                ]).size,
-        );
-        expect(outcomesOf(radius2)).toEqual(["inside", "outside"]);
-        expect(counts).toEqual([9, 24]);
+        const { choices, overlap } = previewAnswers(radius2, analysis, []);
+        expect(choices.get("inside")?.size).toBe(9);
+        expect(choices.get("outside")?.size).toBe(24);
+        expect(overlap).toBe(2);
         expect(board.stops.length).toBe(31);
+    });
+
+    it("counts a zone that fits three outcomes just once", () => {
+        const center = stop("Union Station");
+        const onlyUnion = createAnalysis({ ...board, stops: [center] });
+        const { choices, overlap } = previewAnswers(
+            {
+                kind: "tentacles",
+                center,
+                miles: 0.25,
+                choices: [
+                    { name: "West", lat: center.lat, lng: center.lng - 0.001 },
+                    { name: "East", lat: center.lat, lng: center.lng + 0.001 },
+                ],
+            },
+            onlyUnion,
+            [],
+        );
+        expect(Array.from(choices.values(), (ids) => ids.size)).toEqual([
+            1, 1, 1,
+        ]);
+        expect(overlap).toBe(1);
+    });
+
+    it("excludes ruled-out zones from the overlap", () => {
+        const { choices, overlap } = previewAnswers(radius2, analysis, [
+            { question: { ...radius2, miles: 1 }, answer: answerFor("inside") },
+        ]);
+        expect(choices.get("inside")?.size).toBe(4);
+        expect(choices.get("outside")?.size).toBe(0);
+        expect(overlap).toBe(0);
     });
 
     it("saves, combines, reopens and drops sent trials", () => {

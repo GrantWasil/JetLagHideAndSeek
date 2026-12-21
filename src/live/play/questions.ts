@@ -1,4 +1,9 @@
-import { type Coordinate, distanceMiles, type Evidence } from "@/live/analysis";
+import {
+    type Analysis,
+    type Coordinate,
+    distanceMiles,
+    type Evidence,
+} from "@/live/analysis";
 import type { Board, BoardRoute, BoardStop } from "@/live/board";
 import { type AreaLevel, type AreaSet, findArea } from "@/live/geography";
 import {
@@ -199,6 +204,31 @@ export function outcomesOf(question: Question): Outcome[] {
         return [...question.choices.map((_, index) => index), "outside"];
     }
     return [...answerCodes(question)];
+}
+
+export function previewAnswers(
+    question: Question | null,
+    analysis: Analysis,
+    evidence: readonly Evidence[],
+) {
+    const available = question !== null && analysis.available(question);
+    const choices = new Map<Outcome, ReadonlySet<string>>();
+    const seen = new Set<string>();
+    const shared = new Set<string>();
+    if (available) {
+        for (const outcome of outcomesOf(question)) {
+            const ids = analysis.possibleIds([
+                ...evidence,
+                { question, answer: answerFor(outcome) },
+            ]);
+            choices.set(outcome, ids);
+            for (const id of ids) {
+                if (seen.has(id)) shared.add(id);
+                else seen.add(id);
+            }
+        }
+    }
+    return { available, choices, overlap: shared.size };
 }
 
 const CODE_LABEL: Record<AnswerCode, string> = {

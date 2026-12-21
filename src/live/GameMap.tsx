@@ -79,7 +79,7 @@ interface Placed {
 }
 
 function stopRadius(zoom: number): number {
-    return Math.min(7.5, Math.max(2.6, (zoom - 9) * 1.2 + 2.2));
+    return Math.min(7.5, Math.max(4, (zoom - 9) * 1.2 + 2.2));
 }
 
 function shape(

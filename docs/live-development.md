@@ -50,6 +50,8 @@ Keep secrets out of the repository. Use `wrangler deploy --secrets-file` with a 
 
 ## Data and privacy
 
+The map uses [OpenStreetMap standard tiles](https://operations.osmfoundation.org/policies/tiles/) as players pan and zoom. Do not prefetch the region. The heading font is the unmodified Latin 700 WOFF2 from [Fontsource Poppins 5.3.1](https://www.npmjs.com/package/@fontsource/poppins/v/5.3.1). Its [SIL Open Font License](../public-live/live/poppins-OFL.txt) ships with the app.
+
 See the [data guide](denver-geography.md) for coverage, limitations, source attribution and refresh steps. In production, keep the app and its assets on the same origin, use HTTPS, and avoid logging authorization headers, invitation fragments, precise locations, push subscriptions or photo data. Games expire 21 days after creation. The Worker erases the game data and keeps an expiry marker. Photos are visible to anyone holding either invitation, including after the teams swap. The app removes original image metadata before upload. Check the image itself for personal information.
 
 Allow up to 100 questions per round and one JPEG per answer (480 KiB and 1,280 pixels on the longer side). The most recent 20 alert subscriptions per team receive pushes. These limits apply to the test app.
