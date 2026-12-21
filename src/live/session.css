@@ -25,6 +25,10 @@
     border-bottom: 1px solid var(--line);
 }
 
+.live-banners:not(:empty) + .live-stage {
+    --live-safe-top: 0px;
+}
+
 .live-banner {
     display: flex;
     align-items: center;
@@ -62,11 +66,6 @@
 .live-banner[data-tone="warning"] {
     background: #fff4e0;
     color: #6b3f00;
-}
-
-.live-banner[data-tone="info"] {
-    background: #e8f0fd;
-    color: #163f8c;
 }
 
 .live-banner[data-tone="neutral"] {

@@ -637,12 +637,14 @@ function GameScreen(props: GameScreenProps) {
             <Banners
                 link={state.link}
                 syncedAt={session.syncedAt()}
-                notice={state.notice}
                 saving={store.saving}
                 onRetry={() => session.refresh()}
-                onDismissNotice={() => session.dismissNotice()}
             />
             <div className="live-stage">
+                <span className="sr-only" role="status">
+                    Round {view.roundNumber}. Your team is{" "}
+                    {view.role === "hider" ? "hiding" : "seeking"}.
+                </span>
                 <RoundScreen
                     key={`${view.team}:${view.roundNumber}`}
                     board={state.board}

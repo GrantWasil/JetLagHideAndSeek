@@ -1,39 +1,39 @@
 import type { TeamView } from "@/live/protocol";
 
-export type NoticeKind = "asked" | "answered" | "seeking" | "found";
+export type Notice =
+    | { kind: "started" | "locked" | "seeking" | "found"; seq?: never }
+    | { kind: "asked" | "answered"; seq: number };
 
-export interface Notice {
-    key: string;
-    kind: NoticeKind;
-    seq?: number;
+export function sameNotice(a: Notice | null, b: Notice | null): boolean {
+    return a?.kind === b?.kind && a?.seq === b?.seq;
 }
 
-export function noticesBetween(before: TeamView, after: TeamView): Notice[] {
-    if (before.roundNumber !== after.roundNumber) return [];
-    const notices: Notice[] = [];
-    if (before.phase !== "seeking" && after.phase === "seeking") {
-        notices.push({ key: `${after.roundNumber}-seeking`, kind: "seeking" });
-    }
-    const earlier = new Map(before.exchanges.map((item) => [item.seq, item]));
-    for (const exchange of after.exchanges) {
-        const old = earlier.get(exchange.seq);
-        if (!old) {
-            notices.push({
-                key: `${after.roundNumber}-${exchange.seq}-asked`,
-                kind: "asked",
-                seq: exchange.seq,
-            });
+function latest(view: TeamView): Notice | null {
+    switch (view.phase) {
+        case "lobby":
+            return null;
+        case "hiding":
+            return view.role === "hider" && view.lock
+                ? { kind: "locked" }
+                : { kind: "started" };
+        case "seeking": {
+            const item = view.exchanges.at(-1);
+            if (!item) return { kind: "seeking" };
+            return {
+                kind: item.reply ? "answered" : "asked",
+                seq: item.seq,
+            };
         }
-        if (exchange.reply && !old?.reply) {
-            notices.push({
-                key: `${after.roundNumber}-${exchange.seq}-answered`,
-                kind: "answered",
-                seq: exchange.seq,
-            });
-        }
+        case "finished":
+            return { kind: "found" };
     }
-    if (before.phase !== "finished" && after.phase === "finished") {
-        notices.push({ key: `${after.roundNumber}-found`, kind: "found" });
-    }
-    return notices;
+}
+
+export function noticeBetween(
+    before: TeamView,
+    after: TeamView,
+): Notice | null {
+    if (before.roundNumber !== after.roundNumber) return null;
+    const next = latest(after);
+    return sameNotice(latest(before), next) ? null : next;
 }

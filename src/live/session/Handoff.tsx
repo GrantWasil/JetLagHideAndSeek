@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { CreateRequest } from "@/live/api";
+import { otherTeam, teamName } from "@/live/play/teams";
 import type { TeamId } from "@/live/protocol";
 
 import { inviteLink, teamInvites } from "./invite";
 import { Page } from "./Page";
 import { ShareLink } from "./ShareLink";
-import { teamName } from "./view";
 
 export interface HandoffProps {
     request: CreateRequest;
@@ -18,8 +18,6 @@ const TEAMS: { team: TeamId; role: string }[] = [
     { team: "a", role: "hides first" },
     { team: "b", role: "seeks first" },
 ];
-
-const other = (team: TeamId): TeamId => (team === "a" ? "b" : "a");
 
 export function Handoff({ request, saving, onOpen }: HandoffProps) {
     const invites = teamInvites(request);
@@ -35,7 +33,7 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
     }, [pending]);
 
     function open(team: TeamId) {
-        if (shared[other(team)] || pending === team) onOpen(team);
+        if (shared[otherTeam(team)] || pending === team) onOpen(team);
         else setPending(team);
     }
 
@@ -69,7 +67,7 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
                                 [team]: true,
                             }));
                             setPending((current) =>
-                                current === other(team) ? null : current,
+                                current === otherTeam(team) ? null : current,
                             );
                         }}
                     />
@@ -90,8 +88,8 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
                         data-tone="warning"
                         role="alert"
                     >
-                        Save {teamName(other(pending))}&apos;s link first. If
-                        everyone loses it, you&apos;ll need a new game.
+                        Save {teamName(otherTeam(pending))}&apos;s link first.
+                        If everyone loses it, you&apos;ll need a new game.
                     </p>
                 )}
                 <div className="live-page-actions">

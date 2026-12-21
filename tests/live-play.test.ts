@@ -20,7 +20,7 @@ import {
     toQuestion,
     validOutcome,
 } from "@/live/play/draft";
-import { noticesBetween } from "@/live/play/notices";
+import { noticeBetween } from "@/live/play/notices";
 import {
     fitWithin,
     inputProblem,
@@ -865,42 +865,39 @@ describe("notices", () => {
         askedAt: 5,
     };
 
-    it("announces new questions, answers and phase changes once", () => {
-        expect(
-            noticesBetween(
-                view({ phase: "hiding" }),
-                view({ exchanges: [asked] }),
-            ).map((n) => n.kind),
-        ).toEqual(["seeking", "asked"]);
-        const answered = {
-            ...asked,
-            reply: {
-                answer: { type: "text" as const, text: "Yes" },
-                answeredAt: 9,
-            },
-        };
-        expect(
-            noticesBetween(
-                view({ exchanges: [asked] }),
-                view({ exchanges: [answered] }),
-            ),
-        ).toEqual([{ key: "1-1-answered", kind: "answered", seq: 1 }]);
-        expect(
-            noticesBetween(
-                view({ exchanges: [answered] }),
-                view({ exchanges: [answered] }),
-            ),
-        ).toEqual([]);
-        expect(
-            noticesBetween(view({}), view({ phase: "finished" })).map(
-                (n) => n.kind,
-            ),
-        ).toEqual(["found"]);
-        expect(
-            noticesBetween(
-                view({}),
-                view({ roundNumber: 2, exchanges: [asked] }),
-            ),
-        ).toEqual([]);
+    it("shows the latest action after missed polls and retires an answered question", () => {
+        const lobby = view({ phase: "lobby" });
+        const hiding = view({ phase: "hiding" });
+        const asking = view({ exchanges: [asked] });
+        expect(noticeBetween(lobby, hiding)).toEqual({ kind: "started" });
+        expect(noticeBetween(hiding, view({}))).toEqual({ kind: "seeking" });
+        expect(noticeBetween(hiding, asking)).toEqual({
+            kind: "asked",
+            seq: 1,
+        });
+        const answered = view({
+            exchanges: [
+                {
+                    ...asked,
+                    reply: {
+                        answer: { type: "text", text: "Yes" },
+                        answeredAt: 9,
+                    },
+                },
+            ],
+        });
+        expect(noticeBetween(asking, answered)).toEqual({
+            kind: "answered",
+            seq: 1,
+        });
+        expect(noticeBetween(hiding, answered)).toEqual({
+            kind: "answered",
+            seq: 1,
+        });
+        expect(noticeBetween(answered, answered)).toBeNull();
+        expect(noticeBetween(answered, view({ phase: "finished" }))).toEqual({
+            kind: "found",
+        });
+        expect(noticeBetween(asking, view({ roundNumber: 2 }))).toBeNull();
     });
 });

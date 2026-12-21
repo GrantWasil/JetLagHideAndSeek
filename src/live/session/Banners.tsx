@@ -1,15 +1,13 @@
 import { RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 
-import type { Link, Notice } from "@/live/session";
+import type { Link } from "@/live/session";
 
 export interface BannersProps {
     link: Link;
     syncedAt: number | null;
-    notice?: Notice;
     saving: boolean;
     onRetry: () => void;
-    onDismissNotice: () => void;
 }
 
 const CLOCK = new Intl.DateTimeFormat("en-US", {
@@ -72,15 +70,6 @@ export function Banners(props: BannersProps) {
                             }
                         />
                     )}
-                </div>
-            )}
-            {props.notice && (
-                <div className="live-banner" data-tone="info" role="status">
-                    <p>{props.notice.text}</p>
-                    <Dismiss
-                        label="Dismiss update"
-                        onClick={props.onDismissNotice}
-                    />
                 </div>
             )}
             {!props.saving && !hidden.storage && (

@@ -14,7 +14,6 @@ import {
 } from "@/live/client";
 import type { TeamId } from "@/live/protocol";
 import {
-    arrival,
     type ClockSample,
     merge,
     POLL_MS,
@@ -24,8 +23,6 @@ import {
 
 export type Link = "online" | "checking" | "offline" | "unreachable";
 
-export type Notice = { id: number; text: string };
-
 export type SessionState =
     | { stage: "joining"; link: Link; problem?: string }
     | {
@@ -33,7 +30,6 @@ export type SessionState =
           board: Board;
           snapshot: Snapshot;
           link: Link;
-          notice?: Notice;
       }
     | { stage: "ended"; status: Ending; message: string };
 
@@ -73,8 +69,6 @@ export class GameSession {
     #board: Board | null = null;
     #team: TeamId | null = null;
     #clock: ClockSample | null = null;
-    #baseline: Snapshot | null = null;
-    #sending = 0;
     #failures = 0;
     #requested = 0;
     #reported = 0;
@@ -85,7 +79,6 @@ export class GameSession {
     #cancelPoll = () => {};
     #cancelDeadline = () => {};
     #abort = new AbortController();
-    #notices = 0;
 
     constructor(invite: Invite, env: Environment) {
         this.invite = invite;
@@ -146,20 +139,11 @@ export class GameSession {
         this.#setLink("offline");
     }
 
-    dismissNotice(): void {
-        const state = this.#state;
-        if (state.stage === "ready" && state.notice) {
-            this.#emit({ ...state, notice: undefined });
-        }
-    }
-
     async send(action: Action): Promise<SendOutcome> {
         if (this.#state.stage !== "ready" || this.#stopped) {
             return { kind: "failed", message: CLOSED };
         }
-        this.#sending++;
         const result = await this.#env.api.command(this.invite, action);
-        this.#sending--;
         if (this.#stopped) return { kind: "failed", message: CLOSED };
         if (result.ok) {
             this.#succeeded(
@@ -167,14 +151,13 @@ export class GameSession {
                 result.at,
                 result.value.view.serverNow,
             );
-            this.#apply(result.value, true);
+            this.#apply(result.value);
             return { kind: "done" };
         }
         const { failure } = result;
         if (this.#end(failure)) {
             return { kind: "failed", message: failureText(failure) };
         }
-        this.#announceSinceBaseline();
         if (failure.kind === "rejected") {
             if (failure.status === 409) this.refresh();
             return { kind: "failed", message: failure.message };
@@ -279,7 +262,6 @@ export class GameSession {
         }
         this.#team = snapshot.value.view.team;
         this.#succeeded(seq, snapshot.at, snapshot.value.view.serverNow);
-        this.#baseline = snapshot.value;
         this.#emit({
             stage: "ready",
             board: board.value,
@@ -312,7 +294,7 @@ export class GameSession {
             this.#failed(seq, { kind: "invalid" });
         } else {
             this.#succeeded(seq, result.at, result.value.view.serverNow);
-            this.#apply(result.value, false);
+            this.#apply(result.value);
         }
         if (this.#state.stage !== "ready") return;
         if (this.#again) {
@@ -323,34 +305,13 @@ export class GameSession {
         this.#afterSync();
     }
 
-    #apply(snapshot: Snapshot, own: boolean): void {
+    #apply(snapshot: Snapshot): void {
         const state = this.#state;
-        if (state.stage !== "ready" || snapshot.view.team !== this.#team) {
+        if (state.stage !== "ready" || snapshot.view.team !== this.#team)
             return;
-        }
         const next = merge(state.snapshot, snapshot);
-        let { notice } = state;
-        if (this.#sending === 0) {
-            const before = own ? snapshot : this.#baseline;
-            const text = before && arrival(before.view, next.view);
-            if (text) notice = { id: ++this.#notices, text };
-            else if (own) notice = undefined;
-            this.#baseline = next;
-        }
-        if (next !== state.snapshot || notice !== state.notice) {
-            this.#emit({ ...state, snapshot: next, notice });
-        }
+        if (next !== state.snapshot) this.#emit({ ...state, snapshot: next });
         this.#watchDeadline();
-    }
-
-    #announceSinceBaseline(): void {
-        const state = this.#state;
-        if (state.stage !== "ready" || !this.#baseline) return;
-        const text = arrival(this.#baseline.view, state.snapshot.view);
-        this.#baseline = state.snapshot;
-        if (text) {
-            this.#emit({ ...state, notice: { id: ++this.#notices, text } });
-        }
     }
 
     #afterSync(): void {

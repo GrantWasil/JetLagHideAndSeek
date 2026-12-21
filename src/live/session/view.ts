@@ -1,5 +1,5 @@
 import type { Snapshot } from "@/live/api";
-import type { Phase, TeamId, TeamView } from "@/live/protocol";
+import type { Phase, TeamView } from "@/live/protocol";
 
 export const POLL_MS = 5_000;
 export const MAX_RETRY_MS = 60_000;
@@ -32,59 +32,4 @@ export type ClockSample = { serverNow: number; at: number };
 
 export function serverTime(sample: ClockSample, monotonic: number): number {
     return Math.round(sample.serverNow + (monotonic - sample.at));
-}
-
-export function teamName(team: TeamId): string {
-    return team === "a" ? "Team A" : "Team B";
-}
-
-const otherTeam = (team: TeamId): TeamId => (team === "a" ? "b" : "a");
-
-export function arrival(before: TeamView, after: TeamView): string | null {
-    if (!isNewer(before, after)) return null;
-    const hiders = teamName(after.hidingTeam);
-    const seekers = teamName(otherTeam(after.hidingTeam));
-    if (after.roundNumber !== before.roundNumber) {
-        return `Round ${after.roundNumber} is set up. ${hiders} hides next.`;
-    }
-    if (after.phase === "finished" && before.phase !== "finished") {
-        return `${seekers} found ${hiders}. Round ${after.roundNumber} is over.`;
-    }
-    const messages: string[] = [];
-    if (after.phase !== before.phase) {
-        messages.push(
-            after.phase !== "hiding"
-                ? `Hiding time is over. ${seekers} can ask questions now.`
-                : after.role === "hider"
-                  ? "Your team started hiding. The countdown is on."
-                  : `${hiders} started hiding. The countdown is on.`,
-        );
-    }
-    const asked = after.exchanges.slice(before.exchanges.length).at(-1);
-    if (asked) {
-        messages.push(
-            after.role === "hider"
-                ? `New question ${asked.seq} from ${seekers}.`
-                : `Your team asked question ${asked.seq}.`,
-        );
-    }
-    const answered = after.exchanges.find(
-        (exchange, i) => exchange.reply && !before.exchanges[i]?.reply,
-    );
-    if (answered) {
-        messages.push(
-            after.role === "seeker"
-                ? `${hiders} answered question ${answered.seq}.`
-                : `Your team answered question ${answered.seq}.`,
-        );
-    }
-    if (
-        after.role === "hider" &&
-        before.role === "hider" &&
-        after.lock &&
-        !before.lock
-    ) {
-        messages.push("Your team locked its hiding stop.");
-    }
-    return messages.length ? messages.join(" ") : null;
 }

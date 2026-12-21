@@ -2,12 +2,12 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Bell, BellOff, LogOut, X } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 
+import { teamName } from "@/live/play/teams";
 import { nicknameSchema, type TeamView } from "@/live/protocol";
 
 import { ShareLink } from "./ShareLink";
 import type { AlertState } from "./useAlerts";
 import { useBackToClose } from "./useBackToClose";
-import { teamName } from "./view";
 
 export interface TeamPanelProps {
     open: boolean;

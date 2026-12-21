@@ -34,7 +34,7 @@ import {
 import { HidePicker } from "@/live/play/HidePicker";
 import { HistoryTab, type Shown } from "@/live/play/HistoryTab";
 import { useAnalysis, useLocate, usePhotoDraft } from "@/live/play/hooks";
-import { type Notice, noticesBetween } from "@/live/play/notices";
+import { type Notice, noticeBetween, sameNotice } from "@/live/play/notices";
 import { type PlanPreview, PlanTab } from "@/live/play/PlanTab";
 import { type PlayActions, PlayTab } from "@/live/play/PlayTab";
 import {
@@ -87,19 +87,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 const StableMap = memo(GameMap);
 
-interface RoundNotice extends Notice {
-    discarded: boolean;
-}
-
-function mergeNotices(
-    list: readonly RoundNotice[],
-    fresh: readonly RoundNotice[],
-): RoundNotice[] {
-    return [
-        ...[...fresh].reverse(),
-        ...list.filter((old) => !fresh.some((item) => item.key === old.key)),
-    ].slice(0, 3);
-}
+type RoundNotice = Notice & { discarded: boolean };
 
 function useStable<A extends unknown[]>(fn: (...args: A) => void) {
     const ref = useRef(fn);
@@ -148,9 +136,9 @@ export function RoundScreen({
     const [hideLocating, locateHide] = useLocate();
     const [answerLocating, locateAnswer, forgetAnswerFix] = useLocate();
     const [running, setRunning] = useState<CommandType | null>(null);
-    const [notices, setNotices] = useState<RoundNotice[]>([]);
-    const own = useRef(new Set<string>());
-    const held = useRef(new Map<string, RoundNotice>());
+    const [latest, setLatest] = useState<RoundNotice | null>(null);
+    const [own, setOwn] = useState<Notice | null>(null);
+    const notice = sameNotice(latest, own) ? null : latest;
     const previous = useRef(view);
     const draftState = useRef({ reply, hasPhoto: photo.photo !== null });
     draftState.current = { reply, hasPhoto: photo.photo !== null };
@@ -171,21 +159,15 @@ export function RoundScreen({
         previous.current = view;
         if (before === view) return;
         const { reply: draft, hasPhoto } = draftState.current;
-        const fresh = noticesBetween(before, view)
-            .map((notice) => ({
-                ...notice,
-                discarded:
-                    notice.kind === "answered" &&
-                    draft.seq === notice.seq &&
-                    (draft.touched || hasPhoto),
-            }))
-            .filter((notice) => {
-                if (!own.current.has(notice.key)) return true;
-                held.current.set(notice.key, notice);
-                return false;
-            });
-        if (fresh.length === 0) return;
-        setNotices((list) => mergeNotices(list, fresh));
+        const fresh = noticeBetween(before, view);
+        if (!fresh) return;
+        setLatest({
+            ...fresh,
+            discarded:
+                fresh.kind === "answered" &&
+                draft.seq === fresh.seq &&
+                (draft.touched || hasPhoto),
+        });
     }, [view]);
 
     const confirmed = useMemo(
@@ -392,21 +374,14 @@ export function RoundScreen({
     async function run(
         body: CommandBody,
         review: Review,
-        options: { photo?: string; own?: string } = {},
+        options: { photo?: string; own?: Notice } = {},
     ): Promise<boolean> {
-        if (options.own) own.current.add(options.own);
+        setLatest(notice);
+        setOwn(options.own ?? null);
         setRunning(body.type);
         try {
             const ok = await onCommand(body, review, options.photo);
-            if (options.own) {
-                const notice = held.current.get(options.own);
-                held.current.delete(options.own);
-                if (!ok) {
-                    own.current.delete(options.own);
-                    if (notice)
-                        setNotices((list) => mergeNotices(list, [notice]));
-                }
-            }
+            if (!ok) setOwn(null);
             return ok;
         } finally {
             setRunning(null);
@@ -433,7 +408,7 @@ export function RoundScreen({
                 detail: `${describe(sent, atlas).text} ${hiders} must answer before you can ask another.`,
                 confirm: "Send question",
             },
-            { own: `${view.roundNumber}-${view.exchanges.length + 1}-asked` },
+            { own: { kind: "asked", seq: view.exchanges.length + 1 } },
         );
         if (ok) {
             dispatchPlan({ type: "sent", question: sent });
@@ -486,7 +461,7 @@ export function RoundScreen({
             },
             {
                 photo: attached?.base64,
-                own: `${view.roundNumber}-${pending.seq}-answered`,
+                own: { kind: "answered", seq: pending.seq },
             },
         );
         if (ok) {
@@ -507,6 +482,7 @@ export function RoundScreen({
                     detail: `The ${hidingMinutes}-minute countdown starts for both teams. ${seekers} can ask questions once it ends and you've locked a stop.`,
                     confirm: "Start hiding",
                 },
+                { own: { kind: "started" } },
             ),
         lock: () => {
             if (!candidate) return;
@@ -517,6 +493,7 @@ export function RoundScreen({
                     detail: `Your zone becomes the ${formatMiles(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). You can't change it this round, and ${seekers} won't see which stop it is. ${late ? "Seeking starts as soon as you lock." : "Seeking starts when the countdown ends."}`,
                     confirm: "I'm here",
                 },
+                { own: { kind: "locked" } },
             );
         },
         answer: () => void sendAnswer(),
@@ -530,7 +507,7 @@ export function RoundScreen({
                     detail: `This ends round ${view.roundNumber} for both teams. Seeking time so far: ${elapsed(nowRef.current - (view.seekingStartedAt ?? nowRef.current))}.`,
                     confirm: "Found",
                 },
-                { own: `${view.roundNumber}-found` },
+                { own: { kind: "found" } },
             ),
         swap: () =>
             void run(
@@ -551,7 +528,7 @@ export function RoundScreen({
     };
 
     const openNotice = (notice: RoundNotice) => {
-        setNotices((list) => list.filter((item) => item.key !== notice.key));
+        setLatest(null);
         if (notice.kind === "answered" && hider) {
             setTab("history");
             if (notice.seq)
@@ -575,6 +552,12 @@ export function RoundScreen({
                 return exchange?.reply
                     ? `${hiders} answered question ${notice.seq}: ${answerText(exchange.question, exchange.reply.answer)}.`
                     : `${hiders} answered question ${notice.seq}.`;
+            case "started":
+                return hider
+                    ? "Your team started hiding. The countdown is on."
+                    : `${hiders} started hiding. The countdown is on.`;
+            case "locked":
+                return "Your team locked its hiding stop.";
             case "seeking":
                 return "Seeking has started.";
             case "found":
@@ -705,19 +688,12 @@ export function RoundScreen({
                             )}
                         </button>
                         <ul className="play-notices" aria-live="polite">
-                            {notices.map((notice, index) => (
-                                <li key={notice.key}>
+                            {notice && (
+                                <li>
                                     <span>{noticeText(notice)}</span>
-                                    {index === 0 && notices.length > 1 ? (
-                                        <span className="play-notices__more num">
-                                            +{notices.length - 1}
-                                            <span className="sr-only">
-                                                {" "}
-                                                more
-                                            </span>
-                                        </span>
-                                    ) : null}
-                                    {notice.kind === "seeking" ? null : (
+                                    {notice.kind === "asked" ||
+                                    notice.kind === "answered" ||
+                                    notice.kind === "found" ? (
                                         <button
                                             type="button"
                                             className="secondary compact"
@@ -727,24 +703,17 @@ export function RoundScreen({
                                                 ? "Answer"
                                                 : "Open"}
                                         </button>
-                                    )}
+                                    ) : null}
                                     <button
                                         type="button"
                                         className="icon-button"
                                         aria-label="Dismiss"
-                                        onClick={() =>
-                                            setNotices((list) =>
-                                                list.filter(
-                                                    (item) =>
-                                                        item.key !== notice.key,
-                                                ),
-                                            )
-                                        }
+                                        onClick={() => setLatest(null)}
                                     >
                                         <X aria-hidden size={16} />
                                     </button>
                                 </li>
-                            ))}
+                            )}
                         </ul>
                         <div
                             className="play-tabs"

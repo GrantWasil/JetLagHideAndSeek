@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { Action } from "@/live/api";
+import { noticeBetween } from "@/live/play/notices";
 import type { Command, TeamId } from "@/live/protocol";
 import type { GameSession, SessionState } from "@/live/session";
 
@@ -158,9 +159,7 @@ describe("polling", () => {
         const after = ready(b.session).snapshot.view;
         expect(after.revision).toBe(before.revision);
         expect(after.phase).toBe("seeking");
-        expect(ready(b.session).notice?.text).toBe(
-            "Hiding time is over. Team B can ask questions now.",
-        );
+        expect(noticeBetween(before, after)).toEqual({ kind: "seeking" });
     });
 
     test("polls right after the hiding deadline instead of waiting five seconds", async () => {
@@ -256,19 +255,19 @@ describe("polling", () => {
 });
 
 describe("commands", () => {
-    test("own actions update the view without an announcement", async () => {
+    test("a successful action updates the local view immediately", async () => {
         const { session } = await phone(new FakeServer(), "a");
         expect(await session.send(action(session, { type: "start" }))).toEqual({
             kind: "done",
         });
         expect(ready(session).snapshot.view.phase).toBe("hiding");
-        expect(ready(session).notice).toBeUndefined();
     });
 
     test("when teammates confirm at once, one wins and the other is told why", async () => {
         const server = new FakeServer();
         const first = await phone(server, "a");
         const second = await phone(server, "a");
+        const before = ready(second.session).snapshot.view;
         const mine = action(first.session, { type: "start" });
         const theirs = action(second.session, { type: "start" });
         expect(await first.session.send(mine)).toEqual({ kind: "done" });
@@ -278,9 +277,9 @@ describe("commands", () => {
         });
         await settle();
         expect(ready(second.session).snapshot.view.phase).toBe("hiding");
-        expect(ready(second.session).notice?.text).toBe(
-            "Your team started hiding. The countdown is on.",
-        );
+        expect(
+            noticeBetween(before, ready(second.session).snapshot.view),
+        ).toEqual({ kind: "started" });
     });
 
     test("an unconfirmed send retried with the same id takes effect once", async () => {
@@ -288,6 +287,7 @@ describe("commands", () => {
         const a = await hidersLocked(server);
         server.now += 61_000;
         const b = await phone(server, "b");
+        const before = ready(a.session).snapshot.view;
         const ask = action(b.session, ASK);
         expect(server.command("b", ask).ok).toBe(true);
         b.env.api.failures.command.push({ kind: "timeout" });
@@ -304,9 +304,10 @@ describe("commands", () => {
         expect(server.snapshot("b").view.exchanges).toHaveLength(1);
         a.session.refresh();
         await settle();
-        expect(ready(a.session).notice?.text).toBe(
-            "Hiding time is over. Team B can ask questions now. New question 1 from Team B.",
-        );
+        expect(noticeBetween(before, ready(a.session).snapshot.view)).toEqual({
+            kind: "asked",
+            seq: 1,
+        });
     });
 
     test("offline sends are reported as not sent and can be tried again", async () => {
@@ -328,6 +329,7 @@ describe("commands", () => {
         server.now += 61_000;
         const b = await phone(server, "b");
         await b.session.send(action(b.session, ASK));
+        const before = ready(b.session).snapshot.view;
         a.session.refresh();
         await settle();
         expect(
@@ -341,9 +343,10 @@ describe("commands", () => {
         ).toEqual({ kind: "done" });
         b.session.refresh();
         await settle();
-        expect(ready(b.session).notice?.text).toBe(
-            "Team A answered question 1.",
-        );
+        expect(noticeBetween(before, ready(b.session).snapshot.view)).toEqual({
+            kind: "answered",
+            seq: 1,
+        });
         expect(JSON.stringify(ready(b.session).snapshot)).not.toContain(
             board.stops[0].id,
         );
@@ -354,11 +357,15 @@ describe("commands", () => {
         const a = await hidersLocked(server);
         server.now += 61_000;
         const b = await phone(server, "b");
+        const before = ready(b.session).snapshot.view;
+        const beforeAsk = ready(a.session).snapshot.view;
         b.env.api.hold.add("command");
         const sent = b.session.send(action(b.session, ASK));
         a.session.refresh();
         await settle();
-        expect(ready(a.session).notice?.text).toContain("New question 1");
+        expect(
+            noticeBetween(beforeAsk, ready(a.session).snapshot.view),
+        ).toEqual({ kind: "asked", seq: 1 });
         server.now += 3_000;
         b.env.time += 3_000;
         await a.session.send(
@@ -372,10 +379,10 @@ describe("commands", () => {
         await settle();
         b.env.api.pending("command")[0].deliver();
         expect(await sent).toEqual({ kind: "done" });
-        expect(ready(b.session).notice?.text).toBe(
-            "Team A answered question 1.",
-        );
-        expect(ready(a.session).notice).toBeUndefined();
+        expect(noticeBetween(before, ready(b.session).snapshot.view)).toEqual({
+            kind: "answered",
+            seq: 1,
+        });
         expect(b.session.syncedAt()).toBe(server.now);
     });
 
