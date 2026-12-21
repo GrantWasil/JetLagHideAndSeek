@@ -58,7 +58,7 @@ import { parseCatalog } from "@/live/transit";
 const read = (file: string): unknown =>
     JSON.parse(readFileSync(`public-live/live/${file}`, "utf8"));
 
-const catalog = parseCatalog(read("rtd.json"));
+const catalog = parseCatalog(read("denver-transit.json"));
 const geography = {
     areas: parseAreas(read("denver-areas.json")),
     landmarks: parseLandmarks(read("denver-landmarks.json")),

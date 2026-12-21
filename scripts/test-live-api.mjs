@@ -44,15 +44,15 @@ const api = await import("../src/live/api.ts");
 const { createBoard, parseBoard, starterSetup } = await import(
     "../src/live/board.ts"
 );
-const { parseCatalog } = await import("../src/live/transit.ts");
+const { CATALOG_PATH, parseCatalog } = await import("../src/live/transit.ts");
 const { GPS_EXIF, JPEGS, jpegBytes, toBase64, withSegment } = await import(
     "../worker/live-api-fixtures.ts"
 );
 
-const assetCatalog = join(ROOT, "dist-live/live/rtd.json");
+const assetCatalog = join(ROOT, "dist-live", CATALOG_PATH);
 if (!existsSync(assetCatalog)) {
     mkdirSync(dirname(assetCatalog), { recursive: true });
-    copyFileSync(join(ROOT, "public-live/live/rtd.json"), assetCatalog);
+    copyFileSync(join(ROOT, "public-live", CATALOG_PATH), assetCatalog);
 }
 const catalog = parseCatalog(JSON.parse(readFileSync(assetCatalog, "utf8")));
 const setup = {
@@ -193,7 +193,7 @@ async function firstRun(call) {
     await check(
         "static paths are served by assets and never reach the API",
         async () => {
-            const asset = await call("GET", "/live/rtd.json");
+            const asset = await call("GET", CATALOG_PATH);
             assert.equal(asset.status, 200);
             assert.equal(asset.json.feedVersion, catalog.feedVersion);
             for (const [method, path] of [

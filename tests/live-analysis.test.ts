@@ -48,7 +48,7 @@ import { parseCatalog } from "@/live/transit";
 const read = (file: string): unknown =>
     JSON.parse(readFileSync(`public-live/live/${file}`, "utf8"));
 
-const catalog = parseCatalog(read("rtd.json"));
+const catalog = parseCatalog(read("denver-transit.json"));
 const areas = parseAreas(read("denver-areas.json"));
 const landmarks = parseLandmarks(read("denver-landmarks.json"));
 const geography = { areas, landmarks };
@@ -1160,7 +1160,7 @@ describe("loadAnalysis", () => {
 
     it("credits every data file and its source", () => {
         for (const part of [
-            "/live/rtd.json",
+            "/live/denver-transit.json",
             "/live/denver-areas.json",
             "/live/denver-landmarks.json",
             "https://tigerweb.geo.census.gov/",

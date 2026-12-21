@@ -29,7 +29,7 @@ import { decodeBase64, photoProblem } from "./photo";
 const catalog = parseCatalog(
     JSON.parse(
         readFileSync(
-            new URL("../public-live/live/rtd.json", import.meta.url),
+            new URL("../public-live/live/denver-transit.json", import.meta.url),
             "utf8",
         ),
     ),

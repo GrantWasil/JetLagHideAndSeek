@@ -16,6 +16,7 @@ import {
     type LandmarkCategory,
     type Question,
 } from "./protocol";
+import { CATALOG_PATH } from "./transit";
 
 export type { Coordinate, Geography };
 export { distanceMiles };
@@ -44,7 +45,7 @@ export interface Analysis {
 }
 
 export const DATA_SOURCES =
-    "Stops and routes: RTD GTFS schedule (/live/rtd.json, https://www.rtd-denver.com/files/gtfs/google_transit_Sep26_Jan27_Merged.zip). " +
+    `Stops and routes: RTD GTFS schedule (${CATALOG_PATH}, https://www.rtd-denver.com/files/gtfs/google_transit_Sep26_Jan27_Merged.zip). ` +
     "Counties and cities: U.S. Census Bureau TIGERweb, public domain (/live/denver-areas.json, https://tigerweb.geo.census.gov/). " +
     "Landmarks: © OpenStreetMap contributors, ODbL 1.0 (/live/denver-landmarks.json, https://www.openstreetmap.org/copyright, https://opendatacommons.org/licenses/odbl/1-0/), not complete or authoritative. " +
     "Answers are worked out on this phone.";

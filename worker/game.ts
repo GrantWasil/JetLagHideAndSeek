@@ -19,7 +19,7 @@ import {
     type RoundRules,
     visibleRevision,
 } from "@/live/round";
-import { type Catalog, parseCatalog } from "@/live/transit";
+import { type Catalog, CATALOG_PATH, parseCatalog } from "@/live/transit";
 
 import { fail, type Failure, ok, type Outcome } from "./failures";
 import {
@@ -38,7 +38,7 @@ export interface Env extends PushEnv {
 
 const GAME_LIFETIME_MS = 21 * 24 * 60 * 60 * 1000;
 const MAX_DEVICES_PER_TEAM = 20;
-const CATALOG_URL = "https://assets.invalid/live/rtd.json";
+const CATALOG_URL = `https://assets.invalid${CATALOG_PATH}`;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS game (

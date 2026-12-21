@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createBoard, type Setup, starterSetup } from "@/live/board";
 import { GameMap } from "@/live/GameMap";
 import { SetupScreen } from "@/live/SetupScreen";
-import { type Catalog, parseCatalog } from "@/live/transit";
+import { type Catalog, CATALOG_PATH, parseCatalog } from "@/live/transit";
 
 interface PlayLog {
     selectedId: string;
@@ -72,7 +72,7 @@ export default function App() {
     window.liveSetup ??= { created: [], joins: 0 };
 
     useEffect(() => {
-        fetch("/live/rtd.json")
+        fetch(CATALOG_PATH)
             .then((response) => response.json())
             .then((json) => setCatalog(parseCatalog(json)));
     }, []);

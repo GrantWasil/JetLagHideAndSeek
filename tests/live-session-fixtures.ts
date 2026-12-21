@@ -18,7 +18,7 @@ import { GameSession } from "@/live/session";
 import { parseCatalog } from "@/live/transit";
 
 export const catalog = parseCatalog(
-    JSON.parse(readFileSync("public-live/live/rtd.json", "utf8")),
+    JSON.parse(readFileSync("public-live/live/denver-transit.json", "utf8")),
 );
 export const setup = {
     ...starterSetup(catalog, "small", catalog.validFrom),

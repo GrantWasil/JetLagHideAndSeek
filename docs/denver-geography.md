@@ -4,7 +4,7 @@ The live app uses a dated RTD schedule, Census boundaries and OpenStreetMap land
 
 ## Transit
 
-[RTD's GTFS schedule](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs) supplies [the local stop catalog](../public-live/live/rtd.json), subject to [RTD's terms](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs-realtime-license-agreement). RTD retains the rights to its data. This app is independent of RTD. The schedule in this build runs from September 27, 2026 through March 27, 2027. The catalog records the original download URL, checksum, feed version and timezone.
+[RTD's GTFS schedule](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs) supplies [the local stop catalog](../public-live/live/denver-transit.json), subject to [RTD's terms](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs-realtime-license-agreement). RTD retains the rights to its data. This app is independent of RTD. The schedule in this build runs from September 27, 2026 through March 27, 2027. The catalog records the original download URL, checksum, feed version and timezone.
 
 - The service date uses Denver time. Weekday patterns, holiday exceptions and the [January 3 service change](https://www.rtd-denver.com/service-changes/final-january-27-service-changes) can change which lines and stops are available.
 - To qualify, the stop center must be on or inside the border and accept a scheduled passenger drop-off on a selected line that day. RTD rail platforms with a common parent count as one station. Bus stops and gates keep separate stop IDs. Excluding one stop does not exclude another with the same name.
@@ -15,7 +15,7 @@ The live app uses a dated RTD schedule, Census boundaries and OpenStreetMap land
 To refresh, review RTD's current terms, get the schedule ZIP and pass the actual download URL. Use the schedule that includes the dates you plan to play. The importer reads the local ZIP. To compare releases before replacing the catalog, write the first result to a temporary file.
 
 ```sh
-python3 -I scripts/import-rtd.py "$RTD_ZIP" public-live/live/rtd.json --source-url "$RTD_URL"
+python3 -I scripts/import-rtd.py "$RTD_ZIP" public-live/live/denver-transit.json --source-url "$RTD_URL"
 python3 -I -B scripts/test_import_rtd.py
 pnpm exec vitest run tests/live-transit.test.ts tests/live-board.test.ts
 ```

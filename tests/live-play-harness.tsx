@@ -13,7 +13,7 @@ import type { Command, TeamId, TeamView } from "@/live/protocol";
 import { createGame, decide, type GameState, projectView } from "@/live/round";
 import { RoundScreen } from "@/live/RoundScreen";
 import type { CommandBody, Review } from "@/live/screen";
-import { parseCatalog } from "@/live/transit";
+import { CATALOG_PATH, parseCatalog } from "@/live/transit";
 
 interface Sent {
     team: TeamId;
@@ -295,7 +295,7 @@ export default function App() {
     ) as TeamId;
 
     useEffect(() => {
-        void fetch("/live/rtd.json")
+        void fetch(CATALOG_PATH)
             .then((response) => response.json())
             .then((raw: unknown) => {
                 const catalog = parseCatalog(raw);

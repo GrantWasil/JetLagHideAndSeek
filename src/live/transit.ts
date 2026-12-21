@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const CATALOG_FORMAT = "rtd-live-catalog";
+export const CATALOG_PATH = "/live/denver-transit.json";
 export const CATALOG_SCHEMA = 1;
 export const MAX_STOPS = 8000;
 

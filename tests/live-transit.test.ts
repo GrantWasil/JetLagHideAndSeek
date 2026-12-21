@@ -12,7 +12,7 @@ import {
 
 const raw: unknown = JSON.parse(
     readFileSync(
-        new URL("../public-live/live/rtd.json", import.meta.url),
+        new URL("../public-live/live/denver-transit.json", import.meta.url),
         "utf8",
     ),
 );

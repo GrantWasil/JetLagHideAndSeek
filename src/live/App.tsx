@@ -48,7 +48,7 @@ import {
 } from "@/live/session/store";
 import { TeamPanel } from "@/live/session/TeamPanel";
 import { useAlerts } from "@/live/session/useAlerts";
-import { type Catalog, parseCatalog } from "@/live/transit";
+import { type Catalog, CATALOG_PATH, parseCatalog } from "@/live/transit";
 
 import { RoundScreen } from "./RoundScreen";
 import { SetupScreen } from "./SetupScreen";
@@ -152,7 +152,7 @@ function useCatalog(active: boolean): [CatalogState, () => void] {
         if (!active || loaded) return;
         const controller = new AbortController();
         setState({ status: "loading" });
-        fetch("/live/rtd.json", { signal: controller.signal })
+        fetch(CATALOG_PATH, { signal: controller.signal })
             .then(async (response) => {
                 if (!response.ok) throw new Error("Catalog unavailable");
                 return parseCatalog(await response.json());
