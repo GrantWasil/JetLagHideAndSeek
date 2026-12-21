@@ -87,6 +87,18 @@ export const matchingSubjectSchema = z.discriminatedUnion("type", [
     nearestLandmark,
     z.object({ type: z.literal("municipality") }).strict(),
     z.object({ type: z.literal("county") }).strict(),
+    z
+        .object({
+            type: z.literal("shared-route"),
+            referenceStopId: stationIdSchema,
+        })
+        .strict(),
+    z
+        .object({
+            type: z.literal("station-name-length"),
+            referenceStopId: stationIdSchema,
+        })
+        .strict(),
     nearestPlaceSubject("nearest-rail-station"),
     z
         .object({
@@ -169,7 +181,7 @@ export const questionSchema = z
 export type Question = z.infer<typeof questionSchema>;
 export type QuestionKind = Question["kind"];
 
-export const ANSWER_CODES = {
+const ANSWER_CODES = {
     radius: ["inside", "outside"],
     thermometer: ["hotter", "colder"],
     matching: ["same", "different"],
@@ -187,7 +199,21 @@ export const answerCodeSchema = z.enum([
     "different",
     "closer",
     "farther",
+    "shorter",
+    "longer",
 ]);
+
+export type AnswerCode = z.infer<typeof answerCodeSchema>;
+
+export function answerCodes(question: Question): readonly AnswerCode[] {
+    if (
+        question.kind === "matching" &&
+        question.subject.type === "station-name-length"
+    ) {
+        return ["shorter", "same", "longer"];
+    }
+    return ANSWER_CODES[question.kind];
+}
 
 const note = text(280).optional();
 
@@ -224,9 +250,7 @@ export function answerFits(question: Question, answer: Answer): boolean {
                 answer.index < question.choices.length
             );
         case "code":
-            return ANSWER_CODES[question.kind].some(
-                (code) => code === answer.code,
-            );
+            return answerCodes(question).includes(answer.code);
     }
 }
 

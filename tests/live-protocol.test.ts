@@ -29,6 +29,16 @@ const questions: Record<Question["kind"], Question[]> = {
         {
             kind: "matching",
             at: UNION,
+            subject: { type: "shared-route", referenceStopId: "33727" },
+        },
+        {
+            kind: "matching",
+            at: UNION,
+            subject: { type: "station-name-length", referenceStopId: "33727" },
+        },
+        {
+            kind: "matching",
+            at: UNION,
             subject: { type: "nearest-landmark", category: "museum" },
         },
         {
@@ -216,6 +226,26 @@ describe("questionSchema", () => {
 });
 
 describe("answers", () => {
+    it("keeps stop-name comparisons distinct from yes or no matching", () => {
+        const length = questionSchema.parse({
+            kind: "matching",
+            at: UNION,
+            subject: { type: "station-name-length", referenceStopId: "33727" },
+        });
+        const line = questionSchema.parse({
+            kind: "matching",
+            at: UNION,
+            subject: { type: "shared-route", referenceStopId: "33727" },
+        });
+        for (const code of ["shorter", "same", "longer", "different"]) {
+            const reply = answerSchema.parse({ type: "code", code });
+            expect(answerFits(length, reply)).toBe(code !== "different");
+            expect(answerFits(line, reply)).toBe(
+                code === "same" || code === "different",
+            );
+        }
+    });
+
     const codes: Array<[Question["kind"], Answer["type"], string[]]> = [
         ["radius", "code", ["inside", "outside"]],
         ["thermometer", "code", ["hotter", "colder"]],
@@ -235,6 +265,8 @@ describe("answers", () => {
             "different",
             "closer",
             "farther",
+            "shorter",
+            "longer",
         ]) {
             const answer = answerSchema.parse({ type: "code", code });
             expect(answerFits(question, answer)).toBe(accepted.includes(code));
