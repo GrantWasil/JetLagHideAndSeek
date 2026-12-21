@@ -15,6 +15,7 @@
         "@astrojs/partytown": "^2.1.4",
         "@astrojs/react": "4.2.0",
         "@astrojs/tailwind": "^5.1.5",
+        "@block65/webcrypto-web-push": "^2.0.0",
         "@nanostores/persistent": "^0.10.2",
         "@nanostores/react": "^0.8.4",
         "@radix-ui/react-alert-dialog": "^1.1.11",
@@ -62,7 +63,9 @@
         "zod": "^3.25.28"
     },
     "devDependencies": {
+        "@cloudflare/workers-types": "^5.20261217.1",
         "@eslint/js": "^9.25.1",
+        "@playwright/test": "^1.66.1",
         "@types/d3-geo": "^3.1.0",
         "@types/geojson": "^7946.0.16",
         "@types/leaflet": "^1.9.16",
@@ -81,7 +84,8 @@
         "globals": "^16.0.0",
         "prettier": "3.5.3",
         "typescript-eslint": "^8.24.0",
-        "vitest": "^3.1.4"
+        "vitest": "^3.1.4",
+        "wrangler": "4.176.0"
     },
     "engines": {
         "node": "<25"
