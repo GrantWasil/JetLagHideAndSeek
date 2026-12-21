@@ -402,11 +402,18 @@ export function RoundScreen({
                 : blocked;
 
     async function ask(sent: Question) {
+        const { text, hint } = describe(sent, atlas);
         const ok = await run(
             { type: "ask", question: sent },
             {
                 title: `Send this question to ${hiders}?`,
-                detail: `${describe(sent, atlas).text} ${hiders} must answer before you can ask another.`,
+                detail: [
+                    text,
+                    hint,
+                    `${hiders} must answer before you can ask another.`,
+                ]
+                    .filter(Boolean)
+                    .join(" "),
                 confirm: "Send question",
             },
             { own: { kind: "asked", seq: view.exchanges.length + 1 } },

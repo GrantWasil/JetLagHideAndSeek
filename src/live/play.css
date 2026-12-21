@@ -27,9 +27,7 @@
     font-size: 1.0625rem;
     font-weight: 700;
     line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    text-wrap: balance;
 }
 
 .play-top__who p {
@@ -76,6 +74,20 @@
 
 .play-top .secondary:focus-visible {
     outline-color: #ffffff;
+}
+
+@media (max-width: 389px) {
+    .play-top {
+        gap: 6px;
+    }
+
+    .play-top h1 {
+        font-size: 1rem;
+    }
+
+    .play-top__team span {
+        display: none;
+    }
 }
 
 .play-body {
@@ -609,19 +621,23 @@
     color: var(--muted);
 }
 
-.play-chips,
-.play-kinds {
+.play-chips {
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
 }
 
 .play-kinds {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    margin: 0 -16px;
-    padding: 2px 16px 4px;
-    scrollbar-width: thin;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+    gap: 6px;
+}
+
+.play-kinds .play-chip {
+    min-height: 44px;
+    padding: 4px;
+    border-radius: var(--radius);
+    font-size: 0.875rem;
 }
 
 .play-chip {

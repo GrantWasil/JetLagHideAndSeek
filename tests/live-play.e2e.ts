@@ -281,6 +281,36 @@ test("seekers try private trials, then send one question when seeking starts", a
     expect(outside).toEqual([]);
 });
 
+test("every question type fits on a narrow phone and the review includes a photo request", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await tab(page, "Plan");
+    const types = page.getByRole("radiogroup", { name: "Question type" });
+    await expect(types.getByRole("radio")).toHaveCount(6);
+    for (const element of [types, page.getByRole("heading", { level: 1 })]) {
+        expect(
+            await element.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+    }
+    await types.getByRole("radio", { name: "Photo or text" }).click();
+    await expect(page.locator(".leaflet-tooltip:empty")).toHaveCount(0);
+    const text = "What can you see from the platform?";
+    await page.getByLabel("Question", { exact: true }).fill(text);
+    await page.getByLabel("Ask for a photo").check();
+    await page.getByRole("button", { name: "Send question" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Photo requested.");
+    await confirm(page, "Send this question to Team A?", "Send question");
+    expect((await sent(page)).at(-1)?.body).toEqual({
+        type: "ask",
+        question: { kind: "manual", text, requestPhoto: true },
+    });
+});
+
 test("hiders answer with the suggestion, a note and a photo without camera details", async ({
     page,
     context,

@@ -41,6 +41,9 @@ function ExchangeCard({
         <div className="play-card">
             <p className="play-label">{title}</p>
             <p className="play-question__text">{text.text}</p>
+            {!reply && text.hint && (
+                <p className="play-muted small">{text.hint}</p>
+            )}
             {reply ? (
                 <p className="play-exchange__answer">
                     <strong>

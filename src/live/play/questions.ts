@@ -57,7 +57,7 @@ export const KIND_LABEL: Record<QuestionKind, string> = {
     matching: "Matching",
     measuring: "Measuring",
     tentacles: "Tentacles",
-    manual: "Custom",
+    manual: "Photo or text",
 };
 
 export const CATEGORY_LABEL: Record<

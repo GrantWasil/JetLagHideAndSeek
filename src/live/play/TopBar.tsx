@@ -42,7 +42,7 @@ export function TopBar({
                 aria-label={`${teamName(view.team)}: teammates, alerts and invite`}
             >
                 <Users aria-hidden size={18} />
-                Team
+                <span>Team</span>
             </button>
         </header>
     );

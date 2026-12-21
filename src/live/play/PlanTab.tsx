@@ -688,7 +688,7 @@ export function PlanTab({
             ? placesStatus === "loading"
                 ? "Place data is still loading, so this phone can't preview this answer yet."
                 : question.kind === "manual"
-                  ? "Custom questions don't change the map."
+                  ? "Photo and text questions don't change the map."
                   : "This phone has no map data for this question, so it can't preview the answer."
             : null;
 

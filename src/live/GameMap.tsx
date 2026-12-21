@@ -348,7 +348,7 @@ function ViewKeeper({
         const still = window.matchMedia(
             "(prefers-reduced-motion: reduce)",
         ).matches;
-        if (still) map.setView(focus, zoom);
+        if (still) map.setView(focus, zoom, { animate: false });
         else map.flyTo(focus, zoom, { duration: 0.5 });
     }, [map, focus]);
 
@@ -408,6 +408,7 @@ export function GameMap({
                 ref={setMap}
                 bounds={bounds}
                 boundsOptions={FIT}
+                fadeAnimation={false}
                 zoomControl={false}
                 minZoom={8}
                 maxZoom={19}
