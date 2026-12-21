@@ -5,6 +5,8 @@ const METERS_PER_MILE = 1609.344;
 const METERS_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
 const MAX_HUBS = 16;
 const HUB_METERS = 350;
+const TRANSFER_ROUTE_COUNT = 3;
+const TRANSFER_BONUS = 1.25;
 const CELLS_PER_RADIUS = 4;
 const MIN_RADIUS_METERS = 1;
 
@@ -52,6 +54,7 @@ type Option = Place & {
     cells: Cell[];
     /** Cells this stop would newly cover, summed over the trips that reach it. */
     gain: number;
+    weight: number;
 };
 type Cell = { coveredTrips: number; options: Option[] };
 
@@ -75,7 +78,7 @@ function metersBetween(a: Meters, b: Meters): number {
     return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-function connectionStrengths(places: readonly Place[]): number[] {
+function nearbyRouteCounts(places: readonly Place[]): number[] {
     const routes = places.map(({ stop }) => new Set(stop.routeIds));
     const northward = places
         .map((_, index) => index)
@@ -89,14 +92,14 @@ function connectionStrengths(places: readonly Place[]): number[] {
             for (const id of places[a].stop.routeIds) routes[b].add(id);
         }
     });
-    return places.map(
-        ({ stop }, index) =>
-            (routes[index].size + 2 + (stop.mode === "rail" ? 2 : 0)) ** 0.6,
-    );
+    return routes.map((nearby) => nearby.size);
 }
 
-function pickHubs(places: readonly Place[]): DayStop[] {
-    const strengths = connectionStrengths(places);
+function pickHubs(places: readonly Place[], connections: number[]): DayStop[] {
+    const strengths = places.map(
+        ({ stop }, i) =>
+            (connections[i] + 2 + (stop.mode === "rail" ? 2 : 0)) ** 0.6,
+    );
     const distances = places.map(() => Number.MAX_SAFE_INTEGER);
     const hubs: DayStop[] = [];
     while (hubs.length < MAX_HUBS) {
@@ -121,13 +124,17 @@ function pickHubs(places: readonly Place[]): DayStop[] {
     return hubs;
 }
 
-function sampleTrips(start: Start, places: readonly Place[]): Trip[] {
+function sampleTrips(
+    start: Start,
+    places: readonly Place[],
+    connections: number[],
+): Trip[] {
     if (start.kind === "fixed") {
         return [
             { origin: start.stop, departureMinutes: start.departureMinutes },
         ];
     }
-    return pickHubs(places).flatMap((origin, i) => [
+    return pickHubs(places, connections).flatMap((origin, i) => [
         { origin, departureMinutes: 9 * 60 + ((i * 73) % 210) },
         { origin, departureMinutes: 13 * 60 + 15 + ((i * 67) % 210) },
     ]);
@@ -201,16 +208,31 @@ function layZones(
 }
 
 /** Expects better options first, because the earliest wins a tied gain. */
-function pickStops(options: readonly Option[], limit: number): Option[] {
+function pickStops(
+    options: readonly Option[],
+    limit: number,
+    unserved: number,
+): Option[] {
     const picked: Option[] = [];
     for (const mode of ["rail", "bus"]) {
         const pool = options.filter(({ stop }) => stop.mode === mode);
         while (picked.length < limit && pool.length > 0) {
             let best = 0;
             for (let i = 1; i < pool.length; i++) {
-                if (pool[i].gain > pool[best].gain) best = i;
+                const a = pool[i];
+                const b = pool[best];
+                const newStarts = unserved
+                    ? countBits(a.trips & unserved) -
+                      countBits(b.trips & unserved)
+                    : 0;
+                if (
+                    newStarts > 0 ||
+                    (newStarts === 0 && a.gain * a.weight > b.gain * b.weight)
+                )
+                    best = i;
             }
             const [choice] = pool.splice(best, 1);
+            unserved &= ~choice.trips;
             picked.push(choice);
             for (const cell of choice.cells) {
                 const newTrips = choice.trips & ~cell.coveredTrips;
@@ -227,45 +249,67 @@ function pickStops(options: readonly Option[], limit: number): Option[] {
 export function suggestStops(input: SuggestionInput, reach: Reach): Suggestion {
     const { boundary, hidingMinutes, limit, start } = input;
     const project = projection(boundary);
-    const options = input.candidates
-        .map(
-            (stop): Option => ({
-                stop,
-                ...project(stop.lng, stop.lat),
-                trips: 0,
-                tripCount: 0,
-                elapsed: 0,
-                cells: [],
-                gain: 0,
-            }),
-        )
+    const places = input.candidates
+        .map((stop) => ({ stop, ...project(stop.lng, stop.lat) }))
         .sort((a, b) => (a.stop.id < b.stop.id ? -1 : 1));
-
-    const trips = sampleTrips(start, options);
-    trips.forEach(({ origin, departureMinutes }, i) => {
+    const connections =
+        start.kind === "varied" ? nearbyRouteCounts(places) : [];
+    const trips = sampleTrips(start, places, connections);
+    const options: Option[] = places.map((place, i) => ({
+        ...place,
+        trips: 0,
+        tripCount: 0,
+        elapsed: 0,
+        cells: [],
+        gain: 0,
+        weight: connections[i] >= TRANSFER_ROUTE_COUNT ? TRANSFER_BONUS : 1,
+    }));
+    function measure(
+        { origin, departureMinutes }: Trip,
+        index: number,
+        candidates: Option[],
+    ) {
         const arrivals = reach({
             origin: { lat: origin.lat, lng: origin.lng },
             departureMinutes,
             hidingMinutes,
         });
-        for (const option of options) {
+        for (const option of candidates) {
             const elapsed = arrivals.get(option.stop.id);
             if (elapsed === undefined) continue;
-            option.trips |= 1 << i;
-            option.tripCount++;
+            option.trips |= 1 << index;
             option.elapsed += elapsed;
         }
-    });
+    }
+    trips.forEach((trip, i) => measure(trip, i, options));
 
-    const reachable = options
-        .filter((option) => option.tripCount > 0)
-        .sort((a, b) => b.tripCount - a.tripCount || a.elapsed - b.elapsed);
+    const reachable = options.filter((option) => option.trips !== 0);
+    let unserved = 0;
+    if (start.kind === "varied") {
+        for (const option of reachable) unserved |= option.trips;
+    } else if (reachable.length > limit) {
+        // Keep the requested departure mandatory and give it twice the weight of a later one.
+        for (const option of reachable) option.trips |= 2;
+        for (const [i, delay] of [5, 10, 15].entries()) {
+            const departureMinutes = start.departureMinutes + delay;
+            if (departureMinutes < 24 * 60)
+                measure(
+                    { origin: start.stop, departureMinutes },
+                    i + 2,
+                    reachable,
+                );
+        }
+    }
+    for (const option of reachable) option.tripCount = countBits(option.trips);
+    reachable.sort(
+        (a, b) => b.tripCount - a.tripCount || a.elapsed - b.elapsed,
+    );
     layZones(
         reachable,
         boundary.map(([lng, lat]) => project(lng, lat)),
         Math.max(input.radiusMiles * METERS_PER_MILE, MIN_RADIUS_METERS),
     );
-    const picked = pickStops(reachable, limit);
+    const picked = pickStops(reachable, limit, unserved);
     const perTrip = trips.map(
         (_, i) => picked.filter((option) => option.trips & (1 << i)).length,
     );

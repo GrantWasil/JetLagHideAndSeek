@@ -123,6 +123,25 @@ describe("fixed start", () => {
         expect(result.ids).toEqual(["near"]);
         expect(result.reachableCount).toBe(1);
     });
+
+    test("a small delay favors a reliable stop but never admits a later-only stop", () => {
+        const stops = [
+            stop("quick", 0, 0),
+            stop("frequent", 10, 0),
+            stop("later", 5000, 0, "rail"),
+        ];
+        const result = suggest(
+            stops,
+            ({ departureMinutes }): Arrivals =>
+                departureMinutes === FIXED.departureMinutes
+                    ? { quick: 500, frequent: 900 }
+                    : { frequent: 900, later: 60 },
+            { start: FIXED, limit: 1 },
+        );
+        expect(result.ids).toEqual(["frequent"]);
+        expect(result.reachableCount).toBe(2);
+        expect(result.minReachable).toBe(1);
+    });
 });
 
 describe("varied starts", () => {
@@ -243,6 +262,32 @@ describe("varied starts", () => {
 });
 
 describe("choosing within the limit", () => {
+    test("gives a quiet start a destination before adding more to busy starts", () => {
+        const stops = [stop("a", 0, 0), stop("b", 2000, 0), stop("c", 4000, 0)];
+        const result = suggest(
+            stops,
+            (query): Arrivals =>
+                query.departureMinutes === 540
+                    ? { c: 1000 }
+                    : { a: 100, b: 200 },
+            { limit: 2 },
+        );
+        expect(result.ids.sort()).toEqual(["a", "c"]);
+        expect(result.minReachable).toBe(1);
+    });
+
+    test("favors a connection for the next round when starts vary", () => {
+        const stops = [
+            stop("quick", 0, 0),
+            stop("connected", 2000, 0, "bus", ["1", "2", "3"]),
+        ];
+        const times = () => ({ quick: 600, connected: 900 });
+        expect(suggest(stops, times, { limit: 1 }).ids).toEqual(["connected"]);
+        expect(suggest(stops, times, { limit: 1, start: FIXED }).ids).toEqual([
+            "quick",
+        ]);
+    });
+
     test("spreads out instead of repeating overlapping zones", () => {
         const corner = Array.from({ length: 10 }, (_, i) =>
             stop(`corner-${i}`, i * 15, 0),
