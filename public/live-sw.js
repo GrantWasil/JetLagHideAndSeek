@@ -48,7 +48,7 @@ self.addEventListener("push", (event) => {
             self.registration.showNotification(noticeTitle(event.data), {
                 tag: "live-round",
                 renotify: true,
-                icon: "/android-chrome-192x192.png",
+                icon: "/live/icon-192.png",
             }),
             signalRefresh(),
         ]),

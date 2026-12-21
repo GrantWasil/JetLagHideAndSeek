@@ -75,7 +75,7 @@ describe("live service worker", () => {
             {
                 tag: "live-round",
                 renotify: true,
-                icon: "/android-chrome-192x192.png",
+                icon: "/live/icon-192.png",
             },
         );
         expect(page.postMessage).toHaveBeenCalledWith({
