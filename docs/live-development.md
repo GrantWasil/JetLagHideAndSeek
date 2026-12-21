@@ -13,12 +13,15 @@ pnpm exec vitest run
 python3 -I -B scripts/test_import_rtd.py
 pnpm exec playwright install chromium webkit
 pnpm run test:live:setup
+pnpm run test:live:play
 pnpm run test:live:api
 pnpm run test:live:game
 pnpm run dev:live
 ```
 
-The setup tests run against a harness with map tiles replaced. The API checks run the Worker with a temporary database and include a real minute of hiding time. The game tests build the live app and run WebKit and Chromium against a disposable local Worker. They exercise lost responses, clipboard denial, bad invites and rejoining. The local development command builds the live bundle, then runs Wrangler in local mode.
+The setup and play suites use test pages with map tiles replaced. The play suite can advance the clock and simulate the other team. The API checks run the Worker with a temporary database and include a real minute of hiding time.
+
+The game suite builds the live app and runs WebKit and Chromium against a disposable local Worker. Each browser runs a four-player round with a real countdown, private map trials, a stale confirmation, an edited answer, a photo and a role swap. Other cases cover lost responses, clipboard denial, disabled storage, bad invites and rejoining. The local development command builds the live bundle, then runs Wrangler in local mode.
 
 Open the local address printed by Wrangler. Use separate browser profiles for the two teams. Create a one-minute practice game, then join twice per side. Confirm one lock, try two different private map previews, send one question and send a reply from the other team. Confirm the catch and swap. Refresh each phone and check the role and first-round time. Disable the connection for one player and check that returning to the page updates the game. Include one photo reply sent from each kind of phone.
 

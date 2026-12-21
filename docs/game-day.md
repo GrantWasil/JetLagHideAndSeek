@@ -17,8 +17,9 @@ The [publisher](https://store.nebula.tv/products/jet-lag-the-game-hide-and-seek-
 ## Play one round
 
 - Team A hides first. One hider starts the shared timer. When you reach your final eligible stop, check the name and direction, then confirm **I'm here**. Other hiders can see that choice. Seekers cannot. An early lock keeps the full hiding period. If the hiders arrive late, seeking starts when they lock.
-- Explore questions on your own phone. Trial answers change only your own preview. A possible stop means some part of its zone might still fit the answers. Two different answers can both keep a zone near a dividing line. Overlapping trials can also leave a zone that needs a closer look.
-- A seeker reviews and sends one question. Wait for the reply before sending another. A hider checks any suggestion, picks or edits the answer, and can add a short note or a photo. Hiders decide when to send. Check photo contents for street signs or reflections before sharing. Keep curses in texts and use the physical game for card costs and bonuses.
+- In **Plan**, try possible answers on your own phone. **Save trial** lets you combine them. **Show confirmed map** temporarily hides your trials. The map keeps a stop if part of its zone could fit the answer, so a zone near a dividing line can count on both sides. Overlapping trials can leave a zone that needs a closer look.
+- A seeker reviews and sends one question at a time. For a photo request, choose **Photo or text**, enter a question and check **Ask for a photo**. Questions in this category leave the map unchanged.
+- A hider checks any suggestion, chooses the answer and can add a note or photo. Check for street signs or reflections before confirming **Send answer**. Seekers can open the latest photo on **Play** and earlier ones in **History**. Keep curses in texts and use the physical game for card costs and bonuses.
 - When the seekers find the hiders, confirm the catch. The recorded time runs from the start of seeking until the server receives the catch. Swap roles for another round. Both links stay the same.
 
 ## Phones and recovery
@@ -26,5 +27,6 @@ The [publisher](https://store.nebula.tv/products/jet-lag-the-game-hide-and-seek-
 - For iPhone alerts, add the site to the Home Screen from Safari. Open it from that icon, join with your team's invite and enable alerts there. [Apple requires a Home Screen web app for Web Push on iOS 16.4 and later.](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) On Android, open the invite in a supported browser and allow notifications when you enable them. Permission is per device.
 - The app needs a connection to send and receive game changes. Keep the game open for in-app updates if alerts are unavailable. Reopen your original invite if you lose your place. A lost connection can delay a notification or update. Reconnect and check the latest question before retrying.
 - Everyone can confirm a change for their own role. When two people act at once, only the first valid request takes effect. Check the updated state before trying again.
+- **Team** (the people icon on narrow phones) lets you set a display name, share your own team's link and turn alerts on or off for this phone. To start a fresh game, leave the current one from **Team**. Keep the original link if you want to return.
 - For a practice run, create a separate game with one minute of hiding time. Try a photo reply, catch and swap before setting up the real game. Check that alerts arrive while each phone is locked.
 - Games and photos expire 21 days after creation. Save your scores before then.

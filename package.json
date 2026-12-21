@@ -10,6 +10,7 @@
         "typecheck": "astro sync && tsc --noEmit && tsc -p worker --noEmit",
         "test:live:api": "node scripts/test-live-api.mjs",
         "test:live:game": "pnpm run build:live && playwright test --config tests/live-game.playwright.config.ts",
+        "test:live:play": "playwright test --config tests/live-play.playwright.config.ts",
         "test:live:setup": "playwright test --config tests/live-setup.playwright.config.ts",
         "preview": "astro preview",
         "astro": "astro",
