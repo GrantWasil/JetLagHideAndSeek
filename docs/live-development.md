@@ -11,6 +11,7 @@ pnpm install --frozen-lockfile
 pnpm run typecheck
 pnpm exec vitest run
 python3 -I -B scripts/test_import_rtd.py
+python3 -I -B scripts/test_import_timetable.py
 pnpm exec playwright install chromium webkit
 pnpm run test:live:setup
 pnpm run test:live:play
@@ -18,6 +19,8 @@ pnpm run test:live:api
 pnpm run test:live:game
 pnpm run dev:live
 ```
+
+Set `RTD_ZIP` to the local schedule archive to check that the published [timetable files](denver-geography.md#travel-times) rebuild byte for byte. Without the archive, the Python timetable tests use small example schedules and skip the rebuild check.
 
 The setup and play suites use test pages with map tiles replaced. The play suite can advance the clock and simulate the other team. The API checks run the Worker with a temporary database and include a real minute of hiding time.
 
