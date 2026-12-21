@@ -1,0 +1,369 @@
+import { describe, expect, test } from "vitest";
+
+import type { Action } from "@/live/api";
+import type { Command, TeamId } from "@/live/protocol";
+import type { GameSession, SessionState } from "@/live/session";
+
+import {
+    board,
+    FakeEnvironment,
+    FakeServer,
+    invites,
+    settle,
+} from "./live-session-fixtures";
+
+let ids = 0;
+const nextId = () =>
+    `00000000-0000-4000-8000-${String(++ids).padStart(12, "0")}`;
+
+type Body = Command extends infer C
+    ? C extends Command
+        ? Omit<C, "id" | "expectedRevision" | "by">
+        : never
+    : never;
+
+function ready(session: GameSession) {
+    const state = session.getState();
+    if (state.stage !== "ready") throw new Error(`not ready: ${state.stage}`);
+    return state;
+}
+
+function action(session: GameSession, body: Body, revision?: number): Action {
+    const command = {
+        ...body,
+        id: nextId(),
+        expectedRevision: revision ?? ready(session).snapshot.view.revision,
+    };
+    return { command };
+}
+
+async function phone(server: FakeServer, team: TeamId) {
+    const env = new FakeEnvironment(server);
+    env.time = team === "a" ? 50_000 : 90_000;
+    const session = env.session(invites[team]);
+    const states: SessionState[] = [];
+    session.subscribe(() => states.push(session.getState()));
+    session.start();
+    await settle();
+    return { env, session, states };
+}
+
+const LOCK: Body = { type: "lock", stationId: board.stops[0].id };
+const ASK: Body = {
+    type: "ask",
+    question: { kind: "manual", text: "Are you near water?" },
+};
+
+async function hidersLocked(server: FakeServer) {
+    const a = await phone(server, "a");
+    expect(await a.session.send(action(a.session, { type: "start" }))).toEqual({
+        kind: "done",
+    });
+    expect(await a.session.send(action(a.session, LOCK))).toEqual({
+        kind: "done",
+    });
+    return a;
+}
+
+describe("joining", () => {
+    test("loads the board and the team view, then polls every five seconds", async () => {
+        const server = new FakeServer();
+        const { env, session } = await phone(server, "a");
+        const state = ready(session);
+        expect(state.board).toBe(board);
+        expect(state.snapshot.view.team).toBe("a");
+        expect(state.link).toBe("online");
+        expect(env.nextTimer()).toBe(5_000);
+        await env.advance(5_000);
+        expect(env.api.pending("snapshot").at(-1)?.poll).toEqual({
+            since: 0,
+            phase: "lobby",
+        });
+    });
+
+    test.each([403, 404, 410] as const)(
+        "a %i ends the session without retrying",
+        async (status) => {
+            const env = new FakeEnvironment(new FakeServer());
+            env.api.failures.snapshot.push({
+                kind: "rejected",
+                status,
+                message: "gone",
+            });
+            const session = env.session(invites.a);
+            session.start();
+            await settle();
+            expect(session.getState()).toEqual({
+                stage: "ended",
+                status,
+                message: "gone",
+            });
+            expect(env.nextTimer()).toBeNull();
+        },
+    );
+
+    test("a transient failure keeps trying with backoff and fetches the board once", async () => {
+        const env = new FakeEnvironment(new FakeServer());
+        env.api.failures.snapshot.push({ kind: "offline" });
+        const session = env.session(invites.b);
+        session.start();
+        await settle();
+        expect(session.getState()).toMatchObject({
+            stage: "joining",
+            link: "offline",
+        });
+        expect(env.nextTimer()).toBe(10_000);
+        await env.advance(10_000);
+        expect(ready(session).link).toBe("online");
+        expect(env.api.pending("board")).toHaveLength(1);
+    });
+});
+
+describe("polling", () => {
+    test("an unchanged poll keeps the same view object and emits nothing", async () => {
+        const { env, session, states } = await phone(new FakeServer(), "b");
+        const before = ready(session).snapshot;
+        const emitted = states.length;
+        await env.advance(15_000);
+        expect(env.api.pending("snapshot")).toHaveLength(4);
+        expect(ready(session).snapshot).toBe(before);
+        expect(states).toHaveLength(emitted);
+    });
+
+    test("polls only while visible and at once when the phone comes back", async () => {
+        const { env, session } = await phone(new FakeServer(), "b");
+        env.shown = false;
+        session.hidden();
+        await env.advance(60_000);
+        expect(env.api.pending("snapshot")).toHaveLength(1);
+        env.shown = true;
+        env.api.hold.add("snapshot");
+        session.shown();
+        expect(ready(session).link).toBe("checking");
+        env.api.pending("snapshot").at(-1)?.deliver();
+        await settle();
+        expect(env.api.pending("snapshot")).toHaveLength(2);
+        expect(ready(session).link).toBe("online");
+    });
+
+    test("a phase change at the same revision reaches the seekers", async () => {
+        const server = new FakeServer();
+        await hidersLocked(server);
+        const b = await phone(server, "b");
+        const before = ready(b.session).snapshot.view;
+        expect(before.phase).toBe("hiding");
+        server.now += 61_000;
+        b.session.refresh();
+        await settle();
+        const after = ready(b.session).snapshot.view;
+        expect(after.revision).toBe(before.revision);
+        expect(after.phase).toBe("seeking");
+        expect(ready(b.session).notice?.text).toBe(
+            "Hiding time is over. Team B can ask questions now.",
+        );
+    });
+
+    test("polls right after the hiding deadline instead of waiting five seconds", async () => {
+        const server = new FakeServer();
+        await hidersLocked(server);
+        server.now += 58_000;
+        const b = await phone(server, "b");
+        expect(b.env.nextTimer()).toBe(2_300);
+        server.now += 2_300;
+        await b.env.advance(2_300);
+        expect(ready(b.session).snapshot.view.phase).toBe("seeking");
+        expect(b.env.api.pending("snapshot")).toHaveLength(2);
+    });
+
+    test("an older poll that lands after the player's own action never rolls the view back", async () => {
+        const server = new FakeServer();
+        const a = await hidersLocked(server);
+        server.now += 61_000;
+        const b = await phone(server, "b");
+        expect(await b.session.send(action(b.session, ASK))).toEqual({
+            kind: "done",
+        });
+        a.session.refresh();
+        await settle();
+        await a.session.send(
+            action(a.session, {
+                type: "answer",
+                questionSeq: 1,
+                answer: { type: "text", text: "Yes" },
+            }),
+        );
+        b.env.api.hold.add("snapshot");
+        b.session.refresh();
+        const late = b.env.api.pending("snapshot").at(-1);
+        const second = action(
+            b.session,
+            ASK,
+            server.snapshot("b").view.revision,
+        );
+        expect(await b.session.send(second)).toEqual({ kind: "done" });
+        const newest = ready(b.session).snapshot;
+        expect(newest.view.exchanges).toHaveLength(2);
+        late?.deliver();
+        await settle();
+        expect(ready(b.session).snapshot).toBe(newest);
+    });
+
+    test("backs off on repeated errors and recovers to five seconds", async () => {
+        const { env, session } = await phone(new FakeServer(), "a");
+        env.api.failures.snapshot.push(
+            { kind: "network" },
+            { kind: "server", status: 500 },
+            { kind: "timeout" },
+            { kind: "network" },
+        );
+        const gaps: (number | null)[] = [];
+        for (let i = 0; i < 4; i++) {
+            gaps.push(env.nextTimer());
+            await env.advance(gaps.at(-1) ?? 0);
+        }
+        gaps.push(env.nextTimer());
+        expect(gaps).toEqual([5_000, 10_000, 20_000, 40_000, 60_000]);
+        expect(ready(session).link).toBe("unreachable");
+        await env.advance(60_000);
+        expect(ready(session).link).toBe("online");
+        expect(env.nextTimer()).toBe(5_000);
+    });
+
+    test("a late failure from an older request does not mark a working link as down", async () => {
+        const { env, session } = await phone(new FakeServer(), "a");
+        env.api.hold.add("snapshot");
+        env.api.failures.snapshot.push({ kind: "network" });
+        session.refresh();
+        const failing = env.api.pending("snapshot").at(-1);
+        expect(await session.send(action(session, { type: "start" }))).toEqual({
+            kind: "done",
+        });
+        failing?.deliver();
+        await settle();
+        expect(ready(session).link).toBe("online");
+    });
+
+    test("the clock follows server time on the monotonic clock", async () => {
+        const server = new FakeServer();
+        const { env, session } = await phone(server, "a");
+        expect(session.serverNow()).toBe(server.now);
+        env.time += 2_500;
+        expect(session.serverNow()).toBe(server.now + 2_500);
+    });
+});
+
+describe("commands", () => {
+    test("own actions update the view without an announcement", async () => {
+        const { session } = await phone(new FakeServer(), "a");
+        expect(await session.send(action(session, { type: "start" }))).toEqual({
+            kind: "done",
+        });
+        expect(ready(session).snapshot.view.phase).toBe("hiding");
+        expect(ready(session).notice).toBeUndefined();
+    });
+
+    test("when teammates confirm at once, one wins and the other is told why", async () => {
+        const server = new FakeServer();
+        const first = await phone(server, "a");
+        const second = await phone(server, "a");
+        const mine = action(first.session, { type: "start" });
+        const theirs = action(second.session, { type: "start" });
+        expect(await first.session.send(mine)).toEqual({ kind: "done" });
+        expect(await second.session.send(theirs)).toEqual({
+            kind: "failed",
+            message: "The game changed. Check the latest state and try again.",
+        });
+        await settle();
+        expect(ready(second.session).snapshot.view.phase).toBe("hiding");
+        expect(ready(second.session).notice?.text).toBe(
+            "Your team started hiding. The countdown is on.",
+        );
+    });
+
+    test("an unconfirmed send retried with the same id takes effect once", async () => {
+        const server = new FakeServer();
+        const a = await hidersLocked(server);
+        server.now += 61_000;
+        const b = await phone(server, "b");
+        const ask = action(b.session, ASK);
+        expect(server.command("b", ask).ok).toBe(true);
+        b.env.api.failures.command.push({ kind: "timeout" });
+        expect(await b.session.send(ask)).toEqual({
+            kind: "retry",
+            message:
+                "We couldn't confirm that it went through. Trying again won't repeat it.",
+        });
+        expect(await b.session.send(ask)).toEqual({ kind: "done" });
+        expect(b.env.api.pending("command").map((call) => call.action)).toEqual(
+            [ask, ask],
+        );
+        expect(ready(b.session).snapshot.view.exchanges).toHaveLength(1);
+        expect(server.snapshot("b").view.exchanges).toHaveLength(1);
+        a.session.refresh();
+        await settle();
+        expect(ready(a.session).notice?.text).toBe(
+            "Hiding time is over. Team B can ask questions now. New question 1 from Team B.",
+        );
+    });
+
+    test("offline sends are reported as not sent and can be tried again", async () => {
+        const { env, session } = await phone(new FakeServer(), "a");
+        env.api.failures.command.push({ kind: "offline" });
+        const start = action(session, { type: "start" });
+        expect(await session.send(start)).toEqual({
+            kind: "retry",
+            message: "You're offline. Nothing was sent.",
+        });
+        expect(ready(session).link).toBe("offline");
+        expect(await session.send(start)).toEqual({ kind: "done" });
+        expect(ready(session).link).toBe("online");
+    });
+
+    test("seekers hear about answers and never receive the hiders' stop", async () => {
+        const server = new FakeServer();
+        const a = await hidersLocked(server);
+        server.now += 61_000;
+        const b = await phone(server, "b");
+        await b.session.send(action(b.session, ASK));
+        a.session.refresh();
+        await settle();
+        expect(
+            await a.session.send(
+                action(a.session, {
+                    type: "answer",
+                    questionSeq: 1,
+                    answer: { type: "text", text: "Yes" },
+                }),
+            ),
+        ).toEqual({ kind: "done" });
+        b.session.refresh();
+        await settle();
+        expect(ready(b.session).notice?.text).toBe(
+            "Team A answered question 1.",
+        );
+        expect(JSON.stringify(ready(b.session).snapshot)).not.toContain(
+            board.stops[0].id,
+        );
+    });
+
+    test("an ended game stops polling and refuses further sends", async () => {
+        const { env, session } = await phone(new FakeServer(), "a");
+        const start = action(session, { type: "start" });
+        env.api.failures.snapshot.push({
+            kind: "rejected",
+            status: 410,
+            message: "This game has expired.",
+        });
+        await env.advance(5_000);
+        expect(session.getState()).toMatchObject({
+            stage: "ended",
+            status: 410,
+        });
+        expect(env.nextTimer()).toBeNull();
+        expect(await session.send(start)).toEqual({
+            kind: "failed",
+            message: "This game is no longer open on this phone.",
+        });
+        expect(env.api.pending("command")).toHaveLength(0);
+    });
+});
