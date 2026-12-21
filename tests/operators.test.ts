@@ -3,35 +3,29 @@ import { expect, test } from "vitest";
 
 import { geoSpatialVoronoi } from "@/maps/geo-utils";
 
-test("voronoi diagram", () => {
-    const BASE_POINT_COUNT = 25;
-    const TEST_POINT_COUNT = 500;
+function globeSamples(count: number) {
+    const goldenAngle = 180 * (3 - Math.sqrt(5));
+    return turf.points(
+        Array.from({ length: count }, (_, i) => [
+            ((i * goldenAngle) % 360) - 180,
+            ((i + 0.5) * 160) / count - 80,
+        ]),
+    );
+}
 
-    const basePoints = turf.randomPoint(BASE_POINT_COUNT);
+test("projected Voronoi cells contain the samples nearest their generators", () => {
+    const basePoints = globeSamples(25);
     const voronoi = geoSpatialVoronoi(basePoints);
 
-    expect(voronoi).toBeDefined();
-    expect(voronoi.features.length).toBe(BASE_POINT_COUNT);
+    expect(voronoi.features).toHaveLength(basePoints.features.length);
 
-    const testPoints = turf.randomPoint(TEST_POINT_COUNT);
-
-    testPoints.features.forEach((point) => {
+    for (const point of globeSamples(2500).features) {
         const voronoiIndex = voronoi.features.findIndex((feature) =>
             turf.booleanPointInPolygon(point, feature),
         );
         const nearestBasePoint = turf.nearestPoint(point, basePoints);
-        const basePointIndex = basePoints.features.findIndex(
-            (feature) =>
-                feature.geometry.coordinates[0] ===
-                    nearestBasePoint.geometry.coordinates[0] &&
-                feature.geometry.coordinates[1] ===
-                    nearestBasePoint.geometry.coordinates[1],
+        expect(voronoiIndex, point.geometry.coordinates.join(", ")).toBe(
+            nearestBasePoint.properties.featureIndex,
         );
-
-        if (voronoiIndex === -1) {
-            return; // A glitch with turf where overlapping polygons can cause this
-        }
-
-        expect(voronoiIndex).toBe(basePointIndex);
-    });
+    }
 });
