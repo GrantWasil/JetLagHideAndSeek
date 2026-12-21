@@ -195,7 +195,7 @@
     justify-content: center;
     gap: 6px;
     min-height: 44px;
-    padding: 0 8px;
+    padding: 0 5px;
     border: 0;
     border-bottom: 3px solid transparent;
     background: none;
@@ -216,6 +216,17 @@
     background: var(--paper);
     color: var(--ink);
     font-size: 0.8125rem;
+}
+
+@media (max-width: 359px) {
+    .tab {
+        font-size: 0.9375rem;
+        padding: 0 3px;
+    }
+
+    .tab__count {
+        display: none;
+    }
 }
 
 .panel-scroll {
@@ -412,7 +423,8 @@
 }
 
 .button-row .secondary {
-    flex: 1 1 140px;
+    flex: 1 1 126px;
+    padding: 0 6px;
 }
 
 .secondary.compact {

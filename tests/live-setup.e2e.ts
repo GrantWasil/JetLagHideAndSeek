@@ -19,19 +19,9 @@ const TILE = Buffer.from(
     "base64",
 );
 
-function denverToday(): string {
-    const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/Denver",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-    }).formatToParts(new Date());
-    const part = (type: string) => parts.find((p) => p.type === type)?.value;
-    return `${part("year")}-${part("month")}-${part("day")}`;
-}
-
 /** Opens the setup screen with OSM tiles replaced, and records any other outside request. */
 async function open(page: Page, query = ""): Promise<string[]> {
+    await page.clock.install({ time: new Date("2026-12-22T05:30:00Z") });
     const outside: string[] = [];
     page.on("request", (request) => {
         const url = new URL(request.url());
@@ -114,7 +104,7 @@ test("creates today's Medium preset, the same board for both teams", async ({
     const [setup] = await created(page);
     expect(setup).toMatchObject({
         size: "medium",
-        date: denverToday(),
+        date: "2026-12-21",
         hidingMinutes: 60,
         radiusMiles: 0.25,
         excludedStopIds: [],
@@ -135,6 +125,7 @@ test("lets the organizer inspect and exclude a zone that crosses the border", as
         "Mon, Dec 21 · 60 min to hide",
     );
     const total = await stopCount(page);
+    await page.getByRole("tab", { name: "Border" }).click();
     await page
         .getByRole("button", { name: "Review 1 zone at the border" })
         .click();
@@ -153,6 +144,10 @@ test("lets the organizer inspect and exclude a zone that crosses the border", as
     await expect(page.getByRole("banner")).toContainText(
         "Mon, Dec 21 · 30 min to hide",
     );
+    await page.getByRole("tab", { name: "Border" }).click();
+    await expect(
+        page.getByRole("region", { name: "Small guide" }),
+    ).toContainText("30–100");
     await expect(
         page.getByRole("button", { name: /zones? at the border/ }),
     ).toHaveCount(0);
@@ -318,6 +313,12 @@ test("edits the border with drag, keyboard, midpoint and undo", async ({
     const mapBefore =
         (await page.locator(".setup-map").boundingBox())?.height ?? 0;
 
+    const border = page.getByRole("tab", { name: "Border" });
+    await expect(border).toBeInViewport({ ratio: 1 });
+    await border.click();
+    await expect(
+        page.getByRole("button", { name: "Edit border" }),
+    ).toBeInViewport({ ratio: 1 });
     await page.getByRole("button", { name: "Edit border" }).click();
     await expect(
         page.getByRole("heading", { name: "Edit border" }),
@@ -391,7 +392,10 @@ test("edits the border with drag, keyboard, midpoint and undo", async ({
     await expect(stats).toHaveText(before ?? "");
 
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("tab", { name: "Game" })).toBeVisible();
+    await expect(border).toHaveAttribute("aria-selected", "true");
+    await expect(
+        page.getByRole("button", { name: "Edit border" }),
+    ).toBeFocused();
     expect(await stopCount(page)).toBe(small);
     await expect(page.getByText(/points · Small preset/)).toBeVisible();
 
@@ -417,6 +421,11 @@ test("draws a new border and refuses crossing edges", async ({
     hasTouch,
 }) => {
     await open(page);
+    await page.getByRole("tab", { name: "Game" }).press("ArrowRight");
+    await expect(page.getByRole("tab", { name: "Border" })).toBeFocused();
+    await expect(
+        page.getByRole("button", { name: "Draw border" }),
+    ).toBeInViewport({ ratio: 1 });
     await page.getByRole("button", { name: "Draw border" }).click();
     await expect(page.locator(".border-bar__hint")).toContainText(
         "first point",

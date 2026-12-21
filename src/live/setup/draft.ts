@@ -173,7 +173,7 @@ export function finalSetup(catalog: Catalog, state: SetupState): Setup | null {
         : previewSetup(catalog, state);
 }
 
-function sameRing(a: Ring, b: Ring): boolean {
+export function sameRing(a: Ring, b: Ring): boolean {
     return (
         a.length === b.length &&
         a.every((point, i) => point[0] === b[i][0] && point[1] === b[i][1])

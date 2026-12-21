@@ -1,8 +1,6 @@
-import { ExternalLink, PenLine, Pentagon } from "lucide-react";
-import { useMemo } from "react";
+import { ExternalLink } from "lucide-react";
 
-import { type Fit, SIZE_GUIDANCE, starterSetup } from "@/live/board";
-import type { EditorMode } from "@/live/setup/border";
+import { type Fit, type Size, SIZE_GUIDANCE } from "@/live/board";
 import {
     type Custom,
     type FieldErrors,
@@ -117,32 +115,16 @@ export function GameTab({
     state,
     errors,
     fit,
-    edgeCount,
-    onReviewEdge,
     dispatch,
-    onBorder,
 }: {
     catalog: Catalog;
     state: SetupState;
     errors: FieldErrors;
     fit: Fit | null;
-    edgeCount: number;
-    onReviewEdge: () => void;
     dispatch: (action: SetupAction) => void;
-    onBorder: (mode: EditorMode, trigger: HTMLButtonElement) => void;
 }) {
     const { draft, replaced } = state;
     const sizeLabel = SIZE_LABEL[draft.size];
-    const guide = SIZE_GUIDANCE[draft.size];
-    const isCustomBorder = useMemo(
-        () =>
-            JSON.stringify(draft.boundary) !==
-            JSON.stringify(
-                starterSetup(catalog, draft.size, state.serviceDate).boundary,
-            ),
-        [catalog, draft.boundary, draft.size, state.serviceDate],
-    );
-
     return (
         <div className="game-tab">
             <fieldset className="field">
@@ -239,80 +221,7 @@ export function GameTab({
                 mi). Tap a stop to see its zone.
             </p>
 
-            <div className="field">
-                <h2 className="field-title">Border</h2>
-                <p className="help num">
-                    {formatArea(fit?.areaSqMi ?? 0)} sq mi ·{" "}
-                    {draft.boundary.length - 1} points ·{" "}
-                    {isCustomBorder ? "Custom" : `${sizeLabel} preset`}
-                </p>
-                <div className="button-row">
-                    <button
-                        type="button"
-                        className="secondary"
-                        onClick={(event) =>
-                            onBorder("edit", event.currentTarget)
-                        }
-                    >
-                        <PenLine aria-hidden size={18} />
-                        Edit border
-                    </button>
-                    <button
-                        type="button"
-                        className="secondary"
-                        onClick={(event) =>
-                            onBorder("draw", event.currentTarget)
-                        }
-                    >
-                        <Pentagon aria-hidden size={18} />
-                        Draw border
-                    </button>
-                </div>
-                {edgeCount > 0 && (
-                    <button
-                        type="button"
-                        className="secondary compact"
-                        onClick={onReviewEdge}
-                    >
-                        Review {formatCount(edgeCount)}{" "}
-                        {edgeCount === 1 ? "zone" : "zones"} at the border
-                    </button>
-                )}
-            </div>
-
-            <section className="guide" aria-labelledby="guide-title">
-                <h2 id="guide-title" className="field-title">
-                    {sizeLabel} guide
-                </h2>
-                <dl className="guide__rows num">
-                    <div className={`is-${fit?.stops ?? "below"}`}>
-                        <dt>Stops</dt>
-                        <dd>{formatCount(fit?.counts.total ?? 0)}</dd>
-                        <dd>
-                            Guide {guide.stops[0]}–{guide.stops[1]}
-                        </dd>
-                    </div>
-                    <div className={`is-${fit?.area ?? "below"}`}>
-                        <dt>Area</dt>
-                        <dd>{formatArea(fit?.areaSqMi ?? 0)} sq mi</dd>
-                        <dd>
-                            Guide {formatCount(guide.areaSqMi[0])}–
-                            {formatCount(guide.areaSqMi[1])}
-                        </dd>
-                    </div>
-                </dl>
-                <p className="help">
-                    These ranges are suggestions. Check how far hiders can
-                    travel from your starting point in the time allowed.
-                </p>
-                <ul className="links">
-                    {REFERENCES.map((link) => (
-                        <ExternalLinkItem key={link.href} href={link.href}>
-                            {link.label}
-                        </ExternalLinkItem>
-                    ))}
-                </ul>
-            </section>
+            <SizeGuide size={draft.size} fit={fit} />
 
             <section className="source" aria-labelledby="source-title">
                 <h2 id="source-title" className="field-title">
@@ -333,5 +242,45 @@ export function GameTab({
                 </ul>
             </section>
         </div>
+    );
+}
+
+export function SizeGuide({ size, fit }: { size: Size; fit: Fit | null }) {
+    const guide = SIZE_GUIDANCE[size];
+    const sizeLabel = SIZE_LABEL[size];
+    return (
+        <section className="guide" aria-labelledby="guide-title">
+            <h2 id="guide-title" className="field-title">
+                {sizeLabel} guide
+            </h2>
+            <dl className="guide__rows num">
+                <div className={`is-${fit?.stops ?? "below"}`}>
+                    <dt>Stops</dt>
+                    <dd>{formatCount(fit?.counts.total ?? 0)}</dd>
+                    <dd>
+                        Guide {guide.stops[0]}–{guide.stops[1]}
+                    </dd>
+                </div>
+                <div className={`is-${fit?.area ?? "below"}`}>
+                    <dt>Area</dt>
+                    <dd>{formatArea(fit?.areaSqMi ?? 0)} sq mi</dd>
+                    <dd>
+                        Guide {formatCount(guide.areaSqMi[0])}–
+                        {formatCount(guide.areaSqMi[1])}
+                    </dd>
+                </div>
+            </dl>
+            <p className="help">
+                These ranges are suggestions. Check how far hiders can travel
+                from your starting point in the time allowed.
+            </p>
+            <ul className="links">
+                {REFERENCES.map((link) => (
+                    <ExternalLinkItem key={link.href} href={link.href}>
+                        {link.label}
+                    </ExternalLinkItem>
+                ))}
+            </ul>
+        </section>
     );
 }

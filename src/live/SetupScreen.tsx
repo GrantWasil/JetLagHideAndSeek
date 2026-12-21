@@ -32,6 +32,7 @@ import {
     startEditor,
 } from "@/live/setup/border";
 import { BorderBar, BorderHandles } from "@/live/setup/BorderEditor";
+import { BorderTab } from "@/live/setup/BorderTab";
 import {
     countByRoute,
     denverToday,
@@ -67,9 +68,10 @@ export interface SetupScreenProps {
     error?: string;
 }
 
-type Tab = "game" | "routes" | "stops";
+type Tab = "game" | "border" | "routes" | "stops";
 const TABS: { id: Tab; label: string }[] = [
     { id: "game", label: "Game" },
+    { id: "border", label: "Border" },
     { id: "routes", label: "Routes" },
     { id: "stops", label: "Stops" },
 ];
@@ -152,7 +154,6 @@ export function SetupScreen({
         [],
     );
     const mapRef = useRef<L.Map | null>(null);
-    const returnFocus = useRef<HTMLButtonElement | null>(null);
 
     const day = useMemo(
         () => serviceDay(catalog, state.serviceDate),
@@ -232,17 +233,19 @@ export function SetupScreen({
     );
     const selected = selectedId ? stopById.get(selectedId) : undefined;
 
-    function startBorder(mode: EditorMode, trigger: HTMLButtonElement) {
-        returnFocus.current = trigger;
+    function startBorder(mode: EditorMode) {
         setSelectedId(undefined);
         setExpanded(false);
         setEditor(startEditor(mode, draft.boundary));
     }
 
-    function endBorder() {
+    const editingMode = editor?.mode;
+    const endBorder = useCallback(() => {
         setEditor(null);
-        requestAnimationFrame(() => returnFocus.current?.focus());
-    }
+        requestAnimationFrame(() =>
+            document.getElementById(`setup-${editingMode}`)?.focus(),
+        );
+    }, [editingMode]);
 
     function finishBorder() {
         if (!editor) return;
@@ -261,8 +264,7 @@ export function SetupScreen({
         const onKey = (event: globalThis.KeyboardEvent) => {
             if (event.key === "Escape") {
                 event.preventDefault();
-                setEditor(null);
-                requestAnimationFrame(() => returnFocus.current?.focus());
+                endBorder();
             } else if (event.key === "z" && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
                 editBorder({ type: "undo" });
@@ -270,7 +272,7 @@ export function SetupScreen({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [editing, editBorder]);
+    }, [editing, editBorder, endBorder]);
 
     function showField(field: Field) {
         setTab("game");
@@ -503,6 +505,12 @@ export function SetupScreen({
                                         state={state}
                                         errors={errors}
                                         fit={fit}
+                                        dispatch={dispatch}
+                                    />
+                                ) : tab === "border" ? (
+                                    <BorderTab
+                                        draft={draft}
+                                        fit={fit}
                                         edgeCount={edgeStops.length}
                                         onReviewEdge={() => {
                                             setTab("stops");
@@ -517,7 +525,6 @@ export function SetupScreen({
                                                     }),
                                             );
                                         }}
-                                        dispatch={dispatch}
                                         onBorder={startBorder}
                                     />
                                 ) : tab === "routes" ? (
