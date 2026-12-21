@@ -645,3 +645,167 @@ test("HEIC photos open where the browser can decode them and explain otherwise",
         page.getByRole("button", { name: "Send answer" }),
     ).not.toHaveAttribute("aria-disabled", "true");
 });
+
+function mapLabels() {
+    const box = (el: Element) => el.getBoundingClientRect();
+    const map = box(document.querySelector(".game-map__leaflet") as Element);
+    const shown = (el: Element) => {
+        const style = getComputedStyle(el);
+        const r = box(el);
+        return (
+            style.visibility !== "hidden" &&
+            Number(style.opacity) > 0 &&
+            r.width > 0 &&
+            r.left < map.right &&
+            r.right > map.left &&
+            r.top < map.bottom &&
+            r.bottom > map.top
+        );
+    };
+    const hit = (a: DOMRect, b: DOMRect) =>
+        a.left + 1 < b.right &&
+        b.left + 1 < a.right &&
+        a.top + 1 < b.bottom &&
+        b.top + 1 < a.bottom;
+    const labels = [...document.querySelectorAll(".map-label")]
+        .filter(shown)
+        .map((el) => ({ name: el.textContent ?? "", rect: box(el) }));
+    const points = [...document.querySelectorAll(".leaflet-marker-pane path")]
+        .filter(shown)
+        .map(box);
+    const controls = [
+        ...document.querySelectorAll(
+            ".map-tools .icon-button, .map-badge, .map-retry, .leaflet-control-attribution",
+        ),
+    ]
+        .filter(shown)
+        .map((el) => ({
+            name: el.getAttribute("aria-label") ?? el.className,
+            rect: box(el),
+        }));
+    const problems: string[] = [];
+    labels.forEach(({ name, rect }, i) => {
+        if (!name.trim()) problems.push("a blank label");
+        if (
+            rect.left < map.left - 1 ||
+            rect.top < map.top - 1 ||
+            rect.right > map.right + 1 ||
+            rect.bottom > map.bottom + 1
+        )
+            problems.push(`${name} is cut off`);
+        for (const other of labels.slice(i + 1))
+            if (hit(rect, other.rect))
+                problems.push(`${name} overlaps ${other.name}`);
+        if (points.some((point) => hit(rect, point)))
+            problems.push(`${name} covers a point`);
+        for (const control of controls)
+            if (hit(rect, control.rect))
+                problems.push(`${name} covers ${control.name}`);
+    });
+    return {
+        names: labels.map((label) => label.name),
+        problems,
+        layout: JSON.stringify([
+            ...labels.map((label) => label.rect),
+            ...points,
+        ]),
+    };
+}
+
+async function settledLabels(page: Page) {
+    let last = "";
+    let result: ReturnType<typeof mapLabels> | undefined;
+    await expect
+        .poll(
+            async () => {
+                result = await page.evaluate(mapLabels);
+                const steady = result.layout === last;
+                last = result.layout;
+                return steady;
+            },
+            { intervals: [250] },
+        )
+        .toBe(true);
+    if (!result) throw new Error("no map labels measured");
+    return result;
+}
+
+test("map labels stay clear of each other, points and controls as players zoom, pan and resize", async ({
+    page,
+}) => {
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await tab(page, "Plan");
+    const preview = page.getByRole("group", { name: "Preview an answer" });
+
+    await page.getByRole("radio", { name: "Thermometer", exact: true }).click();
+    await expect(preview).toBeVisible();
+    let labels = await settledLabels(page);
+    expect(labels.problems).toEqual([]);
+    expect(labels.names.toSorted()).toEqual(["End", "Start"]);
+
+    await page.getByRole("radio", { name: "Tentacles", exact: true }).click();
+    await page.getByRole("textbox", { name: "Distance" }).fill("2");
+    await expect(preview).toBeVisible();
+    labels = await settledLabels(page);
+    expect(labels.problems).toEqual([]);
+    expect(labels.names).toContain("Center");
+    const overview = labels.names;
+    const revealed = new Set<string>();
+
+    for (let zoom = 1; zoom <= 3; zoom++) {
+        await page.getByRole("button", { name: "Zoom in" }).click();
+        labels = await settledLabels(page);
+        expect(labels.problems).toEqual([]);
+        for (const name of labels.names)
+            if (!overview.includes(name)) revealed.add(name);
+    }
+    expect(revealed.size).toBeGreaterThan(0);
+
+    const map = await page
+        .getByRole("region", { name: "Game map" })
+        .boundingBox();
+    if (!map) throw new Error("no map");
+    const middle = { x: map.x + map.width / 2, y: map.y + map.height / 2 };
+    await page.mouse.move(middle.x, middle.y);
+    await page.mouse.down();
+    await page.mouse.move(middle.x - map.width / 3, middle.y + 40, {
+        steps: 8,
+    });
+    await page.mouse.up();
+    const zoomed = labels.layout;
+    labels = await settledLabels(page);
+    expect(labels.layout).not.toBe(zoomed);
+    expect(labels.problems).toEqual([]);
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    labels = await settledLabels(page);
+    expect(labels.problems).toEqual([]);
+});
+
+test("blank and long custom place names never leave an empty or cut-off label", async ({
+    page,
+}) => {
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await tab(page, "Plan");
+    await page.getByRole("radio", { name: "Tentacles", exact: true }).click();
+    await page.getByLabel("Your own").check();
+    const map = page.getByRole("region", { name: "Game map" });
+    const box = await map.boundingBox();
+    if (!box) throw new Error("no map");
+    const names = [
+        "   ",
+        "The old brick warehouse across from the bike shop on Blake Street",
+    ];
+    for (const [i, name] of names.entries()) {
+        await page.getByRole("button", { name: "Add place" }).click();
+        await map.click({
+            position: { x: box.width * (0.35 + i * 0.3), y: box.height / 2 },
+        });
+        await page.getByLabel(`Name of place ${i + 1}`).fill(name);
+    }
+    const labels = await settledLabels(page);
+    expect(labels.problems).toEqual([]);
+    expect(labels.names).not.toContain(names[0]);
+});
