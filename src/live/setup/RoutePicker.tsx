@@ -27,13 +27,14 @@ export function RoutePicker({
     const shown = useMemo(() => searchRoutes(sorted, query), [sorted, query]);
     const groups = (["rail", "bus"] as const).map((mode) => {
         const all = sorted.filter((route) => route.mode === mode);
-        const on = all.filter((route) => chosen.has(route.id)).length;
+        const active = all.filter((route) => !inactive.has(route.id));
+        const on = active.filter((route) => chosen.has(route.id)).length;
         return {
             mode,
             ids: all.map((route) => route.id),
             on,
-            total: all.length,
-            full: all.length > 0 && on === all.length,
+            total: active.length,
+            full: active.length > 0 && on === active.length,
             shown: shown.filter((route) => route.mode === mode),
         };
     });
@@ -63,6 +64,7 @@ export function RoutePicker({
                         type="button"
                         className="chip"
                         aria-pressed={group.full}
+                        disabled={group.total === 0}
                         onClick={() => onToggle(group.ids, !group.full)}
                     >
                         {group.mode === "rail" ? "All rail" : "All bus"}
