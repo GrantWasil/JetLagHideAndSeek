@@ -27,8 +27,6 @@ export interface Alerts {
     turnOff(): void;
 }
 
-// The player's latest choice owns the alerts until it reports. A newer choice
-// or leaving the game takes ownership away, and checks wait their turn.
 function claim(choice: RefObject<object | null>): () => boolean {
     const mine = {};
     choice.current = mine;
@@ -45,33 +43,36 @@ export function useAlerts(
     const [state, setState] = useState<AlertState>("working");
     const synced = useRef(-Infinity);
     const choice = useRef<object | null>(null);
+    const left = useRef(false);
     const latest = useRef(prefs);
     latest.current = prefs;
     const deviceId = prefs?.deviceId;
     const wanted = prefs?.alerts === true;
 
-    useEffect(
-        () => () => {
+    useEffect(() => {
+        left.current = false;
+        return () => {
+            left.current = true;
             choice.current = null;
-        },
-        [],
-    );
+        };
+    }, []);
 
     const save = useCallback(
         async (subscription: PushSubscriptionJSON, live: () => boolean) => {
             if (!deviceId) throw new Error("No device id");
             if (!live()) throw new Error("Alerts changed while subscribing");
             const result = await api.subscribe(invite, deviceId, subscription);
+            if (left.current) {
+                // An earlier unsubscribe may have reached the server before this save.
+                await api.unsubscribe(invite, deviceId);
+            }
             if (!result.ok) throw new Error("Subscription was not saved");
         },
         [api, invite, deviceId],
     );
 
     useEffect(() => {
-        if (!serverKey) {
-            setState("no-key");
-            return;
-        }
+        if (!serverKey) return;
         let current = true;
         const live = () => current && !choice.current;
         const settle = (status: NotificationStatus) => {
@@ -136,5 +137,5 @@ export function useAlerts(
         });
     }, [api, invite, prefs, savePrefs]);
 
-    return { state, turnOn, turnOff };
+    return { state: serverKey ? state : "no-key", turnOn, turnOff };
 }
