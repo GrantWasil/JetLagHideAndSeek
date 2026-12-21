@@ -23,6 +23,7 @@ pnpm-debug.log*
 .dev.vars
 .dev.vars.*
 .env.local
+.denver-hide-seek-push.json
 
 # macOS-specific files
 .DS_Store
