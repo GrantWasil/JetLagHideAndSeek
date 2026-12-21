@@ -216,6 +216,26 @@ test("explains the schedule window and keeps numbers draft-safe", async ({
     });
 });
 
+test("route counts follow scheduled service across the January change", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    const routes = page.getByRole("tab", { name: /Routes/ });
+    const rail = page.getByRole("button", { name: /All rail/ });
+    await page.getByLabel("Game date").fill("2027-01-03");
+    await routes.click();
+    await expect(routes).toContainText("8");
+    await expect(rail).toContainText("8/8");
+    await expect(page.getByText("No service on this date")).toHaveCount(2);
+    await page.getByRole("tab", { name: "Game" }).click();
+    await page.getByLabel("Game date").fill("2026-12-21");
+    await routes.click();
+    await expect(routes).toContainText("10");
+    await expect(rail).toContainText("10/10");
+    await expect(page.getByText("No service on this date")).toHaveCount(0);
+});
+
 test("chooses routes in bulk and by search", async ({ page }) => {
     const outside = await open(page);
     const start = await stopCount(page);
