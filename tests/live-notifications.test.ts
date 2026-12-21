@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
     disableNotifications,
@@ -45,6 +45,22 @@ function fakeSubscription(key: Uint8Array) {
     };
 }
 
+function later() {
+    let answer!: () => void;
+    const promise = new Promise<void>((resolve) => {
+        answer = resolve;
+    });
+    return { promise, answer };
+}
+
+function track<T>(promise: Promise<T>): { value?: T } {
+    const result: { value?: T } = {};
+    void promise.then((value) => {
+        result.value = value;
+    });
+    return result;
+}
+
 function install(device: Device = {}) {
     const log: string[] = [];
     const existing =
@@ -52,11 +68,15 @@ function install(device: Device = {}) {
             ? null
             : fakeSubscription(device.existingKey);
     const created = fakeSubscription(Buffer.from(SERVER_KEY, "base64url"));
+    let subscribed = existing;
+    let subscribeAnswered: Promise<void> = Promise.resolve();
     const pushManager = {
-        getSubscription: vi.fn(async () => existing),
+        getSubscription: vi.fn(async () => subscribed),
         subscribe: vi.fn(async (options: PushSubscriptionOptionsInit) => {
             log.push("subscribe");
             expect(options.userVisibleOnly).toBe(true);
+            await subscribeAnswered;
+            subscribed = created;
             return created;
         }),
     };
@@ -110,16 +130,23 @@ function install(device: Device = {}) {
     return {
         log,
         pushManager,
+        registration,
         serviceWorker,
         requestPermission,
         existing,
         created,
+        stallSubscribe: () => {
+            const subscribe = later();
+            subscribeAnswered = subscribe.promise;
+            return subscribe.answer;
+        },
         dispatch: (data: unknown) =>
             listeners.forEach((listener) => listener({ data })),
     };
 }
 
 afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
 });
 
@@ -281,6 +308,115 @@ describe("enableNotifications", () => {
         const save = vi.fn(async () => undefined);
         expect(await enableNotifications(SERVER_KEY, save)).toBe("error");
         expect(save).not.toHaveBeenCalled();
+    });
+});
+
+describe("a browser that stops answering after the player decides", () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+    });
+
+    test("a stalled subscribe reports an error after 20 seconds and never saves the late subscription", async () => {
+        const env = install({ permission: "granted" });
+        const answer = env.stallSubscribe();
+        const save = vi.fn(async () => undefined);
+        const attempt = track(enableNotifications(SERVER_KEY, save));
+        await vi.advanceTimersByTimeAsync(19_999);
+        expect(attempt.value).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(attempt.value).toBe("error");
+        expect(vi.getTimerCount()).toBe(0);
+        answer();
+        await vi.advanceTimersByTimeAsync(100_000);
+        expect(await notificationStatus()).toBe("on");
+        expect(save).not.toHaveBeenCalled();
+    });
+
+    test("retrying after the late subscription arrives saves it without subscribing again", async () => {
+        const env = install({ permission: "granted" });
+        const answer = env.stallSubscribe();
+        const save = vi.fn(async () => undefined);
+        const first = track(enableNotifications(SERVER_KEY, save));
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(first.value).toBe("error");
+        answer();
+        await vi.advanceTimersByTimeAsync(100_000);
+        const retry = track(enableNotifications(SERVER_KEY, save));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(retry.value).toBe("on");
+        expect(env.pushManager.subscribe).toHaveBeenCalledOnce();
+        expect(save).toHaveBeenCalledExactlyOnceWith(SUBSCRIPTION_JSON);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test("retrying while the browser is still subscribing waits for that subscription instead of asking again", async () => {
+        const env = install({ permission: "granted" });
+        const answer = env.stallSubscribe();
+        const save = vi.fn(async () => undefined);
+        const first = track(enableNotifications(SERVER_KEY, save));
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(first.value).toBe("error");
+        const retry = track(enableNotifications(SERVER_KEY, save));
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(retry.value).toBeUndefined();
+        answer();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(retry.value).toBe("on");
+        expect(env.pushManager.subscribe).toHaveBeenCalledOnce();
+        expect(save).toHaveBeenCalledExactlyOnceWith(SUBSCRIPTION_JSON);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test("a service worker that never becomes ready reports an error, then recovers once it does", async () => {
+        const env = install({ permission: "granted" });
+        const ready = later();
+        env.serviceWorker.ready = ready.promise.then(() => env.registration);
+        const save = vi.fn(async () => undefined);
+        const first = track(enableNotifications(SERVER_KEY, save));
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(first.value).toBe("error");
+        expect(vi.getTimerCount()).toBe(0);
+        ready.answer();
+        const retry = track(enableNotifications(SERVER_KEY, save));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(retry.value).toBe("on");
+        expect(env.pushManager.subscribe).toHaveBeenCalledOnce();
+        expect(save).toHaveBeenCalledExactlyOnceWith(SUBSCRIPTION_JSON);
+    });
+
+    test("waits as long as the player takes to answer the permission prompt", async () => {
+        const env = install();
+        const decided = later();
+        env.requestPermission.mockImplementationOnce(async () => {
+            await decided.promise;
+            return "granted";
+        });
+        const save = vi.fn(async () => undefined);
+        const attempt = track(enableNotifications(SERVER_KEY, save));
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(attempt.value).toBeUndefined();
+        expect(vi.getTimerCount()).toBe(0);
+        decided.answer();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(attempt.value).toBe("on");
+        expect(save).toHaveBeenCalledExactlyOnceWith(SUBSCRIPTION_JSON);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test("a status check the browser never answers reports an error after 20 seconds", async () => {
+        const env = install({ permission: "granted" });
+        const found = later();
+        env.serviceWorker.getRegistration.mockImplementationOnce(async () => {
+            await found.promise;
+            return env.registration;
+        });
+        const status = track(notificationStatus());
+        await vi.advanceTimersByTimeAsync(19_999);
+        expect(status.value).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(status.value).toBe("error");
+        expect(vi.getTimerCount()).toBe(0);
+        found.answer();
     });
 });
 
