@@ -1,0 +1,452 @@
+---
+name: Denver Hide & Seek live
+description: A shared Denver transit map that two teams use to set up and play hide and seek from their own phones.
+colors:
+  ink: "#1f2f3f"
+  muted: "#566475"
+  primary: "#1d5fd6"
+  primary-hover: "#174fb5"
+  primary-active: "#12408f"
+  primary-blocked: "#7d9bd0"
+  primary-tint: "#e7effd"
+  primary-wash: "#eef4ff"
+  paper: "#f4f6f8"
+  surface: "#ffffff"
+  line: "#d5dbe2"
+  line-soft: "#eceff3"
+  map-ground: "#e8ebef"
+  hover-wash: "#eef2f6"
+  press-wash: "#e2e8ee"
+  success: "#1c7a4a"
+  warning: "#9a5a00"
+  warning-wash: "#fff4e0"
+  warning-ink: "#6b3f00"
+  danger: "#c62828"
+  danger-wash: "#fdecec"
+  danger-ink: "#8e1b1b"
+  late-amber: "#ffd48a"
+  icon-sky: "#66cdf7"
+  icon-marigold: "#ffcc57"
+typography:
+  page-heading:
+    fontFamily: "Poppins, system-ui, sans-serif"
+    fontSize: "1.5rem"
+    fontWeight: 700
+    lineHeight: 1.2
+  dialog-title:
+    fontFamily: "Poppins, system-ui, sans-serif"
+    fontSize: "1.1875rem"
+    fontWeight: 700
+    lineHeight: 1.25
+  bar-title:
+    fontFamily: "Poppins, system-ui, sans-serif"
+    fontSize: "1.0625rem"
+    fontWeight: 700
+    lineHeight: 1.2
+  setup-count:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "1.5rem"
+    fontWeight: 700
+    lineHeight: 1.15
+    fontFeature: "tnum"
+  clock:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "1.375rem"
+    fontWeight: 700
+    lineHeight: 1.1
+    fontFeature: "tnum"
+  body:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.4
+  button:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 600
+    lineHeight: 1.2
+  secondary:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 400
+    lineHeight: 1.35
+  help:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+    lineHeight: 1.4
+  label:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "0.8125rem"
+    fontWeight: 600
+    lineHeight: 1.4
+  caption:
+    fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif"
+    fontSize: "0.75rem"
+    fontWeight: 600
+    lineHeight: 1.4
+  link-mono:
+    fontFamily: "ui-monospace, SF Mono, Menlo, Consolas, monospace"
+    fontSize: "16px"
+    fontWeight: 400
+    lineHeight: 1.4
+rounded:
+  swatch: "3px"
+  label: "6px"
+  field: "8px"
+  control: "10px"
+  segmented: "13px"
+  dialog: "14px"
+  sheet: "16px"
+  pill: "999px"
+spacing:
+  2xs: "4px"
+  xs: "6px"
+  sm: "8px"
+  md: "12px"
+  lg: "16px"
+  xl: "20px"
+  2xl: "24px"
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.surface}"
+    typography: "{typography.button}"
+    rounded: "{rounded.control}"
+    padding: "0 16px"
+    height: "44px"
+  button-primary-hover:
+    backgroundColor: "{colors.primary-hover}"
+  button-primary-active:
+    backgroundColor: "{colors.primary-active}"
+  button-primary-blocked:
+    backgroundColor: "{colors.primary-blocked}"
+  button-secondary:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    typography: "{typography.button}"
+    rounded: "{rounded.control}"
+    padding: "0 16px"
+    height: "44px"
+  button-secondary-hover:
+    backgroundColor: "{colors.hover-wash}"
+  button-secondary-active:
+    backgroundColor: "{colors.press-wash}"
+  icon-button:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
+    size: "44px"
+  top-bar:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.surface}"
+    typography: "{typography.bar-title}"
+    padding: "6px 10px 6px 14px"
+  panel-tab:
+    textColor: "{colors.muted}"
+    typography: "{typography.button}"
+    padding: "0 6px"
+    height: "44px"
+  panel-tab-selected:
+    textColor: "{colors.ink}"
+  input:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.control}"
+    padding: "8px 12px"
+    height: "44px"
+  plan-chip:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.muted}"
+    typography: "{typography.button}"
+    rounded: "{rounded.pill}"
+    padding: "0 14px"
+    height: "40px"
+  plan-chip-selected:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+  trial-outcome:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
+    padding: "6px 12px"
+    height: "52px"
+  trial-outcome-selected:
+    backgroundColor: "{colors.hover-wash}"
+  preview-badge:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.pill}"
+    padding: "4px 10px"
+  dialog:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.dialog}"
+    padding: "20px"
+    width: "min(28rem, calc(100vw - 24px))"
+  team-card:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
+    padding: "16px"
+  banner-warning:
+    backgroundColor: "{colors.warning-wash}"
+    textColor: "{colors.warning-ink}"
+    typography: "{typography.secondary}"
+    padding: "4px 8px 4px 16px"
+    height: "52px"
+  message-danger:
+    backgroundColor: "{colors.danger-wash}"
+    textColor: "{colors.danger-ink}"
+    typography: "{typography.secondary}"
+    rounded: "{rounded.field}"
+    padding: "10px 12px"
+  play-notice:
+    backgroundColor: "{colors.primary-wash}"
+    textColor: "{colors.ink}"
+    typography: "{typography.secondary}"
+    rounded: "{rounded.control}"
+    padding: "4px 4px 4px 12px"
+---
+
+# Denver Hide & Seek live design guide
+
+## Overview
+
+**A transit map for two teams**
+
+This file covers the live game in `src/live`, served with the files in `public-live`. The standalone map in the rest of `src` keeps its own styles and saved games. Nothing here applies to it.
+
+The live game is the Denver transit map a player checks between stops. Keep the map visible in setup and during play. A compact ink bar above it names the team, the role, and the time left. A white panel sits below the map on phones and to its right from 900px. When a player changes the game size, a route filter, a border point, or a trial question, the map redraws and the count at the top of the panel changes on the same screen.
+
+The live game keeps the original map’s visual style. It uses ink navy chrome, white panels, one blue for actions, outlined Lucide icons, and Poppins Bold headings. OpenStreetMap streets sit muted under the game border and the stop marks. Rail stops are squares and bus stops are circles. A trial that exists only on one phone has a dashed ink outline and a word such as **Preview** or **with trials**. Anything both teams can see is drawn solid. The live map uses OpenStreetMap tiles with visible attribution.
+
+**Key characteristics**
+
+- The map stays on screen through setup and play.
+- An ink top bar holds the team, the role, and a tabular clock.
+- The panel footer holds one full-width primary action within thumb reach.
+- Dashed ink marks private trials. Solid lines mark shared state.
+- Every shared action opens one confirmation dialog first.
+- The shape of each stop shows its mode. Rail is an ink square and bus is a blue circle.
+
+## Colors
+
+Ink and pale gray neutrals form the chrome. One blue marks actions and the chosen stop. Green, amber, and red appear as text, outlines, small marks, and pale washes.
+
+### Primary
+
+- **Action Blue** (#1d5fd6). Primary buttons, the selected tab underline, focus outlines, text links, bus stop fills, the hider's zone circle, and checked choice pills. White text on it measures 5.7:1.
+- **Action Blue Hover** (#174fb5) and **Action Blue Pressed** (#12408f). The hover and press fills of primary buttons.
+- **Blocked Blue** (#7d9bd0). The fill of a primary action that cannot run yet. A slate reason line always sits above it.
+- **Selection Tint** (#e7effd). Pressed rows in play stop search lists and pressed pin tools in Plan.
+- **Notice Wash** (#eef4ff). Play notices, with a #b9cdf2 border, and the hider's checked answer option.
+
+### Neutral
+
+- **Ink Navy** (#1f2f3f). Text, both top bars, rail stop squares, the game border, trial outlines, map points, and the 45% overlay behind dialogs. It measures 13.7:1 on white.
+- **Slate** (#566475). Secondary text, unselected tabs, stop metadata, and the fallback route swatch. It measures 6.0:1 on white.
+- **Paper** (#f4f6f8). The page behind panels, tab count pills, plan chips, and guide rows.
+- **White** (#ffffff). Panels, cards, dialogs, inputs, and text on ink or blue.
+- **Rule Gray** (#d5dbe2). Every 1px border and divider. **Soft Rule** (#eceff3) separates rows in the setup route and stop lists.
+- **Map Ground** (#e8ebef). The map area before street tiles load.
+- **Hover Wash** (#eef2f6) and **Press Wash** (#e2e8ee). Hover and press fills of secondary and icon buttons. Hover Wash also fills the neutral banner and a pressed trial outcome.
+
+### Status
+
+- **Signal Green** (#1c7a4a). "Within the Medium guide", stops that count, and status lines such as "Copied." and "Saved on this phone."
+- **Caution Amber** (#9a5a00). Guide values outside the suggested range, route warnings, and hints that ask for input. Banners and warning messages use **Amber Wash** (#fff4e0) with **Amber Ink** (#6b3f00) text at 8.3:1.
+- **Stop Red** (#c62828). Excluded stops, invalid fields, a zero zone count, destructive secondary buttons, and the unread dot on a tab. Danger messages use **Red Wash** (#fdecec) with **Red Ink** (#8e1b1b) text at 7.9:1.
+- **Late Amber** (#ffd48a). The clock label and time on the ink bar after hiding time runs out. It measures 9.8:1 on ink.
+
+### Icon
+
+- **Icon Sky** (#66cdf7) and **Icon Marigold** (#ffcc57) appear only in `public-live/live/icon.svg`. The icon draws a sky route line with two white stations and a marigold location pin on an ink square. The top bar of setup shows it at 40px.
+
+### In practice
+
+**Action color.** Reserve solid blue fills for primary actions and selected controls. Status hues stay on text, outlines, and marks. RTD route colors appear only as small square swatches beside route codes.
+
+**Street contrast.** Street tiles render at `saturate(0.28) contrast(0.83) brightness(1.1)`. An ink veil at 18% covers everything outside the game border. Stop marks and the border always draw above both.
+
+## Typography
+
+**Heading font.** Poppins Bold (700), served from `src/live/poppins-latin-700.woff2` with `font-display: swap` and a system-ui fallback. Only `h1`, `h2`, and `h3` use it.
+
+**Body font.** The system UI stack, so text matches each phone's own interface.
+
+**Mono font.** `ui-monospace` with SF Mono, Menlo, and Consolas fallbacks. Only the revealed invite link uses it.
+
+Every count, timer, route code, and number input uses tabular numerals through `.num`, `time`, or `font-variant-numeric: tabular-nums`.
+
+### Hierarchy
+
+- **Page heading** (Poppins 700, 1.5rem, 1.2). Handoff and join pages.
+- **Dialog title** (Poppins 700, 1.1875rem, 1.25). Confirmation questions and sheet titles.
+- **Bar title** (Poppins 700, 1.0625rem, 1.2). Top bar titles and panel section headings. Bar titles drop to 1rem below 390px.
+- **Setup count** (system 700, 1.5rem, 1.15, tabular). The stop count and area in the setup panel head.
+- **Clock** (system 700, 1.375rem, 1.1, tabular). The top bar time. The play zone count uses the same size at 1.15.
+- **Body** (system 400, 1rem, 1.4). Panel text. Buttons use weight 600. Inputs never drop below 16px.
+- **Secondary** (0.9375rem, 1.35). Banners, muted notes, and compact buttons.
+- **Help** (0.875rem). Hints, blocked reasons, and guide notes.
+- **Label** (600, 0.8125rem). Field labels such as **Selected** and **If they answer**, stop metadata, and tab counts.
+- **Caption** (600, 0.75rem). The map legend and the clock label.
+
+### In practice
+
+**Stable clock width.** Use tabular numerals so the time stays steady as the digits change.
+
+## Layout
+
+Each screen is a fixed full-viewport column. The top bar comes first, then the map, then the panel. Safe-area insets pad every edge.
+
+- **Phones below 900px.** The panel sits under the map. The setup panel is 46dvh with a 260px minimum and expands to 76dvh. The play panel is 52dvh with a 300px minimum and expands to 80dvh. The Play, History, and Game tabs shrink the panel to its content, up to 52dvh, so waiting players see more map. Plan keeps the full height. Below 520px of viewport height the panel takes 60dvh.
+- **900px and wider.** The panel moves to the right of the map at 400px in setup and 420px in play, with a left rule. The expand toggle hides.
+- **Panel anatomy.** A head holds the count and the tabs. A body scrolls with 16px padding. A footer holds the primary action and stays in view while the body scrolls.
+- **Map overlays.** Zoom in, zoom out, and fit stack at top right with 8px gaps. The legend or the **Preview** badge sits at top left. The stop card sits 28px above the bottom.
+- **Map height.** The map is a size container. Below 182px the tools form a row and the legend hides. Below 150px the play stop card hides. Below 72px the tools hide.
+- **Pages.** The handoff and join pages center one 34rem column with 16px gaps.
+- **Narrow phones.** Below 390px the setup icon and the word **Team** hide. Below 360px setup tab counts hide.
+
+Spacing steps are 4, 6, 8, 12, 16, 20, and 24px. Gaps inside controls use 6 to 8px. Panels pad at 16px and dialogs at 20px. Primary buttons, text inputs, and tabs are at least 44px tall. List rows are 48px. Chips and compact setup buttons are 40px.
+
+### In practice
+
+**Persistent map.** Keep the map visible while players edit the border, plan questions and read answers. Dialogs and sheets open over it and close back to it.
+
+## Elevation & Depth
+
+The app is flat with 1px Rule Gray borders. Shadows lift only what floats over the map or over the page.
+
+**Shadow Vocabulary**
+
+- **Float** (`0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12)`, the `--shadow` property). Map tool buttons, the legend, map point labels, the play stop card, the street retry button, and dialogs.
+- **Drawer lift** (`0 -6px 18px rgb(31 47 63 / 0.12)`). The top edge of the phone panel. It is removed at 900px.
+- **Card lift** (`0 2px 6px rgb(31 47 63 / 0.14), 0 10px 28px rgb(31 47 63 / 0.18)`). The setup stop card.
+- **Raised selection** (`0 1px 3px rgb(31 47 63 / 0.18)`). The checked size segment and a selected plan chip.
+
+Dialogs and sheets sit over an ink overlay at 45%. Focus is a 3px Action Blue outline at a 2px offset. On the ink bar the outline turns white.
+
+## Shapes
+
+- 10px corners (`--radius`) on buttons, inputs, cards, notices, and list frames.
+- 8px corners on page inputs and inline messages.
+- 14px corners on dialogs and the setup stop card. The phone sheet uses 16px on its top corners only.
+- Full pills on chips, choice pills, tab counts, and the **Preview** badge.
+- 6px corners on map point labels and 3px on route swatches.
+
+**Stop marks.** Rail is an ink square and bus is a blue circle, both with a white stroke. Mark size grows with zoom, from a 4px to a 7.5px radius. An excluded stop is a white circle with a red stroke and slash. A stop outside the game shrinks to a slate dot at 30% opacity, and setup hides it below zoom 12. The selected stop gets a white halo with a 3px blue ring.
+
+**Border handles.** Corners are 18px white dots with a 3px ink ring. The first corner is a 22px ink dot. Midpoints are 18px dots with an ink plus. A dragged corner scales to 1.25.
+
+**Lines.** The shared border is solid ink at 3px. The border being edited is dashed ink at 2px and 50% opacity. A question tried on the Plan tab draws its circles and lines in ink with a 6px dash. A sent question draws the same shapes solid on the Play and History tabs. The hider's zone is a solid blue 2px circle with a 10% fill.
+
+### In practice
+
+**Private previews.** A dashed ink outline means a trial that only this phone shows. The **Preview** badge, the **with trials** tag, trial outcome buttons, saved trial cards, and trial circles and lines all use it. The border is dashed only while the organizer edits it. Every other shared state is drawn solid.
+
+**Transit symbols.** Use shape as the first clue to the transit mode. Lists use the same 14px glyphs as the map, so a square is always rail.
+
+## Components
+
+### Buttons
+
+Buttons are plain and tall enough for one thumb.
+
+- **Primary.** Action Blue fill, white 600 text, 44px tall, 10px corners, 16px side padding. Fill colors change over 120ms ease-out. Disabled buttons drop to 50% opacity.
+- **Blocked primary.** The label stays, the fill turns Blocked Blue, and `aria-disabled` is set. The reason sits above it in slate at 0.875rem, as in "You can send questions once seeking starts."
+- **Secondary.** White fill, Rule Gray border, ink text. On the ink bar it turns transparent with a 50% white border and white text. A destructive secondary keeps the white fill and uses red text.
+- **Icon button.** A 44px square secondary. Over the map it carries the Float shadow. In banners, notices, and cards it drops its border.
+- **Working state.** A spinning `LoaderCircle` turns every 900ms, or every 2400ms with reduced motion, beside a verb such as **Sending** or **Swapping…**.
+
+### Top bar
+
+The ink bar answers "who am I and how long is left" after a phone wakes. The left side shows the team and role in Poppins, as in "Team B · Seeking", with "Round 1" below. The right side shows the clock label over the tabular time, then an outlined **Team** button with the `Users` icon. The label reads "Hiding time" before the round, "Hiding ends in" during the countdown, "Hiding time is up" at zero, "Seeking for" while seeking, and "Found after" at the end. Setup shows the app icon, "Denver Hide & Seek", the date and hiding time, and **Join game**.
+
+### Panel tabs and count head
+
+The panel head states the number that matters, then the tabs.
+
+- Setup shows "132 stops · 672.3 sq mi" with a detail line such as "62 rail · 70 bus · Within the Medium guide".
+- Play shows "9 of 31 zones possible". The number turns red at zero. With trials on, a dashed **with trials** tag follows and a second line gives the count from answers alone.
+- Tabs share the width equally at 44px in slate 600. The selected tab turns ink with a 3px blue underline. Counts sit in paper pills. A 9px red dot marks unread activity.
+- Setup tabs are Game, Border, Routes, and Stops. Play tabs are Play, Plan, History, and Game.
+
+### Inputs
+
+Inputs are 44px tall with a white fill, a Rule Gray border, 10px corners, and 8px 12px padding. Unit inputs show the unit, such as `min` or `mi`, in slate at the right edge. Search fields lead with a `Search` icon. An invalid field turns its border red. Setup fields focus with the 3px blue outline. Play search and unit fields focus with a blue border and a 3px halo at 20% blue.
+
+### Selection controls
+
+- **Size control.** A paper track with a 3px inset holds Small and Medium. The checked segment is white with the Raised selection shadow.
+- **Route filter chips.** All rail, All bus, and None are 40px pills with a slate count. A pressed chip takes a blue border, a #e8effc fill, and #123f8f text.
+- **Plan chips.** Question types and common distances are paper pills with slate text. A selected chip turns white with ink text, a 1px ink ring, and the Raised selection shadow.
+- **Choice pills.** Radio choices inside a trial question are 40px outlined pills. A checked pill fills Action Blue with white text.
+- **Answer options.** The hider picks an answer from 48px rows with a 20px radio. A checked row takes Notice Wash and a 1px blue ring.
+- **Route and stop rows.** Rows are 48px with a 20px checkbox or a stop glyph. Route rows show a tabular route code with its RTD color swatch and a slate stop count.
+
+### Trial outcomes and saved trials
+
+Each player can try a question privately before anyone sends it. Under **If they answer**, one dashed button per answer shows the answer and its zone count, as in "Inside" over "9 zones". Pressing one previews that answer on the map and gives the button an ink ring on Hover Wash. A line below states how many zones fit either answer. **Save trial** adds the question to **Saved trials**, a list of dashed ink cards that turn Rule Gray when switched off. The Plan tab states "Trials stay on this phone. Teammates don't see them." The **Show confirmed map** checkbox hides every trial.
+
+### Confirmation dialog
+
+One dialog confirms each game action. Confirm before creating a game, starting the timer, locking a stop, sending a question or answer, marking the hiders found or swapping roles.
+
+- The title is a question, as in "Hide at Union Station?".
+- The body says what changes for both teams and what stays hidden.
+- The confirm button repeats the action, as in **I'm here** or **Swap roles**. **Cancel** sits to its left. When the row wraps, confirm moves on top.
+- While sending, **Cancel** and Escape are disabled and confirm shows the spinner.
+- When the game changed during review, nothing is sent and a red message says so. An unconfirmed send offers **Try again** and states that it won't repeat.
+- Offline, confirm is disabled and an amber note asks the player to reconnect.
+- A phone shows one confirmation at a time.
+
+The dialog is 20px padded with 14px gaps and 14px corners. It rises 12px over 220ms and the overlay fades in over 160ms.
+
+### Team sheet and invites
+
+The **Team** button opens a sheet with a sticky header and a close button. From 600px it is a centered dialog. Below 600px it is a bottom sheet with 16px top corners, up to 88dvh.
+
+- **Your name.** Optional. Both teams see it beside actions that phone confirms.
+- **Invite.** **Share Team A link** is primary when the browser can share. **Copy link** and **Show link** are secondary. **Show link** reveals a read-only mono field. A status line below reports the result in green, amber, or red.
+- **Alerts.** A slate line explains the alert state, with **Turn on alerts** or **Turn off alerts**.
+- **Other phones.** **Join a game** and a red **Leave on this phone**.
+
+After the organizer creates a game, a handoff page shows one white card per team, as in "Team A · hides first", each with the invite buttons. Below them, "Which team are you on?" offers **I'm on Team A** and **I'm on Team B**. A tap on one team before the other team's link is shared shows an amber warning and turns the button into a red **Open Team A anyway**.
+
+### Banners and notices
+
+Banners stack above the map under the status bar in 52px rows. Amber banners report offline, unreachable, and not-saving states with **Retry** and a dismiss button. A Hover Wash banner shows "Checking for updates…". Play notices sit in the panel head as Notice Wash rows with a dismiss button. A tap on a notice opens the tab that holds the news.
+
+### Map marks
+
+Map points are 7px ink dots with a white ring and a permanent label in a white tag (13px, 600, 6px corners, Float shadow). The setup legend lists Rail, Bus, Excluded, and Not in game with the same glyphs. The street retry button appears at bottom left when no tile loads.
+
+### Round end and role swap
+
+When a team marks the hiders found, Play shows "Team A found after 12:34" with the time in tabular numerals. A line below gives the seeking start, the found time, and the question count. The footer holds **Swap roles**. Its confirmation names the next round, which team hides and which seeks, and states that the last round stays in History.
+
+## Do's and Don'ts
+
+### Do
+
+- **Do** keep the map on screen in setup and play. Use a 46dvh to 80dvh panel on phones and a 400px or 420px side panel from 900px.
+- **Do** put one full-width primary action in the panel footer. Show the reason above it while it is blocked.
+- **Do** draw a trial that only this phone shows with a dashed ink outline and a word that names it.
+- **Do** send every shared action through the confirmation dialog. Write the title as a question and repeat the action on the confirm button.
+- **Do** use tabular numerals for counts, clocks, route codes, and number inputs.
+- **Do** tell rail from bus by shape, with ink squares and blue circles.
+- **Do** keep street tiles at `saturate(0.28) contrast(0.83) brightness(1.1)` under the marks.
+- **Do** keep primary buttons, text inputs, and tabs at least 44px tall and input text at least 16px.
+- **Do** honor reduced motion. Drop the panel height transition and the dialog rise, slow the spinner to 2400ms, and jump the map instead of flying.
+
+### Don't
+
+- **Don't** dash an outline for state the other team can already see.
+- **Don't** fill a button with a status color. Red stays on text, outlines, and marks.
+- **Don't** use Icon Sky or Icon Marigold outside the app icon.
+- **Don't** use the CARTO Voyager basemap. Use OpenStreetMap tiles.
+- **Don't** set body text or numbers in Poppins. Only `h1`, `h2`, and `h3` use it.
+- **Don't** open a second confirmation while one is open, or let a later action replace an earlier one without a dialog.
+- **Don't** apply these tokens to the standalone map outside `src/live`.

@@ -1,0 +1,761 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T20:10:13+00:00",
+  "title": "Design System: Denver Hide & Seek live",
+  "extensions": {
+    "scope": {
+      "target": "src/live",
+      "assets": "public-live",
+      "excludes": "The standalone map in the rest of src keeps its own styles."
+    },
+    "colorMeta": {
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink Navy",
+        "canonical": "#1f2f3f",
+        "oklch": "oklch(29.9% 0.036 249.1)",
+        "tonalRamp": [
+          "#040c14",
+          "#1b2834",
+          "#374757",
+          "#56687a",
+          "#798b9e",
+          "#9fb0c2",
+          "#c3d3e3",
+          "#e3f0fe"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Slate",
+        "canonical": "#566475",
+        "oklch": "oklch(49.8% 0.032 253.4)",
+        "tonalRamp": [
+          "#060c14",
+          "#1d2733",
+          "#3a4655",
+          "#596779",
+          "#7c8b9c",
+          "#a1afc1",
+          "#c6d2e2",
+          "#e5f0fc"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Action Blue",
+        "canonical": "#1d5fd6",
+        "oklch": "oklch(51.9% 0.195 261.2)",
+        "tonalRamp": [
+          "#000826",
+          "#00205e",
+          "#003a9e",
+          "#1a5cd2",
+          "#4183fb",
+          "#80aeff",
+          "#b8d2ff",
+          "#e6efff"
+        ]
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Action Blue Hover",
+        "canonical": "#174fb5",
+        "oklch": "oklch(45.8% 0.172 261.3)",
+        "tonalRamp": [
+          "#000826",
+          "#001f5f",
+          "#063c99",
+          "#275fc6",
+          "#4b85ee",
+          "#80aeff",
+          "#b8d2ff",
+          "#e6efff"
+        ]
+      },
+      "primary-active": {
+        "role": "primary",
+        "displayName": "Action Blue Pressed",
+        "canonical": "#12408f",
+        "oklch": "oklch(39.2% 0.140 260.6)",
+        "tonalRamp": [
+          "#000825",
+          "#00215c",
+          "#16408a",
+          "#3463b5",
+          "#5788dc",
+          "#7faefe",
+          "#b8d2fe",
+          "#e6efff"
+        ]
+      },
+      "primary-blocked": {
+        "role": "primary",
+        "displayName": "Blocked Blue",
+        "canonical": "#7d9bd0",
+        "oklch": "oklch(68.7% 0.086 261.5)",
+        "tonalRamp": [
+          "#010921",
+          "#122548",
+          "#2c4470",
+          "#4a6697",
+          "#6d89bd",
+          "#93afe0",
+          "#b9d2fe",
+          "#e6effe"
+        ]
+      },
+      "primary-tint": {
+        "role": "primary",
+        "displayName": "Selection Tint",
+        "canonical": "#e7effd",
+        "oklch": "oklch(95.0% 0.021 261.8)",
+        "tonalRamp": [
+          "#080b11",
+          "#22272f",
+          "#3f4550",
+          "#606672",
+          "#828996",
+          "#a7aeba",
+          "#cbd1dc",
+          "#eaeff8"
+        ]
+      },
+      "primary-wash": {
+        "role": "primary",
+        "displayName": "Notice Wash",
+        "canonical": "#eef4ff",
+        "oklch": "oklch(96.6% 0.016 262.8)",
+        "tonalRamp": [
+          "#090b10",
+          "#23272d",
+          "#41454d",
+          "#616670",
+          "#848993",
+          "#a9aeb7",
+          "#cdd1d9",
+          "#ebeff5"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#f4f6f8",
+        "oklch": "oklch(97.2% 0.003 247.9)",
+        "tonalRamp": [
+          "#0a0b0c",
+          "#252728",
+          "#444547",
+          "#646668",
+          "#87898b",
+          "#acaeb0",
+          "#d0d1d3",
+          "#edeef0"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "#ffffff",
+        "oklch": "oklch(100.0% 0.000 0.0)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#aeaeae",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Rule Gray",
+        "canonical": "#d5dbe2",
+        "oklch": "oklch(88.9% 0.012 252.1)",
+        "tonalRamp": [
+          "#090b0e",
+          "#23272b",
+          "#41454b",
+          "#61676d",
+          "#848a90",
+          "#a9aeb5",
+          "#cdd1d7",
+          "#ebeff3"
+        ]
+      },
+      "line-soft": {
+        "role": "neutral",
+        "displayName": "Soft Rule",
+        "canonical": "#eceff3",
+        "oklch": "oklch(95.1% 0.006 255.5)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#252729",
+          "#434548",
+          "#64666a",
+          "#87898d",
+          "#acaeb1",
+          "#cfd1d4",
+          "#edeff1"
+        ]
+      },
+      "map-ground": {
+        "role": "neutral",
+        "displayName": "Map Ground",
+        "canonical": "#e8ebef",
+        "oklch": "oklch(93.9% 0.006 255.5)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#252729",
+          "#434548",
+          "#64666a",
+          "#87898d",
+          "#abaeb1",
+          "#cfd1d4",
+          "#edeff1"
+        ]
+      },
+      "hover-wash": {
+        "role": "neutral",
+        "displayName": "Hover Wash",
+        "canonical": "#eef2f6",
+        "oklch": "oklch(95.9% 0.007 247.9)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#242729",
+          "#424548",
+          "#63666a",
+          "#868a8d",
+          "#abaeb2",
+          "#ced1d4",
+          "#eceff1"
+        ]
+      },
+      "press-wash": {
+        "role": "neutral",
+        "displayName": "Press Wash",
+        "canonical": "#e2e8ee",
+        "oklch": "oklch(92.8% 0.010 247.9)",
+        "tonalRamp": [
+          "#090b0e",
+          "#23272a",
+          "#41464a",
+          "#62676c",
+          "#848a8f",
+          "#a9afb4",
+          "#cdd1d6",
+          "#ebeff3"
+        ]
+      },
+      "success": {
+        "role": "status",
+        "displayName": "Signal Green",
+        "canonical": "#1c7a4a",
+        "oklch": "oklch(51.4% 0.114 155.7)",
+        "tonalRamp": [
+          "#000f05",
+          "#002f18",
+          "#02532e",
+          "#1b7949",
+          "#489d6b",
+          "#75c292",
+          "#a1e3b8",
+          "#c9feda"
+        ]
+      },
+      "warning": {
+        "role": "status",
+        "displayName": "Caution Amber",
+        "canonical": "#9a5a00",
+        "oklch": "oklch(52.9% 0.119 64.3)",
+        "tonalRamp": [
+          "#150800",
+          "#3a1f00",
+          "#643901",
+          "#925500",
+          "#ba7832",
+          "#de9f61",
+          "#fcc590",
+          "#ffead8"
+        ]
+      },
+      "warning-wash": {
+        "role": "status",
+        "displayName": "Amber Wash",
+        "canonical": "#fff4e0",
+        "oklch": "oklch(97.0% 0.029 82.6)",
+        "tonalRamp": [
+          "#0f0a04",
+          "#2c2519",
+          "#4c4435",
+          "#6e6554",
+          "#928876",
+          "#b6ad9c",
+          "#d8d0c1",
+          "#f5eee1"
+        ]
+      },
+      "warning-ink": {
+        "role": "status",
+        "displayName": "Amber Ink",
+        "canonical": "#6b3f00",
+        "oklch": "oklch(41.1% 0.091 66.7)",
+        "tonalRamp": [
+          "#140800",
+          "#392000",
+          "#633a01",
+          "#895b26",
+          "#ae7e4b",
+          "#d2a475",
+          "#f1c9a0",
+          "#ffebd7"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Stop Red",
+        "canonical": "#c62828",
+        "oklch": "oklch(53.9% 0.194 26.7)",
+        "tonalRamp": [
+          "#1f0001",
+          "#4f0004",
+          "#86010c",
+          "#bc1b1f",
+          "#e64c45",
+          "#ff857a",
+          "#febfb7",
+          "#fee9e6"
+        ]
+      },
+      "danger-wash": {
+        "role": "status",
+        "displayName": "Red Wash",
+        "canonical": "#fdecec",
+        "oklch": "oklch(95.7% 0.018 17.5)",
+        "tonalRamp": [
+          "#100909",
+          "#2d2424",
+          "#4e4142",
+          "#706262",
+          "#948585",
+          "#b8aaaa",
+          "#dacdcd",
+          "#f6eceb"
+        ]
+      },
+      "danger-ink": {
+        "role": "status",
+        "displayName": "Red Ink",
+        "canonical": "#8e1b1b",
+        "oklch": "oklch(42.3% 0.150 26.6)",
+        "tonalRamp": [
+          "#1f0001",
+          "#4f0004",
+          "#801516",
+          "#ab3a34",
+          "#d46057",
+          "#f88a7f",
+          "#ffbfb7",
+          "#ffe9e6"
+        ]
+      },
+      "late-amber": {
+        "role": "status",
+        "displayName": "Late Amber",
+        "canonical": "#ffd48a",
+        "oklch": "oklch(89.1% 0.104 80.4)",
+        "tonalRamp": [
+          "#120900",
+          "#342301",
+          "#5b3f02",
+          "#855e06",
+          "#a98239",
+          "#cda866",
+          "#edcc94",
+          "#ffeccd"
+        ]
+      },
+      "icon-sky": {
+        "role": "icon",
+        "displayName": "Icon Sky",
+        "canonical": "#66cdf7",
+        "oklch": "oklch(80.3% 0.112 227.4)",
+        "tonalRamp": [
+          "#000d15",
+          "#002b3a",
+          "#024c64",
+          "#037092",
+          "#2896bd",
+          "#60bbe0",
+          "#92ddfe",
+          "#daf3ff"
+        ]
+      },
+      "icon-marigold": {
+        "role": "icon",
+        "displayName": "Icon Marigold",
+        "canonical": "#ffcc57",
+        "oklch": "oklch(86.9% 0.144 85.1)",
+        "tonalRamp": [
+          "#110a00",
+          "#332400",
+          "#584101",
+          "#816000",
+          "#ac8202",
+          "#d4a73d",
+          "#f3cc78",
+          "#ffedc7"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "page-heading": {
+        "displayName": "Page heading",
+        "purpose": "Handoff and join page titles."
+      },
+      "dialog-title": {
+        "displayName": "Dialog title",
+        "purpose": "Confirmation questions and sheet titles."
+      },
+      "bar-title": {
+        "displayName": "Bar title",
+        "purpose": "Top bar titles and panel section headings. 1rem below 390px."
+      },
+      "setup-count": {
+        "displayName": "Setup count",
+        "purpose": "Stop count and area in the setup panel head."
+      },
+      "clock": {
+        "displayName": "Clock",
+        "purpose": "Top bar time. The play zone count uses the same size at line height 1.15."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Panel text. Inputs never drop below 16px."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Buttons, tabs, and chips."
+      },
+      "secondary": {
+        "displayName": "Secondary",
+        "purpose": "Banners, muted notes, and compact buttons."
+      },
+      "help": {
+        "displayName": "Help",
+        "purpose": "Hints, blocked reasons, and guide notes."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, stop metadata, and tab counts."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Map legend and the clock label."
+      },
+      "link-mono": {
+        "displayName": "Link mono",
+        "purpose": "The revealed invite link only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12)",
+        "purpose": "The --shadow property. Map tools, legend, map labels, play stop card, street retry button, and dialogs."
+      },
+      {
+        "name": "drawer-lift",
+        "value": "0 -6px 18px rgb(31 47 63 / 0.12)",
+        "purpose": "Top edge of the phone panel. Removed at 900px."
+      },
+      {
+        "name": "card-lift",
+        "value": "0 2px 6px rgb(31 47 63 / 0.14), 0 10px 28px rgb(31 47 63 / 0.18)",
+        "purpose": "The setup stop card."
+      },
+      {
+        "name": "raised-selection",
+        "value": "0 1px 3px rgb(31 47 63 / 0.18)",
+        "purpose": "The checked size segment and a selected plan chip."
+      },
+      {
+        "name": "ink-ring",
+        "value": "0 0 0 1px #1f2f3f",
+        "purpose": "Selected plan chips, a pressed trial outcome, and the exchange shown on the map."
+      },
+      {
+        "name": "blue-ring",
+        "value": "0 0 0 1px #1d5fd6",
+        "purpose": "The active pin and the hider's checked answer option. Pressed stop rows use an inset 2px ring."
+      },
+      {
+        "name": "focus-halo",
+        "value": "0 0 0 3px rgb(29 95 214 / 0.2)",
+        "purpose": "Focus on play search and unit fields, with a blue border."
+      },
+      {
+        "name": "focus-outline",
+        "value": "outline 3px solid #1d5fd6, offset 2px",
+        "purpose": "Global focus-visible ring. White on the ink bar."
+      },
+      {
+        "name": "overlay",
+        "value": "rgb(31 47 63 / 0.45)",
+        "purpose": "Backdrop behind dialogs and sheets."
+      }
+    ],
+    "motion": [
+      {
+        "name": "press",
+        "value": "120ms ease-out",
+        "purpose": "Button background, border, and shadow changes. Border handle scale on drag."
+      },
+      {
+        "name": "panel",
+        "value": "220ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Panel height on expand. Removed with reduced motion."
+      },
+      {
+        "name": "dialog-rise",
+        "value": "220ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Dialog rises 12px and fades in. A phone sheet rises 24px. Removed with reduced motion."
+      },
+      {
+        "name": "overlay-fade",
+        "value": "160ms ease-out",
+        "purpose": "Overlay fades in. Removed with reduced motion."
+      },
+      {
+        "name": "card-in",
+        "value": "200ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Setup stop card rises 8px. Removed with reduced motion."
+      },
+      {
+        "name": "spin",
+        "value": "900ms linear infinite",
+        "purpose": "LoaderCircle while an action runs. 2400ms with reduced motion."
+      },
+      {
+        "name": "map-focus",
+        "value": "flyTo 0.5s",
+        "purpose": "Map moves to a stop or a question at zoom 15 or closer. setView without animation with reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "tiny",
+        "value": "max-width: 359px",
+        "purpose": "Smaller setup title and tabs. Setup tab counts hide."
+      },
+      {
+        "name": "border-tools",
+        "value": "max-width: 380px",
+        "purpose": "Tighter border tool buttons."
+      },
+      {
+        "name": "narrow",
+        "value": "max-width: 389px",
+        "purpose": "Setup icon and the word Team hide. Bar titles drop to 1rem."
+      },
+      {
+        "name": "sheet",
+        "value": "max-width: 599px",
+        "purpose": "The team sheet becomes a bottom sheet."
+      },
+      {
+        "name": "short",
+        "value": "max-height: 520px",
+        "purpose": "The play panel takes 60dvh."
+      },
+      {
+        "name": "side-panel",
+        "value": "min-width: 900px",
+        "purpose": "The panel moves to the right of the map."
+      },
+      {
+        "name": "map-compact",
+        "value": "container height < 182px",
+        "purpose": "Map tools form a row and the legend hides."
+      },
+      {
+        "name": "map-card",
+        "value": "container height < 150px",
+        "purpose": "The play stop card hides."
+      },
+      {
+        "name": "map-bare",
+        "value": "container height < 72px",
+        "purpose": "Map tools and the retry button hide."
+      }
+    ],
+    "mapMarks": {
+      "tileFilter": "saturate(0.28) contrast(0.83) brightness(1.1)",
+      "outsideVeil": "#1f2f3f at 18% fill",
+      "border": "solid #1f2f3f, 3px, 0.9 opacity",
+      "borderEditing": "dashed #1f2f3f, 2px, 0.5 opacity, dash 4 6",
+      "hiderZone": "solid #1d5fd6, 2px, 10% fill",
+      "trialShapes": "#1f2f3f, 2px circles with 6% fill and 3px lines, dash 6 6 on the Plan tab only",
+      "railStop": "#1f2f3f square, white 1.5px stroke",
+      "busStop": "#1d5fd6 circle, white 1.5px stroke",
+      "excludedStop": "white circle, #c62828 stroke and slash",
+      "outsideStop": "rgba(86, 100, 117, 0.3) dot at 40% size, hidden below zoom 12 in setup",
+      "stopRadius": "4px to 7.5px by zoom",
+      "selectedStop": "white halo at radius plus 4px with a 3px #1d5fd6 ring",
+      "point": "7px #1f2f3f dot, white 2.5px stroke, permanent label"
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one full-width action in a panel footer, such as Create game or Send question.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">Create game</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; width: 100%; background: var(--primary, #1d5fd6); color: #ffffff; } .ds-btn-primary:hover { background: var(--primary-hover, #174fb5); } .ds-btn-primary:active { background: var(--primary-active, #12408f); } .ds-btn-primary:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Blocked Primary Action",
+      "kind": "button",
+      "refersTo": "button-primary-blocked",
+      "description": "A primary action that cannot run yet. The reason sits above the button.",
+      "html": "<div class=\"ds-action\"><p class=\"ds-action-why\" id=\"ds-why\">You can send questions once seeking starts.</p><button type=\"button\" class=\"ds-btn-blocked\" aria-disabled=\"true\" aria-describedby=\"ds-why\">Send question</button></div>",
+      "css": ".ds-action { display: grid; gap: 6px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-action-why { margin: 0; color: var(--muted, #566475); font-size: 0.875rem; line-height: 1.4; } .ds-btn-blocked { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; width: 100%; background: var(--primary-blocked, #7d9bd0); color: #ffffff; } .ds-btn-blocked:hover, .ds-btn-blocked:active { background: var(--primary-blocked, #7d9bd0); } .ds-btn-blocked:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Every other action, such as Plan questions, Save trial, or Copy link.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\">Plan questions</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); border-color: var(--line, #d5dbe2); } .ds-btn-secondary:hover { background: #eef2f6; } .ds-btn-secondary:active { background: #e2e8ee; } .ds-btn-secondary:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Map Tools",
+      "kind": "button",
+      "refersTo": "icon-button",
+      "description": "Zoom in, zoom out, and fit, stacked at the top right of the map with the Float shadow.",
+      "html": "<div class=\"ds-map-tools\"><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Zoom in\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg></button><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Zoom out\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/></svg></button><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Fit the game area\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polyline points=\"15 3 21 3 21 9\"/><polyline points=\"9 21 3 21 3 15\"/><line x1=\"21\" x2=\"14\" y1=\"3\" y2=\"10\"/><line x1=\"3\" x2=\"10\" y1=\"21\" y2=\"14\"/></svg></button></div>",
+      "css": ".ds-map-tools { display: inline-flex; flex-direction: column; gap: 8px; padding: 12px; background: #e8ebef; } .ds-icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; width: 44px; padding: 0; background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); border-color: var(--line, #d5dbe2); box-shadow: 0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12); } .ds-icon-btn:hover { background: #eef2f6; } .ds-icon-btn:active { background: #e2e8ee; } .ds-icon-btn:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Top Bar",
+      "kind": "nav",
+      "refersTo": "top-bar",
+      "description": "Team, role, round, a tabular clock, and the Team button on ink.",
+      "html": "<header class=\"ds-top\"><div class=\"ds-top-who\"><h1>Team B · Seeking</h1><p>Round 1</p></div><div class=\"ds-top-clock\" role=\"timer\"><span class=\"ds-top-label\">Hiding ends in</span><span class=\"ds-top-time\">0:59</span></div><button type=\"button\" class=\"ds-top-team\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/></svg><span>Team</span></button></header>",
+      "css": ".ds-top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 6px 10px 6px 14px; background: var(--ink, #1f2f3f); color: #ffffff; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-top-who { min-width: 0; } .ds-top h1 { margin: 0; font: 700 1.0625rem/1.2 Poppins, system-ui, sans-serif; } .ds-top p { margin: 0; font-size: 0.8125rem; color: rgb(255 255 255 / 0.8); font-variant-numeric: tabular-nums; } .ds-top-clock { display: grid; justify-items: end; line-height: 1.1; } .ds-top-label { font-size: 0.75rem; color: rgb(255 255 255 / 0.8); white-space: nowrap; } .ds-top-time { font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; } .ds-top-team { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; padding: 0 12px; background: transparent; color: #ffffff; border-color: rgb(255 255 255 / 0.5); } .ds-top-team:hover { background: rgb(255 255 255 / 0.12); } .ds-top-team:active { background: rgb(255 255 255 / 0.2); } .ds-top-team:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Panel Tabs",
+      "kind": "nav",
+      "refersTo": "panel-tab",
+      "description": "Equal-width panel tabs with a blue underline on the selected tab and a count pill.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button type=\"button\" role=\"tab\" class=\"ds-tab\" aria-selected=\"false\">Game</button><button type=\"button\" role=\"tab\" class=\"ds-tab\" aria-selected=\"false\">Border</button><button type=\"button\" role=\"tab\" class=\"ds-tab\" aria-selected=\"true\">Routes <span class=\"ds-tab-count\">11</span></button><button type=\"button\" role=\"tab\" class=\"ds-tab\" aria-selected=\"false\">Stops</button></div>",
+      "css": ".ds-tabs { display: flex; border-bottom: 1px solid var(--line, #d5dbe2); background: var(--surface, #ffffff); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 6px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted, #566475); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; } .ds-tab:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; } .ds-tab[aria-selected='true'] { color: var(--ink, #1f2f3f); border-bottom-color: var(--primary, #1d5fd6); } .ds-tab-count { min-width: 22px; padding: 0 6px; border-radius: 999px; background: var(--paper, #f4f6f8); color: var(--ink, #1f2f3f); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A 44px field with a leading Search icon, used for routes and stops.",
+      "html": "<label class=\"ds-search\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg><input type=\"search\" placeholder=\"Stop name, like Union Station\" aria-label=\"Find a stop\"></label>",
+      "css": ".ds-search { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line, #d5dbe2); border-radius: var(--radius, 10px); background: var(--surface, #ffffff); color: var(--muted, #566475); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-search:focus-within { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; } .ds-search input { flex: 1; min-width: 0; height: 42px; border: 0; background: none; color: var(--ink, #1f2f3f); font: 400 max(16px, 1rem)/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-search input:focus-visible { outline: none; }"
+    },
+    {
+      "name": "Plan Chips",
+      "kind": "chip",
+      "refersTo": "plan-chip",
+      "description": "Paper pills for question types and common distances. The selected chip gets an ink ring.",
+      "html": "<div class=\"ds-chips\" role=\"group\" aria-label=\"Common distances\"><button type=\"button\" class=\"ds-chip\" aria-pressed=\"false\">0.5 mi</button><button type=\"button\" class=\"ds-chip\" aria-pressed=\"true\">1 mi</button><button type=\"button\" class=\"ds-chip\" aria-pressed=\"false\">3 mi</button></div>",
+      "css": ".ds-chips { display: flex; flex-wrap: wrap; gap: 6px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-chip { min-height: 40px; padding: 0 14px; border: 1px solid var(--line, #d5dbe2); border-radius: 999px; background: var(--paper, #f4f6f8); color: var(--muted, #566475); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; } .ds-chip:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; } .ds-chip[aria-pressed='true'] { border-color: var(--ink, #1f2f3f); background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); box-shadow: 0 0 0 1px var(--ink, #1f2f3f), 0 1px 3px rgb(31 47 63 / 0.18); }"
+    },
+    {
+      "name": "Trial Outcomes",
+      "kind": "custom",
+      "refersTo": "trial-outcome",
+      "description": "Dashed buttons that preview each possible answer on this phone, with the zone count for each.",
+      "html": "<div class=\"ds-outcomes\" role=\"group\" aria-label=\"Preview an answer\"><p class=\"ds-outcomes-label\">If they answer</p><div class=\"ds-outcomes-row\"><button type=\"button\" class=\"ds-outcome\" aria-pressed=\"true\"><span>Inside</span><span>9 zones</span></button><button type=\"button\" class=\"ds-outcome\" aria-pressed=\"false\"><span>Outside</span><span>24 zones</span></button></div><p class=\"ds-outcomes-note\">2 zones fit either answer.</p></div>",
+      "css": ".ds-outcomes { display: grid; gap: 6px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: var(--ink, #1f2f3f); } .ds-outcomes-label { margin: 0; color: var(--muted, #566475); font-size: 0.8125rem; font-weight: 600; } .ds-outcomes-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 6px; } .ds-outcome { display: grid; gap: 2px; min-height: 52px; padding: 6px 12px; border: 1.5px dashed var(--line, #d5dbe2); border-radius: var(--radius, 10px); background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); text-align: left; font: 400 1rem/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; } .ds-outcome span:first-child { font-weight: 600; } .ds-outcome span:last-child { color: var(--muted, #566475); font-size: 0.875rem; font-variant-numeric: tabular-nums; } .ds-outcome:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; } .ds-outcome[aria-pressed='true'] { border-color: var(--ink, #1f2f3f); background: #eef2f6; box-shadow: 0 0 0 1px var(--ink, #1f2f3f); } .ds-outcomes-note { margin: 0; color: var(--muted, #566475); font-size: 0.875rem; }"
+    },
+    {
+      "name": "Confirmation Dialog",
+      "kind": "card",
+      "refersTo": "dialog",
+      "description": "The single alert dialog for every shared action. The title asks, the body says what both teams will see, and the confirm button repeats the action.",
+      "html": "<div class=\"ds-dialog\" role=\"alertdialog\" aria-labelledby=\"ds-dialog-title\" aria-describedby=\"ds-dialog-body\"><h2 id=\"ds-dialog-title\">Swap roles?</h2><p id=\"ds-dialog-body\">Round 2 starts with Team B hiding and Team A seeking. Round 1's time and questions stay in History.</p><div class=\"ds-dialog-actions\"><button type=\"button\" class=\"ds-dialog-cancel\">Cancel</button><button type=\"button\" class=\"ds-dialog-confirm\">Swap roles</button></div></div>",
+      "css": ".ds-dialog { display: flex; flex-direction: column; gap: 14px; width: min(28rem, calc(100vw - 24px)); padding: 20px; background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); border-radius: 14px; box-shadow: 0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12); font: 400 1rem/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-dialog h2 { margin: 0; font: 700 1.1875rem/1.25 Poppins, system-ui, sans-serif; text-wrap: balance; } .ds-dialog p { margin: 0; white-space: pre-line; } .ds-dialog-actions { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 8px; } .ds-dialog-actions > button { flex: 1 1 8rem; } .ds-dialog-cancel { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); border-color: var(--line, #d5dbe2); } .ds-dialog-cancel:hover { background: #eef2f6; } .ds-dialog-cancel:active { background: #e2e8ee; } .ds-dialog-confirm { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; background: var(--primary, #1d5fd6); color: #ffffff; } .ds-dialog-confirm:hover { background: var(--primary-hover, #174fb5); } .ds-dialog-confirm:active { background: var(--primary-active, #12408f); } .ds-dialog-cancel:focus-visible, .ds-dialog-confirm:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "A transit map for two teams",
+    "overview": "This file covers the live game in `src/live`, served with the files in `public-live`. The standalone map in the rest of `src` keeps its own styles and saved games. Nothing here applies to it.\n\nThe live game is the Denver transit map a player checks between stops. Keep the map visible in setup and during play. A compact ink bar above it names the team, the role, and the time left. A white panel sits below the map on phones and to its right from 900px. When a player changes the game size, a route filter, a border point, or a trial question, the map redraws and the count at the top of the panel changes on the same screen.\n\nThe live game keeps the original map’s visual style. It uses ink navy chrome, white panels, one blue for actions, outlined Lucide icons, and Poppins Bold headings. OpenStreetMap streets sit muted under the game border and the stop marks. Rail stops are squares and bus stops are circles. A trial that exists only on one phone has a dashed ink outline and a word such as **Preview** or **with trials**. Anything both teams can see is drawn solid. The live map uses OpenStreetMap tiles with visible attribution.",
+    "keyCharacteristics": [
+      "The map stays on screen through setup and play.",
+      "An ink top bar holds the team, the role, and a tabular clock.",
+      "The panel footer holds one full-width primary action within thumb reach.",
+      "Dashed ink marks private trials. Solid lines mark shared state.",
+      "Every shared action opens one confirmation dialog first.",
+      "The shape of each stop shows its mode. Rail is an ink square and bus is a blue circle."
+    ],
+    "rules": [
+      {
+        "name": "Action color",
+        "body": "Reserve solid blue fills for primary actions and selected controls. Status hues stay on text, outlines, and marks. RTD route colors appear only as small square swatches beside route codes.",
+        "section": "colors"
+      },
+      {
+        "name": "Street contrast",
+        "body": "Street tiles render at `saturate(0.28) contrast(0.83) brightness(1.1)`. An ink veil at 18% covers everything outside the game border. Stop marks and the border always draw above both.",
+        "section": "colors"
+      },
+      {
+        "name": "Stable clock width",
+        "body": "Use tabular numerals so the time stays steady as the digits change.",
+        "section": "typography"
+      },
+      {
+        "name": "Persistent map",
+        "body": "Keep the map visible while players edit the border, plan questions and read answers. Dialogs and sheets open over it and close back to it.",
+        "section": "layout"
+      },
+      {
+        "name": "Private previews",
+        "body": "A dashed ink outline means a trial that only this phone shows. The **Preview** badge, the **with trials** tag, trial outcome buttons, saved trial cards, and trial circles and lines all use it. The border is dashed only while the organizer edits it. Every other shared state is drawn solid.",
+        "section": "shapes"
+      },
+      {
+        "name": "Transit symbols",
+        "body": "Use shape as the first clue to the transit mode. Lists use the same 14px glyphs as the map, so a square is always rail.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** keep the map on screen in setup and play. Use a 46dvh to 80dvh panel on phones and a 400px or 420px side panel from 900px.",
+      "**Do** put one full-width primary action in the panel footer. Show the reason above it while it is blocked.",
+      "**Do** draw a trial that only this phone shows with a dashed ink outline and a word that names it.",
+      "**Do** send every shared action through the confirmation dialog. Write the title as a question and repeat the action on the confirm button.",
+      "**Do** use tabular numerals for counts, clocks, route codes, and number inputs.",
+      "**Do** tell rail from bus by shape, with ink squares and blue circles.",
+      "**Do** keep street tiles at `saturate(0.28) contrast(0.83) brightness(1.1)` under the marks.",
+      "**Do** keep primary buttons, text inputs, and tabs at least 44px tall and input text at least 16px.",
+      "**Do** honor reduced motion. Drop the panel height transition and the dialog rise, slow the spinner to 2400ms, and jump the map instead of flying."
+    ],
+    "donts": [
+      "**Don't** dash an outline for state the other team can already see.",
+      "**Don't** fill a button with a status color. Red stays on text, outlines, and marks.",
+      "**Don't** use Icon Sky or Icon Marigold outside the app icon.",
+      "**Don't** use the CARTO Voyager basemap. Use OpenStreetMap tiles.",
+      "**Don't** set body text or numbers in Poppins. Only `h1`, `h2`, and `h3` use it.",
+      "**Don't** open a second confirmation while one is open, or let a later action replace an earlier one without a dialog.",
+      "**Don't** apply these tokens to the standalone map outside `src/live`."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "ca3d2151cea85ec45d3e280c141a5d04bcd0cc874129520f94fd441144aedde7"
+  }
+}
