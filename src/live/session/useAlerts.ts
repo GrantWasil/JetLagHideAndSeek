@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+    type RefObject,
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
 
 import type { Invite } from "@/live/api";
 import type { GameApi } from "@/live/client";
@@ -7,7 +13,6 @@ import {
     type NotificationStatus,
     notificationStatus,
     notificationSupport,
-    type SubscriptionCallback,
 } from "@/live/notifications";
 
 import type { Prefs } from "./store";
@@ -22,6 +27,14 @@ export interface Alerts {
     turnOff(): void;
 }
 
+// The player's latest choice owns the alerts until it reports. A newer choice
+// or leaving the game takes ownership away, and checks wait their turn.
+function claim(choice: RefObject<object | null>): () => boolean {
+    const mine = {};
+    choice.current = mine;
+    return () => choice.current === mine;
+}
+
 export function useAlerts(
     api: GameApi,
     invite: Invite,
@@ -31,12 +44,23 @@ export function useAlerts(
 ): Alerts {
     const [state, setState] = useState<AlertState>("working");
     const synced = useRef(-Infinity);
+    const choice = useRef<object | null>(null);
+    const latest = useRef(prefs);
+    latest.current = prefs;
     const deviceId = prefs?.deviceId;
     const wanted = prefs?.alerts === true;
 
-    const save = useCallback<SubscriptionCallback>(
-        async (subscription) => {
+    useEffect(
+        () => () => {
+            choice.current = null;
+        },
+        [],
+    );
+
+    const save = useCallback(
+        async (subscription: PushSubscriptionJSON, live: () => boolean) => {
             if (!deviceId) throw new Error("No device id");
+            if (!live()) throw new Error("Alerts changed while subscribing");
             const result = await api.subscribe(invite, deviceId, subscription);
             if (!result.ok) throw new Error("Subscription was not saved");
         },
@@ -49,8 +73,9 @@ export function useAlerts(
             return;
         }
         let current = true;
+        const live = () => current && !choice.current;
         const settle = (status: NotificationStatus) => {
-            if (current) setState(status === "on" && !wanted ? "off" : status);
+            if (live()) setState(status === "on" && !wanted ? "off" : status);
         };
         const resync = () => {
             const due = performance.now() - synced.current > RESYNC_MS;
@@ -62,7 +87,9 @@ export function useAlerts(
             ) {
                 synced.current = performance.now();
                 setState("working");
-                void enableNotifications(serverKey, save).then(settle);
+                void enableNotifications(serverKey, (subscription) =>
+                    save(subscription, live),
+                ).then(settle);
             } else {
                 void notificationStatus().then(settle);
             }
@@ -80,11 +107,16 @@ export function useAlerts(
 
     const turnOn = useCallback(() => {
         if (!serverKey || !prefs) return;
+        const live = claim(choice);
         setState("working");
-        void enableNotifications(serverKey, save).then((status) => {
+        void enableNotifications(serverKey, (subscription) =>
+            save(subscription, live),
+        ).then((status) => {
+            if (!live()) return;
+            choice.current = null;
             if (status === "on") {
                 synced.current = performance.now();
-                savePrefs({ ...prefs, alerts: true });
+                savePrefs({ ...(latest.current ?? prefs), alerts: true });
             }
             setState(status);
         });
@@ -92,9 +124,14 @@ export function useAlerts(
 
     const turnOff = useCallback(() => {
         if (!prefs) return;
+        const live = claim(choice);
         setState("working");
         void api.unsubscribe(invite, prefs.deviceId).then((result) => {
-            if (result.ok) savePrefs({ ...prefs, alerts: false });
+            if (!live()) return;
+            choice.current = null;
+            if (result.ok) {
+                savePrefs({ ...(latest.current ?? prefs), alerts: false });
+            }
             setState(result.ok ? "off" : "error");
         });
     }, [api, invite, prefs, savePrefs]);

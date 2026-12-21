@@ -14,14 +14,15 @@ export type SubscriptionCallback = (
 export const LIVE_SERVICE_WORKER = "/live-sw.js";
 export const LIVE_REFRESH_MESSAGE = "live-refresh";
 
-const BROWSER_TIMEOUT_MS = 20_000;
+const LOOKUP_TIMEOUT_MS = 20_000;
+const SUBSCRIBE_TIMEOUT_MS = 60_000;
 
-function withinDeadline<T>(work: Promise<T>): Promise<T> {
+function withinDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(
             () => reject(new Error("The browser did not answer in time")),
-            BROWSER_TIMEOUT_MS,
+            ms,
         );
     });
     return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
@@ -83,7 +84,9 @@ export async function notificationStatus(): Promise<NotificationStatus> {
     if (Notification.permission === "denied") return "denied";
     if (Notification.permission !== "granted") return "off";
     try {
-        return (await withinDeadline(currentSubscription())) ? "on" : "off";
+        return (await withinDeadline(currentSubscription(), LOOKUP_TIMEOUT_MS))
+            ? "on"
+            : "off";
     } catch {
         return "error";
     }
@@ -98,8 +101,6 @@ function sameKey(current: ArrayBuffer | null, wanted: Uint8Array): boolean {
     if (!current || current.byteLength !== wanted.length) return false;
     return new Uint8Array(current).every((byte, i) => byte === wanted[i]);
 }
-
-let browserSubscription: Promise<PushSubscription> | null = null;
 
 async function subscribeBrowser(
     key: Uint8Array<ArrayBuffer>,
@@ -136,12 +137,10 @@ export async function enableNotifications(
                 : Notification.permission;
         if (permission === "denied") return "denied";
         if (permission !== "granted") return "off";
-        browserSubscription ??= subscribeBrowser(
-            decodeKey(applicationServerKey),
-        ).finally(() => {
-            browserSubscription = null;
-        });
-        const subscription = await withinDeadline(browserSubscription);
+        const subscription = await withinDeadline(
+            subscribeBrowser(decodeKey(applicationServerKey)),
+            SUBSCRIBE_TIMEOUT_MS,
+        );
         await saveSubscription(subscription.toJSON());
         return "on";
     } catch {
