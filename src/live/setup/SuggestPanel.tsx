@@ -19,7 +19,7 @@ import {
 } from "@/live/setup/draft";
 import { sentenceList } from "@/live/setup/GameTab";
 import { describe, StopGlyph } from "@/live/setup/StopPicker";
-import type { Start, Suggestion } from "@/live/setup/suggest";
+import type { Sample, Start, Suggestion } from "@/live/setup/suggest";
 import {
     findStops,
     planSuggestion,
@@ -47,6 +47,49 @@ function formatTime(minutes: number): string {
     return clock.format(minutes * 60_000);
 }
 
+function Trips({ samples }: { samples: readonly Sample[] }) {
+    const missed = samples.filter(({ reached }) => reached === 0).length;
+    return (
+        <details className="trips">
+            <summary>
+                See the {formatCount(samples.length)} trips we tried
+                {missed > 0 ? (
+                    <>
+                        {" · "}
+                        <span className="is-danger">
+                            {formatCount(missed)} reached no stops
+                        </span>
+                    </>
+                ) : null}
+            </summary>
+            <table>
+                <caption>
+                    These counts are estimates, fewest first. Departures are in
+                    Denver time.
+                </caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Start</th>
+                        <th scope="col">Leaves</th>
+                        <th scope="col">Stops</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {samples.map(({ origin, departureMinutes, reached }) => (
+                        <tr key={`${origin.id} ${departureMinutes}`}>
+                            <th scope="row">{origin.name}</th>
+                            <td>{formatTime(departureMinutes)}</td>
+                            <td className={reached ? undefined : "is-danger"}>
+                                {formatCount(reached)}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </details>
+    );
+}
+
 function Reach({
     run: { start, suggestion, kept, action },
     minutes,
@@ -54,7 +97,12 @@ function Reach({
     run: Extract<SuggestRun, { status: "ready" }>;
     minutes: string;
 }) {
-    const { ids, minReachable: min, maxReachable: max } = suggestion;
+    const { ids } = suggestion;
+    const samples = [...suggestion.samples].sort(
+        (a, b) => a.reached - b.reached,
+    );
+    const min = samples[0].reached;
+    const max = samples[samples.length - 1].reached;
     const total = formatCount(ids.length);
     const reach =
         min === ids.length
@@ -64,11 +112,12 @@ function Reach({
         <section className="reach num" aria-label="Suggested stops">
             <p>
                 {start.kind === "fixed"
-                    ? `Leaving ${start.stop.name} at ${formatTime(start.departureMinutes)}, hiders can reach ${reach} suggested stops in ${minutes} min.`
-                    : `Hiders could reach ${reach} suggested stops in ${minutes} min, depending on where and when they start. We tried ${formatCount(suggestion.sampleCount)} trips from ${formatCount(suggestion.startCount)} places.`}
+                    ? `Leaving ${start.stop.name} at ${formatTime(start.departureMinutes)} Denver time, hiders could reach ${reach} suggested stops in ${minutes} min.`
+                    : `Hiders could reach ${reach} suggested stops in ${minutes} min, depending on where and when they start.`}
                 {kept > 0 &&
-                    ` The map also keeps ${formatCount(kept)} you added.`}
+                    ` The map also keeps ${formatCount(kept)} you added, not counted here.`}
             </p>
+            {start.kind === "varied" ? <Trips samples={samples} /> : null}
             <p className="help">
                 {action.routeIds.length > 0 &&
                     "Using these stops also selects every RTD route running that day. "}

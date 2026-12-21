@@ -602,6 +602,65 @@ test("previews suggested stops, uses them and can undo", async ({ page }) => {
     expect(outside).toEqual([]);
 });
 
+test("lists the trips behind different starts, weakest first", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.getByLabel("Hiding time").fill("10");
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+    await findStops(page);
+
+    const reach = page.getByRole("region", { name: "Suggested stops" });
+    const toggle = reach.locator("summary");
+    const table = reach.getByRole("table");
+    await expect(table).toBeHidden();
+    await shot(page, "suggest-trips-closed");
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(table).toBeVisible();
+    await expect(table).toContainText("Departures are in Denver time.");
+
+    const rows = table.locator("tbody tr");
+    const trips = await rows.evaluateAll((items) =>
+        items.map((row) => [...row.children].map((cell) => cell.textContent)),
+    );
+    expect(trips).toHaveLength(32);
+    for (const [start, leaves] of trips) {
+        expect(start).toBeTruthy();
+        expect(leaves).toMatch(/^\d{1,2}:\d\d\s[AP]M$/);
+    }
+    const counts = trips.map(([, , stops]) => Number(stops));
+    expect(counts).toEqual([...counts].sort((a, b) => a - b));
+    const missed = counts.filter((count) => count === 0).length;
+    expect(missed).toBeGreaterThan(0);
+    await expect(toggle).toHaveText(
+        `See the 32 trips we tried · ${missed} reached no stops`,
+    );
+    await expect(reach).toContainText(
+        `could reach 0 to ${counts.at(-1)} of the ${await stopCount(page)} suggested stops in 10 min`,
+    );
+
+    for (const [name, row] of [
+        ["first", rows.first()],
+        ["last", rows.last()],
+    ] as const) {
+        await row.scrollIntoViewIfNeeded();
+        await expect(row).toBeInViewport({ ratio: 1 });
+        await shot(page, `suggest-trips-${name}`);
+    }
+    const spill = await page.evaluate(() =>
+        [
+            document.documentElement,
+            document.querySelector(".panel-scroll")!,
+        ].map((box) => box.scrollWidth - box.clientWidth),
+    );
+    expect(spill).toEqual([0, 0]);
+    await expect(
+        page.getByRole("button", { name: "Use these stops" }),
+    ).toBeInViewport({ ratio: 1 });
+});
+
 test("keeps hand edits when suggesting again", async ({ page }) => {
     await open(page);
     await page.getByRole("tab", { name: /Stops/ }).click();
@@ -634,7 +693,7 @@ test("keeps hand edits when suggesting again", async ({ page }) => {
     await findStops(page);
     await expect(
         page.getByRole("region", { name: "Suggested stops" }),
-    ).toContainText("The map also keeps 1 you added.");
+    ).toContainText("The map also keeps 1 you added, not counted here.");
     expect(await stopCount(page)).toBeLessThanOrEqual(500);
     await page.getByRole("button", { name: "Use these stops" }).click();
     await page
@@ -678,7 +737,10 @@ test("suggests stops from one start and drops the preview after an edit", async 
 
     await findStops(page);
     const reach = page.getByRole("region", { name: "Suggested stops" });
-    await expect(reach).toContainText(/Leaving Union Station.* at 10:00 AM/);
+    await expect(reach).toContainText(
+        /Leaving Union Station.* at 10:00 AM Denver time, hiders could reach all \d+ suggested stops/,
+    );
+    await expect(reach.locator("details")).toHaveCount(0);
     await shot(page, "suggest-one-start");
     const before = await stopCount(page);
     await time.fill("13:30");

@@ -24,16 +24,17 @@ export interface SuggestionInput {
     start: Start;
 }
 
+type Trip = { origin: DayStop; departureMinutes: number };
+
+/** `reached` counts the suggested stops that this trip can get to in time. */
+export type Sample = Trip & { reached: number };
+
 export interface Suggestion {
     /** Rail stops first, then buses, each with the most useful first. */
     ids: string[];
     /** Candidates that at least one sampled trip reaches, before the limit. */
     reachableCount: number;
-    startCount: number;
-    sampleCount: number;
-    /** The fewest and most suggested stops that any one sampled trip reaches. */
-    minReachable: number;
-    maxReachable: number;
+    samples: Sample[];
 }
 
 type Reach = (query: {
@@ -42,7 +43,6 @@ type Reach = (query: {
     hidingMinutes: number;
 }) => ReadonlyMap<string, number>;
 
-type Trip = { origin: DayStop; departureMinutes: number };
 type Meters = { x: number; y: number };
 type Place = Meters & { stop: DayStop };
 
@@ -305,15 +305,12 @@ export function suggestStops(input: SuggestionInput, reach: Reach): Suggestion {
         Math.max(input.radiusMiles * METERS_PER_MILE, MIN_RADIUS_METERS),
     );
     const picked = pickStops(reachable, limit, unserved);
-    const perTrip = trips.map(
-        (_, i) => picked.filter((option) => option.trips & (1 << i)).length,
-    );
     return {
         ids: picked.map((option) => option.stop.id),
         reachableCount: reachable.length,
-        startCount: new Set(trips.map((trip) => trip.origin)).size,
-        sampleCount: trips.length,
-        minReachable: perTrip.length > 0 ? Math.min(...perTrip) : 0,
-        maxReachable: Math.max(0, ...perTrip),
+        samples: trips.map((trip, i) => ({
+            ...trip,
+            reached: picked.filter((option) => option.trips & (1 << i)).length,
+        })),
     };
 }

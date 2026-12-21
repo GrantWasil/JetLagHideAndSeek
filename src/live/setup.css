@@ -308,7 +308,61 @@
 
 .reach {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
+}
+
+.trips summary {
+    padding: 11px 0;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.trips summary span {
+    white-space: nowrap;
+}
+
+.trips table {
+    width: 100%;
+    margin-bottom: 6px;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+}
+
+.trips caption {
+    padding: 6px 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+    text-align: left;
+}
+
+.trips :is(th, td) {
+    padding: 8px 0 8px 12px;
+    border-bottom: 1px solid #eceff3;
+    text-align: right;
+    vertical-align: baseline;
+    white-space: nowrap;
+}
+
+.trips th:first-child {
+    width: 100%;
+    padding-left: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.trips thead th {
+    color: var(--muted);
+    font-size: 0.8125rem;
+}
+
+.trips tbody th {
+    font-weight: 400;
+}
+
+.trips td:last-child {
+    font-weight: 700;
 }
 
 .check-row {

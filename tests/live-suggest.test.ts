@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 
 import type { Point, Ring } from "@/live/board";
-import { type SuggestionInput, suggestStops } from "@/live/setup/suggest";
+import {
+    type Suggestion,
+    type SuggestionInput,
+    suggestStops,
+} from "@/live/setup/suggest";
 import { type DayStop, parseCatalog, serviceDay } from "@/live/transit";
 
 type Query = Parameters<Parameters<typeof suggestStops>[1]>[0];
@@ -84,7 +88,12 @@ function line(count: number, spacing: number): DayStop[] {
     );
 }
 
-const isMorning = (query: Query) => query.departureMinutes < 12 * 60 + 30;
+function reached({ samples }: Suggestion): number[] {
+    return samples.map((sample) => sample.reached);
+}
+
+const isMorning = ({ departureMinutes }: { departureMinutes: number }) =>
+    departureMinutes < 12 * 60 + 30;
 
 describe("fixed start", () => {
     test("times one trip from the chosen stop and minute", () => {
@@ -102,10 +111,7 @@ describe("fixed start", () => {
         expect(suggestion).toEqual({
             ids: ["a", "b"],
             reachableCount: 2,
-            startCount: 1,
-            sampleCount: 1,
-            minReachable: 2,
-            maxReachable: 2,
+            samples: [{ origin: start, departureMinutes: 617, reached: 2 }],
         });
     });
 
@@ -142,7 +148,10 @@ describe("fixed start", () => {
             );
             expect(result.ids).toEqual(["frequent"]);
             expect(result.reachableCount).toBe(2);
-            expect(result.minReachable).toBe(1);
+            expect(result.queries).toHaveLength(4);
+            expect(result.samples).toEqual([
+                { origin: start, departureMinutes: minute, reached: 1 },
+            ]);
         },
     );
 });
@@ -150,11 +159,15 @@ describe("fixed start", () => {
 describe("varied starts", () => {
     test("samples a morning and an afternoon trip from 16 separate places", () => {
         const stops = line(80, 400);
-        const { queries, startCount, sampleCount } = suggest(stops, () =>
-            every(stops),
-        );
-        expect([startCount, sampleCount]).toEqual([16, 32]);
+        const { queries, samples } = suggest(stops, () => every(stops));
         expect(queries).toHaveLength(32);
+        expect(samples).toEqual(
+            queries.map(({ origin, departureMinutes }) => ({
+                origin: expect.objectContaining(origin),
+                departureMinutes,
+                reached: 80,
+            })),
+        );
 
         const origins = new Map(
             stops.map((place) => [`${place.lat},${place.lng}`, place]),
@@ -188,7 +201,10 @@ describe("varied starts", () => {
             stop("elsewhere", 5000, 0),
         ];
         const result = suggest(stops, () => every(stops));
-        expect([result.startCount, result.sampleCount]).toEqual([2, 4]);
+        expect(result.samples).toHaveLength(4);
+        expect(new Set(result.samples.map(({ origin }) => origin)).size).toBe(
+            2,
+        );
     });
 
     test("starts from rail and from the corner where the most routes connect", () => {
@@ -227,13 +243,13 @@ describe("varied starts", () => {
                     : { always: 600 },
         );
         expect(result.ids).toEqual(["always", "mornings"]);
-        expect(result).toMatchObject({
-            reachableCount: 2,
-            startCount: 1,
-            sampleCount: 2,
-            minReachable: 1,
-            maxReachable: 2,
-        });
+        expect(result.reachableCount).toBe(2);
+        expect(
+            result.samples.map((sample) => [isMorning(sample), sample.reached]),
+        ).toEqual([
+            [true, 2],
+            [false, 1],
+        ]);
     });
 
     test("counts each of the 32 trips the same way", () => {
@@ -255,11 +271,10 @@ describe("varied starts", () => {
                 { limit: 2 },
             );
             expect(result.ids).toEqual(["pair-1", "single"]);
-            expect(result).toMatchObject({
-                reachableCount: 3,
-                minReachable: 0,
-                maxReachable: 2,
-            });
+            expect(result.reachableCount).toBe(3);
+            expect(reached(result)).toEqual(
+                queries.map((query) => (query === only ? 2 : 0)),
+            );
         }
     });
 });
@@ -276,7 +291,7 @@ describe("choosing within the limit", () => {
             { limit: 2 },
         );
         expect(result.ids.sort()).toEqual(["a", "c"]);
-        expect(result.minReachable).toBe(1);
+        expect(reached(result).sort()).toEqual([1, 1, 1, 1, 1, 1]);
     });
 
     test("favors a connection for the next round when starts vary", () => {
@@ -310,11 +325,8 @@ describe("choosing within the limit", () => {
         expect(result.ids).toEqual(
             expect.arrayContaining(spread.map(({ id }) => id)),
         );
-        expect(result).toMatchObject({
-            reachableCount: 13,
-            minReachable: 4,
-            maxReachable: 4,
-        });
+        expect(result.reachableCount).toBe(13);
+        expect(reached(result)).toEqual([4]);
     });
 
     test("counts the same ground again for a different trip", () => {
@@ -433,24 +445,11 @@ describe("unusual games", () => {
         const stops = [stop("a", 0, 0), stop("b", 2000, 0)];
         const { queries, ...unreached } = suggest(stops, () => ({}));
         expect(queries).toHaveLength(4);
-        expect(unreached).toEqual({
-            ids: [],
-            reachableCount: 0,
-            startCount: 2,
-            sampleCount: 4,
-            minReachable: 0,
-            maxReachable: 0,
-        });
+        expect(unreached).toMatchObject({ ids: [], reachableCount: 0 });
+        expect(reached(unreached)).toEqual([0, 0, 0, 0]);
         const { queries: none, ...empty } = suggest([], () => ({ a: 60 }));
         expect(none).toEqual([]);
-        expect(empty).toEqual({
-            ids: [],
-            reachableCount: 0,
-            startCount: 0,
-            sampleCount: 0,
-            minReachable: 0,
-            maxReachable: 0,
-        });
+        expect(empty).toEqual({ ids: [], reachableCount: 0, samples: [] });
     });
 
     test("spreads out along a border thinner than any zone", () => {
@@ -523,12 +522,8 @@ describe("unusual games", () => {
             );
             expect(performance.now() - started).toBeLessThan(1500);
             expect(new Set(result.ids).size).toBe(500);
-            expect(result).toMatchObject({
-                reachableCount: stops.length,
-                sampleCount: 32,
-                minReachable: 500,
-                maxReachable: 500,
-            });
+            expect(result.reachableCount).toBe(stops.length);
+            expect(reached(result)).toEqual(Array(32).fill(500));
         },
     );
 });
