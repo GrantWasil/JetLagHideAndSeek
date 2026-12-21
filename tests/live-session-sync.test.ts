@@ -195,6 +195,8 @@ describe("polling", () => {
         b.env.api.hold.add("snapshot");
         b.session.refresh();
         const late = b.env.api.pending("snapshot").at(-1);
+        server.now += 2_300;
+        b.env.time += 2_300;
         const second = action(
             b.session,
             ASK,
@@ -206,6 +208,7 @@ describe("polling", () => {
         late?.deliver();
         await settle();
         expect(ready(b.session).snapshot).toBe(newest);
+        expect(b.session.syncedAt()).toBe(server.now);
     });
 
     test("backs off on repeated errors and recovers to five seconds", async () => {
@@ -344,6 +347,36 @@ describe("commands", () => {
         expect(JSON.stringify(ready(b.session).snapshot)).not.toContain(
             board.stops[0].id,
         );
+    });
+
+    test("a fast reply overtaking a delayed send still reaches the seeker", async () => {
+        const server = new FakeServer();
+        const a = await hidersLocked(server);
+        server.now += 61_000;
+        const b = await phone(server, "b");
+        b.env.api.hold.add("command");
+        const sent = b.session.send(action(b.session, ASK));
+        a.session.refresh();
+        await settle();
+        expect(ready(a.session).notice?.text).toContain("New question 1");
+        server.now += 3_000;
+        b.env.time += 3_000;
+        await a.session.send(
+            action(a.session, {
+                type: "answer",
+                questionSeq: 1,
+                answer: { type: "text", text: "Yes" },
+            }),
+        );
+        b.session.refresh();
+        await settle();
+        b.env.api.pending("command")[0].deliver();
+        expect(await sent).toEqual({ kind: "done" });
+        expect(ready(b.session).notice?.text).toBe(
+            "Team A answered question 1.",
+        );
+        expect(ready(a.session).notice).toBeUndefined();
+        expect(b.session.syncedAt()).toBe(server.now);
     });
 
     test("an ended game stops polling and refuses further sends", async () => {

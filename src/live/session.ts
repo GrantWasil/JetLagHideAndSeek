@@ -73,7 +73,6 @@ export class GameSession {
     #board: Board | null = null;
     #team: TeamId | null = null;
     #clock: ClockSample | null = null;
-    #syncedAt: number | null = null;
     #baseline: Snapshot | null = null;
     #sending = 0;
     #failures = 0;
@@ -105,7 +104,7 @@ export class GameSession {
     }
 
     syncedAt(): number | null {
-        return this.#syncedAt;
+        return this.#clock?.serverNow ?? null;
     }
 
     start(): void {
@@ -224,8 +223,9 @@ export class GameSession {
     }
 
     #succeeded(seq: number, at: number, serverNow: number): void {
-        this.#clock = { serverNow, at };
-        this.#syncedAt = serverNow;
+        if (!this.#clock || serverNow > this.#clock.serverNow) {
+            this.#clock = { serverNow, at };
+        }
         if (seq < this.#reported) return;
         this.#reported = seq;
         this.#failures = 0;
@@ -331,11 +331,10 @@ export class GameSession {
         const next = merge(state.snapshot, snapshot);
         let { notice } = state;
         if (this.#sending === 0) {
-            const text =
-                !own &&
-                this.#baseline &&
-                arrival(this.#baseline.view, next.view);
+            const before = own ? snapshot : this.#baseline;
+            const text = before && arrival(before.view, next.view);
             if (text) notice = { id: ++this.#notices, text };
+            else if (own) notice = undefined;
             this.#baseline = next;
         }
         if (next !== state.snapshot || notice !== state.notice) {
