@@ -208,7 +208,7 @@ export function SetupScreen({
     }, [catalog, draft.excludedStopIds, stopById]);
 
     const errors = fieldErrors(catalog, draft);
-    const setup = finalSetup(catalog, state);
+    const setup = finalSetup(catalog, state, preview);
     const blocking = Object.values(errors)[0] ?? issueText(preview.issues);
     const fit = preview.fit;
     const sizeLabel = SIZE_LABEL[draft.size];
@@ -285,7 +285,7 @@ export function SetupScreen({
         if (creating) return;
         const field = (Object.keys(errors) as Field[])[0];
         if (field) return showField(field);
-        if (!setup || preview.issues.length > 0) {
+        if (!setup) {
             setTab("routes");
             return;
         }
@@ -479,7 +479,8 @@ export function SetupScreen({
                                             {item.label}
                                             {item.id === "routes" ? (
                                                 <span className="tab__count num">
-                                                    {draft.routeIds.size}
+                                                    {draft.routeIds.size -
+                                                        inactiveIds.size}
                                                 </span>
                                             ) : item.id === "stops" &&
                                               draft.excludedStopIds.size > 0 ? (

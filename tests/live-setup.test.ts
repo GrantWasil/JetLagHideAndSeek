@@ -98,6 +98,26 @@ describe("setup draft", () => {
         expect(outside.serviceDate).toBe(catalog.validTo);
     });
 
+    test("remembers line choices during date edits but freezes only scheduled lines", () => {
+        const winter = run({ type: "date", date: "2027-01-04" });
+        const draft = previewSetup(catalog, winter);
+        const board = createBoard(catalog, draft);
+        if (!board.ok) throw new Error("expected a playable January board");
+        expect(finalSetup(catalog, winter)).toEqual(board.board.setup);
+        const december = reduceSetup(catalog, winter, {
+            type: "date",
+            date: DAY,
+        });
+        for (const id of ["101D", "101T"]) {
+            expect(draft.routeIds).toContain(id);
+            expect(board.board.setup.routeIds).not.toContain(id);
+            expect(board.board.routes.some((route) => route.id === id)).toBe(
+                false,
+            );
+            expect(finalSetup(catalog, december)?.routeIds).toContain(id);
+        }
+    });
+
     test("accepts partial numbers without losing the preview", () => {
         const typing = run(
             { type: "hidingMinutes", value: "" },

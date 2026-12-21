@@ -3,6 +3,7 @@ import {
     DEFAULT_RADIUS_MILES,
     HIDING_MINUTES,
     MAX_RADIUS_MILES,
+    previewBoard,
     type Ring,
     ringContains,
     type Setup,
@@ -167,10 +168,15 @@ export function previewSetup(
 }
 
 /** The setup to create, or null while a field is wrong. */
-export function finalSetup(catalog: Catalog, state: SetupState): Setup | null {
-    return Object.keys(fieldErrors(catalog, state.draft)).length > 0
+export function finalSetup(
+    catalog: Catalog,
+    state: SetupState,
+    preview = previewBoard(catalog, previewSetup(catalog, state)),
+): Setup | null {
+    return Object.keys(fieldErrors(catalog, state.draft)).length > 0 ||
+        preview.issues.length
         ? null
-        : previewSetup(catalog, state);
+        : preview.setup;
 }
 
 export function sameRing(a: Ring, b: Ring): boolean {

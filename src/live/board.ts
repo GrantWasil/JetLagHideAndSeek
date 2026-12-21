@@ -446,11 +446,12 @@ export function previewBoard(catalog: Catalog, input: unknown): Preview {
         }
         (excludedIds.has(stop.id) ? excludedStops : stops).push(stop);
     }
+    const active = new Set(day.routes.map((route) => route.id));
+    const routeIds = setup.routeIds.filter((id) => active.has(id));
     const listed = new Set([
-        ...setup.routeIds,
+        ...routeIds,
         ...stops.flatMap((stop) => stop.routeIds),
     ]);
-    const active = new Set(day.routes.map((route) => route.id));
     if (stops.length === 0) {
         issues.push({
             code: "emptyGame",
@@ -459,11 +460,11 @@ export function previewBoard(catalog: Catalog, input: unknown): Preview {
         });
     }
     return {
-        setup,
+        setup: { ...setup, routeIds },
         issues,
         stops,
         excludedStops,
-        routes: catalog.routes.filter((route) => listed.has(route.id)),
+        routes: day.routes.filter((route) => listed.has(route.id)),
         inactiveRouteIds: setup.routeIds.filter(
             (routeId) => !active.has(routeId),
         ),
