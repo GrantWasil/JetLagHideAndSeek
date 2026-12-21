@@ -1,0 +1,592 @@
+import { readFileSync } from "node:fs";
+
+import { expect, type Page, test } from "@playwright/test";
+
+import type { CommandBody } from "@/live/screen";
+
+const TILE = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN48/4TAAWYAs6Ajxp/AAAAAElFTkSuQmCC",
+    "base64",
+);
+const UNION = { id: "33727", lat: 39.754338, lng: -105.00214 };
+const AURORA = { latitude: 39.7294, longitude: -104.8319, accuracy: 20 };
+const HIDING_MS = 30 * 60_000;
+const RADIUS_QUESTION = {
+    kind: "radius",
+    center: { lat: UNION.lat, lng: UNION.lng },
+    miles: 2,
+} as const;
+
+function fixture(name: string): Buffer {
+    return readFileSync(
+        new URL(`./live-play-fixtures/${name}`, import.meta.url),
+    );
+}
+
+function segment(marker: number, payload: Buffer): Buffer {
+    const head = Buffer.alloc(4);
+    head.writeUInt8(0xff, 0);
+    head.writeUInt8(marker, 1);
+    head.writeUInt16BE(payload.length + 2, 2);
+    return Buffer.concat([head, payload]);
+}
+
+function cameraPhoto(): Buffer {
+    const tiff = Buffer.alloc(26);
+    tiff.write("MM", 0, "latin1");
+    tiff.writeUInt16BE(42, 2);
+    tiff.writeUInt32BE(8, 4);
+    tiff.writeUInt16BE(1, 8);
+    tiff.writeUInt16BE(0x0112, 10);
+    tiff.writeUInt16BE(3, 12);
+    tiff.writeUInt32BE(1, 14);
+    tiff.writeUInt16BE(6, 18);
+    tiff.writeUInt32BE(0, 22);
+    const exif = Buffer.concat([
+        Buffer.from("Exif\0\0", "latin1"),
+        tiff,
+        Buffer.from("GPSLatitude 39.7392 GPSLongitude -104.9903", "latin1"),
+    ]);
+    const source = fixture("iphone-15.jpg");
+    return Buffer.concat([
+        source.subarray(0, 2),
+        segment(0xe1, exif),
+        segment(0xfe, Buffer.from("Taken at 1701 Wynkoop", "latin1")),
+        source.subarray(2),
+    ]);
+}
+
+function jpegFacts(bytes: Buffer) {
+    const markers: number[] = [];
+    let width = 0;
+    let height = 0;
+    let i = 2;
+    while (i + 4 <= bytes.length && bytes[i] === 0xff) {
+        const marker = bytes[i + 1];
+        if (marker === 0xda) break;
+        markers.push(marker);
+        if (marker >= 0xc0 && marker <= 0xc3) {
+            height = bytes.readUInt16BE(i + 5);
+            width = bytes.readUInt16BE(i + 7);
+        }
+        i += 2 + bytes.readUInt16BE(i + 2);
+    }
+    return { markers, width, height };
+}
+
+async function open(page: Page, team: "a" | "b"): Promise<string[]> {
+    const outside: string[] = [];
+    page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (
+            url.protocol.startsWith("http") &&
+            url.hostname !== "127.0.0.1" &&
+            url.hostname !== "tile.openstreetmap.org"
+        ) {
+            outside.push(url.href);
+        }
+    });
+    await page.route("https://tile.openstreetmap.org/**", (route) =>
+        route.fulfill({ contentType: "image/png", body: TILE }),
+    );
+    await page.goto(`/?team=${team}`);
+    await expect(page.locator(".play")).toBeVisible();
+    await expect(page.locator(".play-count strong")).toHaveText("31");
+    return outside;
+}
+
+async function act(
+    page: Page,
+    team: "a" | "b",
+    body: CommandBody,
+    photo?: string,
+): Promise<void> {
+    const problem = await page.evaluate(
+        ([who, command, attached]) =>
+            window.livePlay
+                ? window.livePlay.act(who, command, attached)
+                : "no harness",
+        [team, body, photo] as const,
+    );
+    expect(problem).toBeNull();
+}
+
+async function advance(page: Page, ms: number) {
+    await page.evaluate((by) => window.livePlay?.advance(by), ms);
+}
+
+async function sent(page: Page) {
+    return page.evaluate(() => window.livePlay?.sent ?? []);
+}
+
+async function reviewCount(page: Page) {
+    return page.evaluate(() => window.livePlay?.reviews.length ?? 0);
+}
+
+async function confirm(page: Page, title: string | RegExp, verb: string) {
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading")).toHaveText(title);
+    await dialog.getByRole("button", { name: verb, exact: true }).click();
+    await expect(dialog).toBeHidden();
+}
+
+async function tab(page: Page, name: string) {
+    await page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+}
+
+async function seekingWithQuestion(page: Page) {
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1_000);
+    await act(page, "b", { type: "ask", question: RADIUS_QUESTION });
+}
+
+test("hiders start the round and lock a stop after one review each", async ({
+    page,
+}) => {
+    const outside = await open(page, "a");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        "Team A · Hiding",
+    );
+    await expect(page.getByText("Round 1", { exact: true })).toBeVisible();
+
+    const start = page.getByRole("button", { name: "Start hiding" });
+    await start.click();
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Cancel" })
+        .click();
+    expect(await sent(page)).toEqual([]);
+
+    await start.click();
+    await confirm(page, "Start hiding?", "Start hiding");
+    await expect(
+        page.getByRole("heading", { name: "Choose your hiding stop" }),
+    ).toBeVisible();
+    await expect(page.getByRole("timer")).toContainText("Hiding ends in");
+
+    const lock = page.getByRole("button", { name: "I'm here" });
+    await expect(lock).toHaveAttribute("aria-disabled", "true");
+    await expect(
+        page.getByText("Choose a stop on the map or in the list first."),
+    ).toBeVisible();
+    const reviewed = await reviewCount(page);
+    await lock.click({ force: true });
+    expect(await reviewCount(page)).toBe(reviewed);
+
+    await page.getByLabel("Find your hiding stop").fill("union");
+    await page
+        .getByRole("button", { name: /^Union Station/ })
+        .first()
+        .click();
+    await lock.click();
+    await expect(page.getByRole("dialog")).toContainText(
+        "won't see which stop it is",
+    );
+    await confirm(page, "Hide at Union Station?", "I'm here");
+
+    await expect(page.getByText("Your hiding stop")).toBeVisible();
+    await expect(page.getByRole("button", { name: "I'm here" })).toHaveCount(0);
+    expect((await sent(page)).map((item) => item.body)).toEqual([
+        { type: "start" },
+        { type: "lock", stationId: UNION.id },
+    ]);
+    const seekerView = await page.evaluate(() => window.livePlay?.view("b"));
+    expect(seekerView && "lock" in seekerView).toBe(false);
+    expect(outside).toEqual([]);
+});
+
+test("seekers try private trials, then send one question when seeking starts", async ({
+    page,
+}) => {
+    const outside = await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        "Team B · Seeking",
+    );
+    await expect(
+        page.getByRole("heading", { name: "Team A is hiding" }),
+    ).toBeVisible();
+
+    await tab(page, "Plan");
+    await page.getByRole("textbox", { name: "Distance" }).fill("2");
+    await expect(page.locator(".play-question__text")).toHaveText(
+        "Are you within 2 mi of Union Station?",
+    );
+    const inside = page.getByRole("button", { name: /^Inside/ });
+    await expect(inside).toContainText("9 zones");
+    await expect(page.getByRole("button", { name: /^Outside/ })).toContainText(
+        "24 zones",
+    );
+
+    await inside.click();
+    await expect(page.locator(".play-count")).toContainText(
+        "9 of 31 zones possible",
+    );
+    await expect(page.locator(".play-count")).toContainText("with trials");
+    await page.getByRole("button", { name: "Save trial" }).click();
+    await expect(
+        page.getByRole("heading", { name: "Saved trials (1)" }),
+    ).toBeVisible();
+
+    await page.getByLabel("Show confirmed map").check();
+    await expect(page.locator(".play-count strong")).toHaveText("31");
+    await page.getByLabel("Show confirmed map").uncheck();
+    await expect(page.locator(".play-count strong")).toHaveText("9");
+
+    const send = page.getByRole("button", { name: "Send question" });
+    await expect(send).toHaveAttribute("aria-disabled", "true");
+    await expect(
+        page.getByText("You can send questions once seeking starts."),
+    ).toBeVisible();
+    await send.click({ force: true });
+    expect(await reviewCount(page)).toBe(0);
+
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1_000);
+    await expect(page.getByText("Seeking has started.")).toBeVisible();
+    await expect(page.getByRole("timer")).toContainText("Seeking for");
+
+    await send.click();
+    await expect(page.getByRole("dialog")).toContainText(
+        "must answer before you can ask another",
+    );
+    await confirm(page, "Send this question to Team A?", "Send question");
+    const asked = (await sent(page)).at(-1);
+    expect(asked?.body).toEqual({ type: "ask", question: RADIUS_QUESTION });
+
+    await expect(
+        page.getByRole("heading", { name: "Waiting for Team A" }),
+    ).toBeVisible();
+    await tab(page, "Plan");
+    await expect(
+        page.getByText("Wait for Team A to answer question 1."),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("button", { name: "Send this question" }),
+    ).toHaveCount(0);
+
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "code", code: "inside", note: "Near a fountain" },
+    });
+    await expect(page.locator(".play-notices")).toContainText(
+        "Team A answered question 1: Inside",
+    );
+    await page.getByLabel("Show confirmed map").check();
+    await expect(page.locator(".play-count")).toContainText(
+        "9 of 31 zones possible · 1 answer",
+    );
+    expect(outside).toEqual([]);
+});
+
+test("hiders answer with the suggestion, a note and a photo without camera details", async ({
+    page,
+    context,
+}) => {
+    const outside = await open(page, "a");
+    await context.grantPermissions(["geolocation"]);
+    await context.setGeolocation(AURORA);
+    await seekingWithQuestion(page);
+
+    const notice = page
+        .locator(".play-notices li")
+        .filter({ hasText: "New question 1 from Team B." });
+    await tab(page, "History");
+    await notice.getByRole("button", { name: "Answer" }).click();
+    await expect(page.getByRole("tab", { name: /^Play/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await expect(page.getByText("Suggested: Inside.")).toBeVisible();
+    await expect(page.getByRole("radio", { name: /^Inside/ })).toBeChecked();
+
+    await page.getByRole("button", { name: "Check with my location" }).click();
+    await expect(
+        page.getByText(
+            "Your GPS position is outside your zone. Choose an answer.",
+        ),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("radio", { name: /^Inside/ }),
+    ).not.toBeChecked();
+    await page.getByRole("button", { name: "Use my zone instead" }).click();
+    await expect(page.getByText("Suggested: Inside.")).toBeVisible();
+
+    await page.getByLabel("Note (optional)").fill("By the fountain");
+    await page.locator('input[type="file"]').setInputFiles({
+        name: "IMG_0001.jpg",
+        mimeType: "image/jpeg",
+        buffer: cameraPhoto(),
+    });
+    const preview = page.getByRole("img", { name: "The photo you will send" });
+    await expect(preview).toBeVisible();
+    await expect(page.locator(".play-photo figcaption")).toContainText(
+        "960 × 1280",
+    );
+    await expect(page.locator(".play-photo figcaption")).toContainText(
+        "location and camera details removed",
+    );
+
+    await page.getByRole("button", { name: "Send answer" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(
+        "Team B will see “Inside” with your note “By the fountain”.",
+    );
+    await expect(dialog).toContainText("Your photo goes with it.");
+    await confirm(page, "Send your answer to question 1?", "Send answer");
+
+    const answer = (await sent(page)).at(-1);
+    expect(answer?.body).toEqual({
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "code", code: "inside", note: "By the fountain" },
+    });
+    expect(answer?.photoBytes).toBeLessThanOrEqual(480 * 1024);
+    expect(JSON.stringify(answer)).not.toMatch(/39\.72|104\.83/);
+
+    const stored = await page.evaluate(
+        () => window.livePlay?.photo("1-1") ?? null,
+    );
+    const bytes = Buffer.from(stored ?? "", "base64");
+    const facts = jpegFacts(bytes);
+    expect([facts.width, facts.height]).toEqual([960, 1280]);
+    expect(
+        facts.markers.filter((marker) => marker >= 0xe1 && marker <= 0xef),
+    ).toEqual([]);
+    expect(facts.markers).not.toContain(0xfe);
+    expect(bytes.includes("GPS")).toBe(false);
+    expect(bytes.includes("Wynkoop")).toBe(false);
+
+    await expect(
+        page.getByRole("heading", { name: "No question waiting" }),
+    ).toBeVisible();
+    await expect(page.locator(".play-notices")).not.toContainText(
+        "answered question 1",
+    );
+    await tab(page, "History");
+    await expect(page.locator(".play-exchange")).toContainText("Inside");
+    await expect(page.locator(".play-exchange")).toContainText(
+        "By the fountain",
+    );
+    await page.evaluate(() => {
+        if (window.livePlay) window.livePlay.failPhotos = 1;
+    });
+    await page.getByRole("button", { name: "Show photo" }).click();
+    await expect(page.getByText("The photo didn’t load.")).toBeVisible();
+    await page.getByRole("button", { name: "Try photo again" }).click();
+    const shown = page.locator(".play-exchange img");
+    await expect(shown).toBeVisible();
+    await expect
+        .poll(() => shown.evaluate((img: HTMLImageElement) => img.naturalWidth))
+        .toBe(960);
+    expect(outside).toEqual([]);
+});
+
+test("a teammate's answer during review clears the unsent answer and keeps trials", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await seekingWithQuestion(page);
+
+    await tab(page, "Plan");
+    await page.getByRole("button", { name: /^Outside/ }).click();
+    await page.getByRole("button", { name: "Save trial" }).click();
+    await tab(page, "Play");
+    await page.getByRole("radio", { name: /^Outside/ }).check();
+    await page.getByLabel("Note (optional)").fill("Draft note");
+    await page.getByRole("button", { name: "Send answer" }).click();
+    await expect(page.getByRole("dialog")).toContainText(
+        "“Outside” with your note “Draft note”",
+    );
+
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "code", code: "inside" },
+    });
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.locator(".play-notices")).toContainText(
+        "A teammate answered question 1. Your unsent answer was cleared.",
+    );
+    await expect(
+        page.getByRole("heading", { name: "No question waiting" }),
+    ).toBeVisible();
+    expect(
+        (await sent(page)).filter((item) => item.body.type === "answer"),
+    ).toEqual([]);
+    const view = await page.evaluate(() => window.livePlay?.view("a"));
+    expect(view?.exchanges[0]?.reply?.answer).toEqual({
+        type: "code",
+        code: "inside",
+    });
+    await expect(page.getByRole("tab", { name: /^Plan/ })).toContainText("1");
+});
+
+test("seekers end the round with a catch time, then swap roles", async ({
+    page,
+}) => {
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 5 * 60_000);
+    await expect(page.getByRole("timer")).toContainText(/Seeking for\s*5:0\d/);
+
+    await page.getByRole("button", { name: "Found" }).click();
+    await expect(page.getByRole("dialog")).toContainText(
+        "This ends round 1 for both teams.",
+    );
+    await confirm(page, "Found Team A?", "Found");
+    await expect(page.getByRole("timer")).toContainText(/Found after\s*5:0\d/);
+    await expect(page.getByRole("button", { name: "Found" })).toHaveCount(0);
+
+    const ended = await page.evaluate(() => window.livePlay?.view("b"));
+    expect(ended?.phase).toBe("finished");
+    await advance(page, 60_000);
+    await expect(page.getByRole("timer")).toContainText(/Found after\s*5:0\d/);
+
+    await page.getByRole("button", { name: "Swap roles" }).click();
+    await expect(page.getByRole("dialog")).toContainText(
+        "Round 2 starts with Team B hiding and Team A seeking.",
+    );
+    await confirm(page, "Swap roles?", "Swap roles");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        "Team B · Hiding",
+    );
+    await expect(page.getByText("Round 2", { exact: true })).toBeVisible();
+    await expect(
+        page.getByRole("button", { name: "Start hiding" }),
+    ).toBeVisible();
+
+    await tab(page, "History");
+    await expect(
+        page.getByRole("heading", { name: "Earlier rounds" }),
+    ).toBeVisible();
+    await expect(page.locator(".play-tabpanel")).toContainText(
+        /found after 5:0\d/i,
+    );
+});
+
+test("offline and busy phones explain why shared actions wait", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await page.evaluate(() => window.livePlay?.setConnected(false));
+    const start = page.getByRole("button", { name: "Start hiding" });
+    await expect(
+        page.getByText(
+            "You're offline. Shared actions come back when you reconnect.",
+        ),
+    ).toBeVisible();
+    await expect(start).toHaveAttribute("aria-disabled", "true");
+    await start.click({ force: true });
+    expect(await reviewCount(page)).toBe(0);
+
+    await page.evaluate(() => window.livePlay?.setConnected(true));
+    await start.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(
+        page.getByText("Wait for the last action to finish."),
+    ).toBeAttached();
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Cancel" })
+        .click();
+    await expect(start).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("the panel fits the screen and the clock never repaints the map", async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        const counts = { draws: 0 };
+        Object.assign(window, { mapDraws: counts });
+        const clear = CanvasRenderingContext2D.prototype.clearRect;
+        CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+            counts.draws++;
+            return clear.apply(this, args);
+        };
+    });
+    await open(page, "a");
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("no viewport");
+
+    const fits = async (name: string) => {
+        const box = await page
+            .getByRole("button", { name, exact: true })
+            .boundingBox();
+        expect(box).not.toBeNull();
+        if (!box) return;
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        const overflow = await page.evaluate(
+            () =>
+                document.documentElement.scrollWidth -
+                document.documentElement.clientWidth,
+        );
+        expect(overflow).toBe(0);
+    };
+    await fits("Start hiding");
+    for (const name of ["Play", "Plan", "History", "Game"]) {
+        const box = await page
+            .getByRole("tab", { name: new RegExp(`^${name}`) })
+            .boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+
+    await act(page, "a", { type: "start" });
+    await fits("I'm here");
+    const timer = page.getByRole("timer");
+    await page.waitForTimeout(1_500);
+    const before = await timer.textContent();
+    const draws = await page.evaluate(
+        () =>
+            (window as unknown as { mapDraws: { draws: number } }).mapDraws
+                .draws,
+    );
+    await page.waitForTimeout(3_200);
+    expect(await timer.textContent()).not.toBe(before);
+    expect(
+        await page.evaluate(
+            () =>
+                (window as unknown as { mapDraws: { draws: number } }).mapDraws
+                    .draws,
+        ),
+    ).toBe(draws);
+
+    await tab(page, "Game");
+    await expect(
+        page.getByRole("link", { name: /OpenStreetMap contributors/ }),
+    ).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
+    await expect(page.getByRole("link", { name: /ODbL/ })).toHaveAttribute(
+        "href",
+        "https://opendatacommons.org/licenses/odbl/1-0/",
+    );
+});
+
+test("HEIC photos open where the browser can decode them and explain otherwise", async ({
+    page,
+    browserName,
+}) => {
+    await open(page, "a");
+    await seekingWithQuestion(page);
+    await tab(page, "Play");
+    await page.locator('input[type="file"]').setInputFiles({
+        name: "IMG_0002.HEIC",
+        mimeType: "image/heic",
+        buffer: fixture("camera.heic"),
+    });
+    if (browserName === "webkit") {
+        await expect(
+            page.getByRole("img", { name: "The photo you will send" }),
+        ).toBeVisible();
+    } else {
+        await expect(page.getByRole("alert")).toHaveText(
+            "This browser can't open that photo. Take a new one with the camera or choose a JPEG.",
+        );
+    }
+    await expect(
+        page.getByRole("button", { name: "Send answer" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+});
