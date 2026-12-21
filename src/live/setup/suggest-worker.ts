@@ -18,8 +18,21 @@ self.onmessage = async ({ data }: MessageEvent<SuggestRequest>) => {
     const reply = (message: SuggestReply) => self.postMessage(message);
     try {
         const day = serviceDay(data.catalog, data.date);
-        const timetable = await loadTimetable(data.catalog, day);
-        reply(suggestStops(data.input, (q) => reachableStops(timetable, q)));
+        const { input } = data;
+        const window =
+            input.start.kind === "fixed"
+                ? {
+                      departureMinutes: input.start.departureMinutes,
+                      hidingMinutes: input.hidingMinutes,
+                  }
+                : undefined;
+        const timetable = await loadTimetable(
+            data.catalog,
+            day,
+            undefined,
+            window,
+        );
+        reply(suggestStops(input, (q) => reachableStops(timetable, q)));
     } catch {
         reply("unavailable");
     }

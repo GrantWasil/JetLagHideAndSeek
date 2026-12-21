@@ -292,12 +292,7 @@ export function suggestStops(input: SuggestionInput, reach: Reach): Suggestion {
         for (const option of reachable) option.trips |= 2;
         for (const [i, delay] of [5, 10, 15].entries()) {
             const departureMinutes = start.departureMinutes + delay;
-            if (departureMinutes < 24 * 60)
-                measure(
-                    { origin: start.stop, departureMinutes },
-                    i + 2,
-                    reachable,
-                );
+            measure({ origin: start.stop, departureMinutes }, i + 2, reachable);
         }
     }
     for (const option of reachable) option.tripCount = countBits(option.trips);

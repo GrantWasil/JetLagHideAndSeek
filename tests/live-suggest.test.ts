@@ -124,24 +124,27 @@ describe("fixed start", () => {
         expect(result.reachableCount).toBe(1);
     });
 
-    test("a small delay favors a reliable stop but never admits a later-only stop", () => {
-        const stops = [
-            stop("quick", 0, 0),
-            stop("frequent", 10, 0),
-            stop("later", 5000, 0, "rail"),
-        ];
-        const result = suggest(
-            stops,
-            ({ departureMinutes }): Arrivals =>
-                departureMinutes === FIXED.departureMinutes
-                    ? { quick: 500, frequent: 900 }
-                    : { frequent: 900, later: 60 },
-            { start: FIXED, limit: 1 },
-        );
-        expect(result.ids).toEqual(["frequent"]);
-        expect(result.reachableCount).toBe(2);
-        expect(result.minReachable).toBe(1);
-    });
+    test.each([617, 1439])(
+        "leaving at minute %i favors a reliable stop without admitting a later-only stop",
+        (minute) => {
+            const stops = [
+                stop("quick", 0, 0),
+                stop("frequent", 10, 0),
+                stop("later", 5000, 0, "rail"),
+            ];
+            const result = suggest(
+                stops,
+                ({ departureMinutes }): Arrivals =>
+                    departureMinutes === minute
+                        ? { quick: 500, frequent: 900 }
+                        : { frequent: 900, later: 60 },
+                { start: { ...FIXED, departureMinutes: minute }, limit: 1 },
+            );
+            expect(result.ids).toEqual(["frequent"]);
+            expect(result.reachableCount).toBe(2);
+            expect(result.minReachable).toBe(1);
+        },
+    );
 });
 
 describe("varied starts", () => {
