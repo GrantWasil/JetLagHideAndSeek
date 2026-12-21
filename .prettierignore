@@ -1,3 +1,4 @@
 pnpm-lock.yaml
 tailwind.config.mjs
 public-live/live/*.json
+public-live/live/times/*.json
