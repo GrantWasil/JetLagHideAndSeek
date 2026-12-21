@@ -93,14 +93,18 @@ export function planSuggestion(
     const added = draft.suggested?.addedIds;
     const candidates = pool.filter((stop) => !added?.has(stop.id));
     const kept = pool.length - candidates.length;
+    if (!candidates.length)
+        return problem(
+            "You already added every available stop. Keep this list or change the routes or border.",
+        );
+    if (kept >= max)
+        return problem(
+            `You added ${kept} stops yourself. Exclude some in Stops to make room for suggestions.`,
+        );
     if (kept >= limit)
         return problem(
             `You added ${kept} stops yourself. Raise the limit or exclude some.`,
             "limit",
-        );
-    if (!candidates.length)
-        return problem(
-            "You already added every available stop. Keep this list or change the routes or border.",
         );
     return {
         ok: true,

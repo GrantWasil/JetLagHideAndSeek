@@ -443,7 +443,31 @@ describe("suggested stops", () => {
         expect(plan(crowded, { limit: "120" })).toMatchObject({
             ok: false,
             field: "limit",
+            text: expect.stringMatching(/raise the limit/i),
         });
+    });
+
+    test.each([
+        ["small", 100],
+        ["medium", 500],
+    ] as const)("gives a usable next step at the %s maximum", (size, max) => {
+        const state = run({ type: "size", size });
+        const ids = planned(state).input.candidates.map(({ id }) => id);
+        const edits = then(
+            state,
+            { type: "suggest", stopIds: [ids[max]], routeIds },
+            { type: "stops", ids: ids.slice(0, max), excluded: false },
+        );
+        expect(plan(edits)).toMatchObject({
+            ok: false,
+            text: expect.stringMatching(/exclude.*make room/i),
+        });
+        const freed = then(edits, {
+            type: "stops",
+            ids: [ids[0]],
+            excluded: true,
+        });
+        expect(planned(freed).input.limit).toBe(1);
     });
 
     test("explains when every stop on the selected routes was restored by hand", () => {
