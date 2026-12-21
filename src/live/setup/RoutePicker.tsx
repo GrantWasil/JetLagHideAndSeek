@@ -15,10 +15,8 @@ export function RoutePicker({
     onToggle,
     onNone,
 }: {
-    /** Routes running on the game date, plus chosen routes that are not. */
     routes: readonly TransitRoute[];
     chosen: ReadonlySet<string>;
-    /** Stops inside the border where each route lets riders off. */
     counts: ReadonlyMap<string, number>;
     inactive: ReadonlySet<string>;
     onToggle: (ids: string[], on: boolean) => void;

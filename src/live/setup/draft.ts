@@ -12,7 +12,6 @@ import {
 } from "@/live/board";
 import { type Catalog, dateProblem, type DayStop } from "@/live/transit";
 
-/** What the organizer is typing: numbers stay text until they parse. */
 export interface Draft {
     size: Size;
     date: string;
@@ -29,9 +28,7 @@ export type FieldErrors = Partial<Record<Field, string>>;
 
 export interface SetupState {
     draft: Draft;
-    /** The last date the schedule covers, so the map stays useful while the date field is wrong. */
-    serviceDate: string;
-    /** What the last size change replaced, until the next edit. */
+    lastValidDate: string;
     replaced: { draft: Draft; lost: Custom[] } | null;
 }
 
@@ -106,10 +103,10 @@ export function initialSetup(
     today: string,
     size: Size = "medium",
 ): SetupState {
-    const serviceDate = inSchedule(catalog, today);
+    const lastValidDate = inSchedule(catalog, today);
     return {
-        draft: fromSetup(starterSetup(catalog, size, serviceDate), today),
-        serviceDate,
+        draft: fromSetup(starterSetup(catalog, size, lastValidDate), today),
+        lastValidDate,
         replaced: null,
     };
 }
@@ -145,16 +142,15 @@ export function fieldErrors(catalog: Catalog, draft: Draft): FieldErrors {
     return errors;
 }
 
-/** The setup the map previews: always complete, using the last good date and defaults for unparsed numbers. */
 export function previewSetup(
     catalog: Catalog,
-    { draft, serviceDate }: SetupState,
+    { draft, lastValidDate }: SetupState,
     boundary: Ring = draft.boundary,
 ): Setup {
     return {
         feedVersion: catalog.feedVersion,
         size: draft.size,
-        date: serviceDate,
+        date: lastValidDate,
         boundary,
         routeIds: catalog.routes
             .filter((route) => draft.routeIds.has(route.id))
@@ -167,7 +163,6 @@ export function previewSetup(
     };
 }
 
-/** The setup to create, or null while a field is wrong. */
 export function finalSetup(
     catalog: Catalog,
     state: SetupState,
@@ -190,10 +185,9 @@ function sameSet(a: ReadonlySet<string>, b: readonly string[]): boolean {
     return a.size === b.length && b.every((value) => a.has(value));
 }
 
-/** What a size change would replace. */
 export function customized(catalog: Catalog, state: SetupState): Custom[] {
     const { draft } = state;
-    const starter = starterSetup(catalog, draft.size, state.serviceDate);
+    const starter = starterSetup(catalog, draft.size, state.lastValidDate);
     const lost: Custom[] = [];
     if (!sameRing(draft.boundary, starter.boundary)) lost.push("border");
     if (!sameSet(draft.routeIds, starter.routeIds)) lost.push("routes");
@@ -238,7 +232,7 @@ export function reduceSetup(
             const starter = starterSetup(
                 catalog,
                 action.size,
-                state.serviceDate,
+                state.lastValidDate,
             );
             return {
                 ...state,
@@ -249,8 +243,8 @@ export function reduceSetup(
         case "date":
             return {
                 ...edit({ date: action.date }),
-                serviceDate: dateProblem(catalog, action.date)
-                    ? state.serviceDate
+                lastValidDate: dateProblem(catalog, action.date)
+                    ? state.lastValidDate
                     : action.date,
             };
         case "hidingMinutes":
@@ -295,7 +289,6 @@ export function stopsInside(stops: readonly DayStop[], ring: Ring): DayStop[] {
     );
 }
 
-/** Stops inside the border where each route lets riders off. */
 export function countByRoute(stops: readonly DayStop[]): Map<string, number> {
     const counts = new Map<string, number>();
     for (const stop of stops) {

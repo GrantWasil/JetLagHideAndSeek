@@ -95,7 +95,6 @@ function StopAction({
     return null;
 }
 
-/** The stop tapped on the map, with the one action that changes it. */
 export function StopCard({
     stop,
     status,
@@ -143,7 +142,6 @@ export function StopPicker({
     onExclude,
     onShow,
 }: {
-    /** Stops inside the border on the game date. */
     inside: readonly TransitStop[];
     edge: readonly TransitStop[];
     excluded: readonly TransitStop[];

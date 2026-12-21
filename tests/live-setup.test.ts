@@ -95,7 +95,7 @@ describe("setup draft", () => {
         ).toBe("Choose the game date.");
         const outside = initialSetup(catalog, "2027-06-01");
         expect(outside.draft.date).toBe("2027-06-01");
-        expect(outside.serviceDate).toBe(catalog.validTo);
+        expect(outside.lastValidDate).toBe(catalog.validTo);
     });
 
     test("remembers line choices during date edits but freezes only scheduled lines", () => {

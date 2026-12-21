@@ -1,4 +1,3 @@
-/* Shared tokens and controls for every live screen. */
 :root {
     --ink: #1f2f3f;
     --muted: #566475;
@@ -165,7 +164,6 @@ time {
     cursor: not-allowed;
 }
 
-/* Still clickable: a blocked action explains what to fix. */
 .primary[data-blocked] {
     background: #7d9bd0;
 }

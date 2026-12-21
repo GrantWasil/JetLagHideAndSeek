@@ -3,7 +3,14 @@ import "./map.css";
 
 import * as L from "leaflet";
 import { Maximize2, Minus, Plus, RefreshCw } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+    type ReactNode,
+    useEffect,
+    useMemo,
+    useReducer,
+    useRef,
+    useState,
+} from "react";
 import {
     Circle,
     CircleMarker,
@@ -23,30 +30,29 @@ export interface LatLng {
     lng: number;
 }
 
+export function useMapFocus() {
+    return useReducer(
+        (_current: LatLng | undefined, { lat, lng }: LatLng) => ({ lat, lng }),
+        undefined,
+    );
+}
+
 export interface GameMapProps {
     boundary: Ring;
     stops: readonly TransitStop[];
-    /** Stops still in play. Others are dimmed. Omit to show every stop as possible. */
     possibleIds?: ReadonlySet<string>;
     selectedId?: string;
-    /** Draws a hiding-zone circle of this radius around the selected stop. */
     radiusMiles?: number;
     onStop?: (stop: TransitStop) => void;
-    /** A tap that did not land on a stop, or any tap when `onStop` is omitted. */
     onPoint?: (point: LatLng) => void;
     points?: (LatLng & { label: string })[];
     circles?: (LatLng & { miles: number })[];
     lines?: LatLng[][];
-    /** Marks circles and lines as a hypothetical result: dashed and labelled. */
     preview?: boolean;
-    /** Moves the view here. Pass a new object to move again. */
-    focus?: LatLng;
-    /** Extra Leaflet layers, rendered inside the map. */
+    focusRequest?: LatLng;
     children?: ReactNode;
-    /** Setup only: stops the organizer removed from the game. */
     excludedIds?: ReadonlySet<string>;
-    /** Setup only: a child is reshaping the border, so draw this one as a faint outline and keep the view still. */
-    editing?: boolean;
+    editingBorder?: boolean;
 }
 
 const OSM_ATTRIBUTION =
@@ -68,9 +74,8 @@ const ORDER: Look[] = ["dim", "excluded", "bus", "rail"];
 
 interface Placed {
     stop: TransitStop;
-    /** Web Mercator pixels at zoom 0. */
-    x: number;
-    y: number;
+    zoom0X: number;
+    zoom0Y: number;
 }
 
 function stopRadius(zoom: number): number {
@@ -89,10 +94,6 @@ function shape(
     else ctx.arc(x, y, r, 0, Math.PI * 2);
 }
 
-/**
- * Draws stops into canvas tiles, so thousands of stops cost one loop per tile
- * instead of one DOM node or Leaflet layer each.
- */
 class StopTiles extends L.GridLayer {
     private isSetup = false;
     private placed: Placed[] = [];
@@ -125,7 +126,7 @@ class StopTiles extends L.GridLayer {
                     L.latLng(stop.lat, stop.lng),
                     0,
                 );
-                return { stop, x, y };
+                return { stop, zoom0X: x, zoom0Y: y };
             });
         }
         this.isSetup = excludedIds !== undefined;
@@ -139,16 +140,15 @@ class StopTiles extends L.GridLayer {
             this.paint(canvas, coords);
     }
 
-    /** The stop under a finger at this point, preferring stops still in play. */
     nearest(map: L.Map, at: L.LatLng): TransitStop | undefined {
         const zoom = map.getZoom();
         const scale = 2 ** zoom;
         const target = map.project(at, zoom);
         const reach = Math.max(18, stopRadius(zoom) + 10);
         let best: { stop: TransitStop; score: number } | undefined;
-        for (const { stop, x, y } of this.placed) {
-            const dx = x * scale - target.x;
-            const dy = y * scale - target.y;
+        for (const { stop, zoom0X, zoom0Y } of this.placed) {
+            const dx = zoom0X * scale - target.x;
+            const dy = zoom0Y * scale - target.y;
             if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
             const distance = Math.hypot(dx, dy);
             if (distance > reach) continue;
@@ -195,9 +195,9 @@ class StopTiles extends L.GridLayer {
             rail: [],
         };
         let selected: { stop: TransitStop; x: number; y: number } | undefined;
-        for (const { stop, x, y } of this.placed) {
-            const px = x * scale - left;
-            const py = y * scale - top;
+        for (const { stop, zoom0X, zoom0Y } of this.placed) {
+            const px = zoom0X * scale - left;
+            const py = zoom0Y * scale - top;
             if (
                 px < -margin ||
                 py < -margin ||
@@ -298,15 +298,14 @@ function StopLayer({
     return null;
 }
 
-/** Keeps the map sized to its box and the border in view when it changes. */
 function ViewKeeper({
     bounds,
-    editing,
-    focus,
+    editingBorder,
+    focusRequest,
 }: {
     bounds: L.LatLngBounds;
-    editing: boolean;
-    focus?: LatLng;
+    editingBorder: boolean;
+    focusRequest?: LatLng;
 }) {
     const map = useMap();
     const shown = useRef(bounds);
@@ -326,7 +325,7 @@ function ViewKeeper({
 
     useEffect(() => {
         const changed = !shown.current.equals(bounds);
-        if (!editing && !changed) return;
+        if (!editingBorder && !changed) return;
         shown.current = bounds;
         map.invalidateSize();
         if (
@@ -340,17 +339,17 @@ function ViewKeeper({
         )
             return;
         map.fitBounds(bounds, { ...FIT, animate: false });
-    }, [map, bounds, editing]);
+    }, [map, bounds, editingBorder]);
 
     useEffect(() => {
-        if (!focus) return;
+        if (!focusRequest) return;
         const zoom = Math.max(map.getZoom(), 15);
         const still = window.matchMedia(
             "(prefers-reduced-motion: reduce)",
         ).matches;
-        if (still) map.setView(focus, zoom, { animate: false });
-        else map.flyTo(focus, zoom, { duration: 0.5 });
-    }, [map, focus]);
+        if (still) map.setView(focusRequest, zoom, { animate: false });
+        else map.flyTo(focusRequest, zoom, { duration: 0.5 });
+    }, [map, focusRequest]);
 
     return null;
 }
@@ -371,10 +370,10 @@ export function GameMap({
     circles,
     lines,
     preview = false,
-    focus,
+    focusRequest,
     children,
     excludedIds,
-    editing = false,
+    editingBorder = false,
 }: GameMapProps) {
     const [map, setMap] = useState<L.Map | null>(null);
     const streets = useRef<L.TileLayer>(null);
@@ -422,7 +421,7 @@ export function GameMap({
                     maxZoom={19}
                     referrerPolicy="strict-origin-when-cross-origin"
                 />
-                {editing ? (
+                {editingBorder ? (
                     <Polyline
                         positions={ring}
                         pathOptions={{
@@ -502,7 +501,7 @@ export function GameMap({
                     possibleIds={possibleIds}
                     excludedIds={excludedIds}
                     selectedId={selectedId}
-                    onStop={editing ? undefined : onStop}
+                    onStop={editingBorder ? undefined : onStop}
                     onPoint={onPoint}
                 />
                 {points?.map((point, i) => (
@@ -529,7 +528,11 @@ export function GameMap({
                         </Tooltip>
                     </CircleMarker>
                 ))}
-                <ViewKeeper bounds={bounds} editing={editing} focus={focus} />
+                <ViewKeeper
+                    bounds={bounds}
+                    editingBorder={editingBorder}
+                    focusRequest={focusRequest}
+                />
                 {children}
             </MapContainer>
             {missingStreets && (

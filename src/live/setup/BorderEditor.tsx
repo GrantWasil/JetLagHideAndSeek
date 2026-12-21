@@ -88,7 +88,6 @@ function Corner({
     );
 }
 
-/** Map layers for reshaping or drawing the border. Render inside `GameMap`. */
 export function BorderHandles({
     editor,
     dispatch,
@@ -267,7 +266,6 @@ function hint(editor: Editor): string {
     return "Drag a point to move it. Tap a + on an edge to add a point.";
 }
 
-/** The panel that replaces setup controls while the border is edited. */
 export function BorderBar({
     editor,
     dispatch,

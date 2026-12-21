@@ -15,7 +15,7 @@ import {
 
 import type { Evidence } from "@/live/analysis";
 import type { BoardStop } from "@/live/board";
-import { GameMap, type LatLng } from "@/live/GameMap";
+import { GameMap, type LatLng, useMapFocus } from "@/live/GameMap";
 import { AnswerForm } from "@/live/play/AnswerForm";
 import { BoardTab } from "@/live/play/BoardTab";
 import { elapsed } from "@/live/play/clock";
@@ -127,7 +127,7 @@ export function RoundScreen({
     const [plan, dispatchPlan] = useReducer(reducePlan, board, initialPlan);
     const [inspectId, setInspectId] = useState<string>();
     const [candidateId, setCandidateId] = useState<string>();
-    const [focus, setFocus] = useState<LatLng>();
+    const [focusRequest, focusOn] = useMapFocus();
     const [shown, setShown] = useState<Shown>();
     const [reply, setReply] = useState<ReplyDraft>(() =>
         emptyReply(pending?.seq ?? null),
@@ -363,7 +363,7 @@ export function RoundScreen({
                 ? stopPin(stop)
                 : { lat: found.lat, lng: found.lng, label: "Your location" },
         );
-        setFocus({ lat: found.lat, lng: found.lng });
+        focusOn(found);
     });
 
     const blocked = !connected
@@ -530,7 +530,7 @@ export function RoundScreen({
         show: (seq) => {
             const exchange = view.exchanges.find((item) => item.seq === seq);
             const at = exchange ? focusOf(exchange.question) : undefined;
-            if (at) setFocus({ lat: at.lat, lng: at.lng });
+            if (at) focusOn(at);
             setExpanded(false);
         },
     };
@@ -609,7 +609,7 @@ export function RoundScreen({
                         circles={shapes.circles}
                         lines={shapes.lines}
                         preview={tab === "plan" && mapQuestion !== undefined}
-                        focus={focus}
+                        focusRequest={focusRequest}
                     />
                     {inspected ? (
                         <section
@@ -815,20 +815,13 @@ export function RoundScreen({
                                         locating={hideLocating}
                                         onLocate={() => {
                                             void locateHide().then((found) => {
-                                                if (found)
-                                                    setFocus({
-                                                        lat: found.lat,
-                                                        lng: found.lng,
-                                                    });
+                                                if (found) focusOn(found);
                                             });
                                         }}
                                         onPick={(stop) => {
                                             setCandidateId(stop.id);
                                             setInspectId(undefined);
-                                            setFocus({
-                                                lat: stop.lat,
-                                                lng: stop.lng,
-                                            });
+                                            focusOn(stop);
                                         }}
                                     />
                                 }
@@ -906,7 +899,7 @@ export function RoundScreen({
                                 onRetryPlaces={retry}
                                 onInspect={(stop) => {
                                     setInspectId(stop.id);
-                                    setFocus({ lat: stop.lat, lng: stop.lng });
+                                    focusOn(stop);
                                     setExpanded(false);
                                 }}
                             />

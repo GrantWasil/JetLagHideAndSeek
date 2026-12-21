@@ -2,7 +2,6 @@ import { type Point, type Ring, ringProblem } from "@/live/board";
 
 export type EditorMode = "edit" | "draw";
 
-/** An open list of corners: the closing point is added only by `closeRing`. */
 export type Corners = readonly Point[];
 
 export interface Editor {
@@ -10,7 +9,6 @@ export interface Editor {
     corners: Corners;
     history: Corners[];
     selected: number | null;
-    /** Corners before the drag in progress, so an invalid drop can be undone. */
     dragFrom: Corners | null;
     note: Note | null;
 }
@@ -46,7 +44,6 @@ export function closeRing(corners: Corners): Ring {
     return [...corners, corners[0]].map(([lng, lat]) => [lng, lat]);
 }
 
-/** The corners form a border that `setupSchema` accepts. */
 export function isClosable(corners: Corners): boolean {
     return corners.length >= 3 && ringProblem(closeRing(corners)) === null;
 }
@@ -80,8 +77,7 @@ function touches(a: Point, b: Point, c: Point, d: Point): boolean {
     );
 }
 
-/** Whether a new last corner keeps the open path from touching itself. */
-export function canAppend(corners: Corners, at: Point): Note | null {
+function appendProblem(corners: Corners, at: Point): Note | null {
     if (corners.some(([lng, lat]) => lng === at[0] && lat === at[1]))
         return "duplicate";
     const n = corners.length;
@@ -182,7 +178,7 @@ export function editorReducer(editor: Editor, action: EditorAction): Editor {
         }
         case "append": {
             const at = roundPoint(action.at);
-            const note = canAppend(corners, at);
+            const note = appendProblem(corners, at);
             return note
                 ? { ...editor, note }
                 : commit(editor, [...corners, at], null);
@@ -203,7 +199,6 @@ export function editorReducer(editor: Editor, action: EditorAction): Editor {
     }
 }
 
-/** The ring to save when the organizer finishes, or the reason it cannot close. */
 export function finishRing(editor: Editor): Ring | Note {
     if (editor.corners.length < 3) return "tooFew";
     return isClosable(editor.corners)

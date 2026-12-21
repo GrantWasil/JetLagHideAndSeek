@@ -17,7 +17,6 @@ declare global {
     }
 }
 
-/** GameMap as a play screen would use it, on a Small board. */
 function PlayMap({ catalog }: { catalog: Catalog }) {
     const board = useMemo(() => {
         const result = createBoard(
@@ -61,13 +60,12 @@ function PlayMap({ catalog }: { catalog: Catalog }) {
                 circles={[{ ...away, miles: 0.5 }]}
                 lines={[[away, { lat: selected.lat, lng: selected.lng }]]}
                 preview
-                focus={focus}
+                focusRequest={focus}
             />
         </div>
     );
 }
 
-/** Stands in for src/live/App.tsx in the setup end-to-end build. */
 export default function App() {
     const [catalog, setCatalog] = useState<Catalog>();
     const params = new URLSearchParams(window.location.search);

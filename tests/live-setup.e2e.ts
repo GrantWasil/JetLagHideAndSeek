@@ -19,7 +19,6 @@ const TILE = Buffer.from(
     "base64",
 );
 
-/** Opens the setup screen with OSM tiles replaced, and records any other outside request. */
 async function open(page: Page, query = ""): Promise<string[]> {
     await page.clock.install({ time: new Date("2026-12-22T05:30:00Z") });
     const outside: string[] = [];
@@ -301,6 +300,27 @@ test("excludes and restores stops from search and from the map", async ({
     await expect(card.locator(".stop-status")).toHaveText(
         /In the game|Not on a chosen route/,
     );
+});
+
+test("selecting the same stop again brings it back into focus", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("tab", { name: /Stops/ }).click();
+    await page
+        .getByLabel("Search stops inside the border")
+        .fill("Union Station");
+    const stop = page.locator(".stop-row__main").first();
+    const close = page.getByRole("button", { name: "Close stop details" });
+    const full = page.getByRole("button", { name: "Show the whole border" });
+    const streetTiles = page.locator('img.leaflet-tile-loaded[src*="/15/"]');
+    await stop.click();
+    await expect(streetTiles.first()).toBeAttached();
+    await close.click();
+    await full.click();
+    await expect(streetTiles).toHaveCount(0);
+    await stop.click();
+    await expect(streetTiles.first()).toBeAttached();
 });
 
 test("edits the border with drag, keyboard, midpoint and undo", async ({

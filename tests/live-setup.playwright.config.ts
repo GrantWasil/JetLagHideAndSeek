@@ -1,6 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Run: pnpm exec playwright test --config tests/live-setup.playwright.config.ts
 const port = Number(process.env.LIVE_SETUP_PORT ?? 4329);
 
 export default defineConfig({

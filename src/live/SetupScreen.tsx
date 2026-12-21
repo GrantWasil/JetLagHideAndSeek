@@ -19,7 +19,7 @@ import {
     type Setup,
     starterSetup,
 } from "@/live/board";
-import { GameMap, type LatLng } from "@/live/GameMap";
+import { GameMap, type LatLng, useMapFocus } from "@/live/GameMap";
 import { borderStops } from "@/live/geography";
 import {
     closeRing,
@@ -146,7 +146,7 @@ export function SetupScreen({
     const [tab, setTab] = useState<Tab>("game");
     const [expanded, setExpanded] = useState(false);
     const [selectedId, setSelectedId] = useState<string>();
-    const [focus, setFocus] = useState<LatLng>();
+    const [focusRequest, focusOn] = useMapFocus();
     const [editor, setEditor] = useState<Editor | null>(null);
     const editBorder = useCallback(
         (action: EditorAction) =>
@@ -156,8 +156,8 @@ export function SetupScreen({
     const mapRef = useRef<L.Map | null>(null);
 
     const day = useMemo(
-        () => serviceDay(catalog, state.serviceDate),
-        [catalog, state.serviceDate],
+        () => serviceDay(catalog, state.lastValidDate),
+        [catalog, state.lastValidDate],
     );
     const liveCorners = useDeferredValue(editor?.corners);
     const editedRing = useMemo(
@@ -365,8 +365,8 @@ export function SetupScreen({
                         radiusMiles={radius}
                         onStop={(stop) => setSelectedId(stop.id)}
                         onPoint={mapClick}
-                        focus={focus}
-                        editing={editing}
+                        focusRequest={focusRequest}
+                        editingBorder={editing}
                     >
                         {editor ? (
                             <BorderHandles
@@ -408,7 +408,7 @@ export function SetupScreen({
                                     ring: starterSetup(
                                         catalog,
                                         draft.size,
-                                        state.serviceDate,
+                                        state.lastValidDate,
                                     ).boundary,
                                 })
                             }
@@ -555,10 +555,7 @@ export function SetupScreen({
                                         onExclude={exclude}
                                         onShow={(stop) => {
                                             setSelectedId(stop.id);
-                                            setFocus({
-                                                lat: stop.lat,
-                                                lng: stop.lng,
-                                            });
+                                            focusOn(stop);
                                             setExpanded(false);
                                         }}
                                     />

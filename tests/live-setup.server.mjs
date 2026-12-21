@@ -1,5 +1,3 @@
-// Builds the live page with tests/live-setup-harness.tsx in place of
-// src/live/App.tsx, then serves it on localhost for the setup e2e tests.
 import { createReadStream, statSync } from "node:fs";
 import { createServer } from "node:http";
 import {

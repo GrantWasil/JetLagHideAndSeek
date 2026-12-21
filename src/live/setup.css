@@ -129,7 +129,6 @@
     }
 }
 
-/* Panel header: the live count and section tabs. */
 .panel-head {
     flex: none;
     display: grid;
@@ -258,7 +257,6 @@
     color: var(--danger);
 }
 
-/* Game tab fields. */
 .game-tab {
     display: grid;
     gap: 22px;
@@ -491,7 +489,6 @@
     min-height: 32px;
 }
 
-/* Routes and stops lists. */
 .search-field {
     display: flex;
     align-items: center;
@@ -741,7 +738,6 @@
     fill: rgb(76 90 106 / 0.55);
 }
 
-/* Over the map. */
 .map-legend {
     position: absolute;
     top: 12px;
@@ -844,7 +840,6 @@
     border-color: transparent;
 }
 
-/* Border editing. */
 .border-bar {
     display: grid;
     gap: 8px;
