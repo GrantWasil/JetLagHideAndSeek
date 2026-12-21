@@ -92,8 +92,12 @@ def build(feed, catalog):
             rtd.coordinate(stops[stop_id]["stop_lat"], -90, 90, where),
             rtd.coordinate(stops[stop_id]["stop_lon"], -180, 180, where),
         ]
-        if catalog_id(stop_id) != stop_id:
-            platform.append(catalog_id(stop_id))
+        parent = stops[stop_id].get("parent_station", "")
+        if parent:
+            destination = catalog_id(stop_id)
+            platform.append(destination)
+            if destination != parent:
+                platform.append(parent)
         platforms.append(platform)
 
     services = {}

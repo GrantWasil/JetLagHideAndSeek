@@ -44,7 +44,7 @@ const platformSchema = z
     .rest(z.string());
 
 type Point = { lat: number; lng: number };
-type Platform = Point & { stopId: string };
+type Platform = Point & { stopId: string; stationId?: string };
 type Walk = { to: number; seconds: number };
 
 type Pattern = {
@@ -110,8 +110,8 @@ async function fetchRows(
 function parsePlatform(row: unknown): Platform {
     const { data } = platformSchema.safeParse(row);
     if (!data) throw new Error("Malformed timetable platform");
-    const [id, lat, lng, station = id] = data;
-    return { stopId: station, lat, lng };
+    const [id, lat, lng, destination, stationId = destination] = data;
+    return { stopId: destination ?? id, stationId, lat, lng };
 }
 
 const isCount = (value: unknown): value is number =>
@@ -161,6 +161,20 @@ function parsePattern(
 
 function findTransfers(platforms: Platform[]): Walk[][] {
     const transfers = platforms.map((_, to): Walk[] => [{ to, seconds: 0 }]);
+    function connect(a: number, b: number, meters: number) {
+        const seconds = walkSeconds(meters);
+        transfers[a].push({ to: b, seconds });
+        transfers[b].push({ to: a, seconds });
+    }
+    const stations = new Map<string, number[]>();
+    platforms.forEach((platform, a) => {
+        if (!platform.stationId) return;
+        const others = stations.get(platform.stationId) ?? [];
+        for (const b of others)
+            connect(a, b, metersBetween(platform, platforms[b]));
+        others.push(a);
+        stations.set(platform.stationId, others);
+    });
     const northward = platforms
         .map((_, index) => index)
         .sort((a, b) => platforms[a].lat - platforms[b].lat);
@@ -169,11 +183,10 @@ function findTransfers(platforms: Platform[]): Walk[][] {
         for (let next = position + 1; next < northward.length; next++) {
             const b = northward[next];
             if (platforms[b].lat - platforms[a].lat > maxLat) break;
+            const station = platforms[a].stationId;
+            if (station && station === platforms[b].stationId) continue;
             const meters = metersBetween(platforms[a], platforms[b]);
-            if (meters > TRANSFER_METERS) continue;
-            const seconds = walkSeconds(meters);
-            transfers[a].push({ to: b, seconds });
-            transfers[b].push({ to: a, seconds });
+            if (meters <= TRANSFER_METERS) connect(a, b, meters);
         }
     });
     return transfers;

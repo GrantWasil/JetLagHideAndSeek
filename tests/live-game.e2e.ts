@@ -245,6 +245,11 @@ test("a blocked search can retry and both teams get the suggested stops", async 
     await expect(page.getByRole("alert")).toContainText("RTD schedule");
     await button(page, "Try again").click();
     await expect(page.locator(".summary__count")).toContainText("500 stops");
+    await button(page, "Join game").click();
+    const join = page.getByRole("dialog");
+    await join.getByRole("button", { name: "Cancel" }).press("Escape");
+    await expect(join).toHaveCount(0);
+    await expect(button(page, "Use these stops")).toBeVisible();
     await button(page, "Use these stops").click();
     await create(page).click();
     await expect(page.getByRole("alertdialog")).toContainText("500 stops");

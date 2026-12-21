@@ -26,7 +26,7 @@ Check the selected routes, holiday service, station counts, both starter borders
 
 The [timetable files](../public-live/live/times/) come from the same ZIP as the stop catalog. [`timetable.ts`](../src/live/setup/timetable.ts) reads them on the phone to list the stops a hider can reach before the hiding time ends. A date loads `platforms.json` and the services that `serviceDay` returns, so Christmas loads `service-SU.json`. When the host chooses one departure time, a search near midnight also loads the services of the previous or next date. Each file records the feed version and the ZIP checksum. The app rejects a file that doesn't match the loaded catalog.
 
-`platforms.json` lists every stop and rail platform that a trip uses, with its own coordinates. A rail platform also names its station in the catalog. Each service file groups trips with the same stops and timing into a row of `[calls, starts]`:
+`platforms.json` lists every stop and platform that a trip uses. Rows start with the platform ID, latitude and longitude. At a station, the fourth field identifies the hiding stop. Rail tracks share the station ID. A bus gate keeps its own stop ID and carries the station ID in a fifth field for transfers. Each service file groups trips with the same stops and timing into a row of `[calls, starts]`.
 
 - `calls` holds three integers per stop. The first is the platform's position in `platforms.json` times 4, plus 1 for a scheduled pickup and 2 for a scheduled drop-off. The second is the seconds since the previous departure. The third is the seconds the vehicle waits.
 - `starts` holds the first arrival of each trip in seconds after midnight. A time past 86,400 falls on the next calendar day.
@@ -34,7 +34,7 @@ The [timetable files](../public-live/live/times/) come from the same ZIP as the 
 The estimate follows these rules:
 
 - The hider rides up to three vehicles. Every trip in the schedule counts, including trips on unselected lines and outside the border.
-- The first stop is within 450 m of the start, and the hider arrives 45 seconds before departure. A change of vehicle covers up to 300 m and takes 90 seconds plus the walk, even at the same platform.
+- The first stop is within 450 m of the start, and the hider arrives 45 seconds before departure. Transfers can cover up to 300 m between separate stops or connect any two platforms that RTD groups at one station. This includes the walk between light rail and the A Line at [Union Station](https://www.rtd-denver.com/open-records/reports-and-policies/facts-and-figures/denver-union-station). Allow 90 seconds plus the estimated walk for each change of vehicle, even within a station.
 - Walking time uses the straight-line distance times 1.23 at 1.25 m/s. It ignores the street layout, so a river, rail yard or highway can make the real walk longer.
 - A stop counts when a vehicle is scheduled to drop off there by the deadline. A stop within walking distance doesn't count unless a vehicle also reaches it in time.
 - Delays, cancellations and detours are not included.

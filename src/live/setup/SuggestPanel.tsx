@@ -286,6 +286,7 @@ export function SuggestPanel({
         const onKey = (event: KeyboardEvent) => {
             if (
                 event.key === "Escape" &&
+                !event.defaultPrevented &&
                 !(event.target instanceof HTMLInputElement)
             )
                 onCancel();

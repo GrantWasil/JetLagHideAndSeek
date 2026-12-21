@@ -98,6 +98,10 @@ export function planSuggestion(
             `You added ${kept} stops yourself. Raise the limit or exclude some.`,
             "limit",
         );
+    if (!candidates.length)
+        return problem(
+            "You already added every available stop. Keep this list or change the routes or border.",
+        );
     return {
         ok: true,
         request: {

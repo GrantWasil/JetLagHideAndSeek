@@ -446,6 +446,23 @@ describe("suggested stops", () => {
         });
     });
 
+    test("explains when every stop on the selected routes was restored by hand", () => {
+        const small = run({ type: "size", size: "small" });
+        const form = { chosenRoutesOnly: true };
+        const ids = planned(small, form).input.candidates.map(({ id }) => id);
+        const restored = then(
+            small,
+            { type: "suggest", stopIds: ids, routeIds: [] },
+            { type: "stops", ids, excluded: true },
+            { type: "stops", ids, excluded: false },
+        );
+        expect(plan(restored, form)).toMatchObject({
+            ok: false,
+            text: expect.stringMatching(/already added every/i),
+        });
+        expect(inGame(restored)).toEqual(ids.sort());
+    });
+
     test("later setup changes mark the picks out of date without adding stops", () => {
         const state = run(suggest);
         expect(suggestionChanges(state)).toEqual([]);

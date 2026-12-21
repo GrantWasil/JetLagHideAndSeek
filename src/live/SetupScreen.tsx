@@ -291,6 +291,7 @@ export function SetupScreen({
     useEffect(() => {
         if (!editing) return;
         const onKey = (event: globalThis.KeyboardEvent) => {
+            if (event.defaultPrevented) return;
             if (event.key === "Escape") {
                 event.preventDefault();
                 endBorder();

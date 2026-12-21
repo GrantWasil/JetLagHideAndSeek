@@ -38,7 +38,7 @@ const north = (meters: number) => 39.7 + meters / 111_195.08;
 const LNG = -105;
 const ORIGIN = { lat: north(0), lng: LNG };
 
-const PLATFORMS: [string, number, number, string?][] = [
+const PLATFORMS: [string, number, number, string?, string?][] = [
     ["HOME", north(0), LNG],
     ["WALK100", north(100), LNG],
     ["WALK449", north(-449), LNG],
@@ -52,6 +52,8 @@ const PLATFORMS: [string, number, number, string?][] = [
     ["E", north(40_000), LNG],
     ["TRACK1", north(50_000), LNG, "STATION"],
     ["TRACK2", north(50_020), LNG, "STATION"],
+    ["FAR_TRACK", north(50_313), LNG, "STATION"],
+    ["BUS_GATE", north(49_650), LNG, "BUS_GATE", "STATION"],
 ];
 
 const BOARD = 1;
@@ -209,6 +211,24 @@ describe("reachableStops", () => {
             ride("B301", "TRACK1", "10:30"),
         );
         expect(reach(timetable)).toEqual({ B: 900, D: 1689, E: 2400 });
+    });
+
+    test("allows long walks within a station and charges the full transfer time", async () => {
+        const timetable = await loadPatterns(
+            ride("HOME", "TRACK1", "10:05"),
+            ride("FAR_TRACK", "C", "10:21:37"),
+            ride("FAR_TRACK", "D", "10:21:38"),
+            ride("BUS_GATE", "E", "10:25"),
+        );
+        expect(reach(timetable)).toEqual({ STATION: 900, D: 1898, E: 2100 });
+    });
+
+    test("counts a bus gate separately when it shares a station with rail", async () => {
+        const timetable = await loadPatterns(
+            ride("HOME", "BUS_GATE", "10:05"),
+            ride("TRACK1", "C", "10:30"),
+        );
+        expect(reach(timetable)).toEqual({ BUS_GATE: 900, C: 2400 });
     });
 
     test("never joins two walks", async () => {
@@ -541,6 +561,24 @@ describe("loadTimetable", () => {
 describe("the published RTD timetable", () => {
     const UNION = { lat: 39.7527, lng: -105.0002 };
     const AIRPORT = "34503";
+
+    test("connects light rail at Union Station to the A Line in both directions", async () => {
+        const day = serviceDay(catalog, "2026-12-28");
+        const timetable = await loadTimetable(catalog, day);
+        const from = (id: string, hour: number) => {
+            const origin = day.stops.find((stop) => stop.id === id);
+            if (!origin) throw new Error(`Missing stop ${id}`);
+            return reachableStops(timetable, {
+                origin,
+                departureMinutes: hour * 60,
+                hidingMinutes: 60,
+            });
+        };
+        const fromBallArena = from("34110", 10);
+        expect(fromBallArena.get("34501")).toBe(28 * 60);
+        expect(fromBallArena.get(AIRPORT)).toBe(52 * 60);
+        expect(from("34501", 14).has("33723")).toBe(true);
+    });
 
     test.each([
         ["2026-12-18", 2425],
