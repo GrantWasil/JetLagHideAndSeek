@@ -3,8 +3,8 @@ import { z } from "zod";
 import {
     type Catalog,
     dateProblem,
+    scheduledServices,
     type ServiceDay,
-    serviceDay,
 } from "@/live/transit";
 
 const FOLDER = "/live/times";
@@ -16,8 +16,6 @@ const DROP_OFF = 2;
 const DAY_MINUTES = 24 * 60;
 /** No trip runs later than this into the next calendar day. */
 const LAST_ARRIVAL_MINUTES = 4 * 60;
-/** Suggestions also score departures up to this much later. */
-const MAX_DELAY_MINUTES = 15;
 
 const MAX_VEHICLES = 3;
 const ORIGIN_METERS = 450;
@@ -59,20 +57,21 @@ type Pattern = {
 
 export interface Timetable {
     date: string;
-    /** Stops where the catalog lets a hider get off on this date. */
-    destinations: ReadonlySet<string>;
+    dropOffIds: ReadonlySet<string>;
     platforms: Platform[];
     patterns: Pattern[];
     transfers: Walk[][];
 }
 
-export interface TravelWindow {
-    departureMinutes: number;
-    hidingMinutes: number;
+interface TravelWindow {
+    startMinute: number;
+    endMinute: number;
 }
 
-export interface ReachQuery extends TravelWindow {
+export interface ReachQuery {
     origin: Point;
+    departureMinutes: number;
+    hidingMinutes: number;
 }
 
 function metersBetween(a: Point, b: Point): number {
@@ -187,25 +186,20 @@ function serviceRuns(catalog: Catalog, day: ServiceDay, window?: TravelWindow) {
         midnight.setUTCDate(midnight.getUTCDate() + dayOffset);
         const date = midnight.toISOString().slice(0, 10);
         if (dateProblem(catalog, date)) return;
-        // The copy keeps this date from replacing the catalog's cached day.
-        const { serviceIds } = serviceDay({ ...catalog }, date);
+        const { serviceIds } = scheduledServices(catalog, date);
         runs.push({ serviceIds, dayOffset });
     }
     if (window) {
-        const { departureMinutes, hidingMinutes } = window;
-        if (departureMinutes < LAST_ARRIVAL_MINUTES) addNeighbor(-1);
-        if (departureMinutes + hidingMinutes + MAX_DELAY_MINUTES > DAY_MINUTES)
-            addNeighbor(1);
+        if (window.startMinute < LAST_ARRIVAL_MINUTES) addNeighbor(-1);
+        if (window.endMinute > DAY_MINUTES) addNeighbor(1);
     }
     return runs;
 }
 
-/** Pass `window` to include trips from the dates before and after that it touches. */
 export async function loadTimetable(
     catalog: Catalog,
     day: ServiceDay,
-    signal?: AbortSignal,
-    window?: TravelWindow,
+    { signal, window }: { signal?: AbortSignal; window?: TravelWindow } = {},
 ): Promise<Timetable> {
     const runs = serviceRuns(catalog, day, window);
     const ids = [...new Set(runs.flatMap((run) => run.serviceIds))];
@@ -216,7 +210,7 @@ export async function loadTimetable(
     const platforms = platformRows.map(parsePlatform);
     return {
         date: day.date,
-        destinations: new Set(day.stops.map((stop) => stop.id)),
+        dropOffIds: new Set(day.stops.map((stop) => stop.id)),
         platforms,
         patterns: runs.flatMap(({ serviceIds, dayOffset }) =>
             serviceIds.flatMap((id) =>
@@ -244,7 +238,7 @@ export function reachableStops(
     timetable: Timetable,
     query: ReachQuery,
 ): Map<string, number> {
-    const { destinations, platforms, patterns, transfers } = timetable;
+    const { dropOffIds, platforms, patterns, transfers } = timetable;
     const departure = query.departureMinutes * 60;
     const deadline = departure + query.hidingMinutes * 60;
     const arrived = new Float64Array(platforms.length).fill(Infinity);
@@ -298,7 +292,7 @@ export function reachableStops(
     arrived.forEach((arrival, index) => {
         if (arrival === Infinity) return;
         const { stopId } = platforms[index];
-        if (!destinations.has(stopId)) return;
+        if (!dropOffIds.has(stopId)) return;
         const elapsed = arrival - departure;
         if (elapsed < (reachable.get(stopId) ?? Infinity))
             reachable.set(stopId, elapsed);

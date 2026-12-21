@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+import { suggestionWindow } from "@/live/setup/suggest";
 import {
     loadTimetable,
     reachableStops,
@@ -264,15 +265,15 @@ describe("reachableStops", () => {
 
 describe("a departure window near midnight", () => {
     const FRIDAY = serviceDay(catalog, "2026-12-18");
-    const early = { departureMinutes: 30, hidingMinutes: 60 };
-    const late = { departureMinutes: 23 * 60 + 30, hidingMinutes: 180 };
+    const early = suggestionWindow(30, 60);
+    const late = suggestionWindow(23 * 60 + 30, 180);
     const servicesFor = async (
         date: string,
-        window: { departureMinutes: number; hidingMinutes: number },
+        window: ReturnType<typeof suggestionWindow>,
     ) => {
         requests.length = 0;
         const day = serviceDay(catalog, date);
-        await loadTimetable(catalog, day, undefined, window);
+        await loadTimetable(catalog, day, { window });
         return requests
             .flatMap((url) => /service-(.*)\.json$/.exec(url)?.[1] ?? [])
             .sort();
@@ -299,8 +300,7 @@ describe("a departure window near midnight", () => {
         const timetable = await loadTimetable(
             catalog,
             withFakeStops(serviceDay(catalog, "2026-12-19")),
-            undefined,
-            early,
+            { window: early },
         );
         expect(reach(timetable, { leave: "0:30" })).toEqual({
             B: 1200,
@@ -320,12 +320,9 @@ describe("a departure window near midnight", () => {
                           : {},
                 ),
             );
-        const timetable = await loadTimetable(
-            catalog,
-            withFakeStops(FRIDAY),
-            undefined,
-            late,
-        );
+        const timetable = await loadTimetable(catalog, withFakeStops(FRIDAY), {
+            window: late,
+        });
         expect(reach(timetable, { leave: "23:30" })).toEqual({
             B: 1200,
             C: 3000,
@@ -351,8 +348,7 @@ describe("a departure window near midnight", () => {
         const timetable = await loadTimetable(
             catalog,
             { ...day, stops: day.stops.filter(({ id }) => id !== "B") },
-            undefined,
-            early,
+            { window: early },
         );
         expect(reach(timetable, { leave: "0:30" })).toEqual({ C: 2100 });
     });
@@ -373,12 +369,9 @@ describe("a departure window near midnight", () => {
                 ),
             );
         const tuesday = withFakeStops(serviceDay(catalog, "2026-12-22"));
-        const timetable = await loadTimetable(
-            catalog,
-            tuesday,
-            undefined,
-            early,
-        );
+        const timetable = await loadTimetable(catalog, tuesday, {
+            window: early,
+        });
         expect(requests.sort()).toEqual([
             "/live/times/platforms.json",
             "/live/times/service-MT.json",
@@ -393,7 +386,10 @@ describe("a departure window near midnight", () => {
     test("adds a neighboring date only when the window touches it", async () => {
         const hidingMinutes = 60;
         const on = (departureMinutes: number) =>
-            servicesFor("2026-12-26", { departureMinutes, hidingMinutes });
+            servicesFor(
+                "2026-12-26",
+                suggestionWindow(departureMinutes, hidingMinutes),
+            );
         expect(await on(4 * 60 - 1)).toEqual(["SA", "SU"]);
         expect(await on(4 * 60)).toEqual(["SA"]);
         expect(await on(22 * 60 + 45)).toEqual(["SA"]);
@@ -420,7 +416,7 @@ describe("a departure window near midnight", () => {
 
     test("leaves the catalog's cached day alone", async () => {
         const day = serviceDay(catalog, "2026-12-26");
-        await loadTimetable(catalog, day, undefined, early);
+        await loadTimetable(catalog, day, { window: early });
         expect(catalog.currentDay).toBe(day);
     });
 });
@@ -447,7 +443,7 @@ describe("loadTimetable", () => {
 
     test("stops when the caller aborts", async () => {
         await expect(
-            loadTimetable(catalog, SATURDAY, AbortSignal.abort()),
+            loadTimetable(catalog, SATURDAY, { signal: AbortSignal.abort() }),
         ).rejects.toMatchObject({ name: "AbortError" });
         expect(requests).toEqual([]);
     });
@@ -582,10 +578,10 @@ describe("the published RTD timetable", () => {
         "at 12:15 a.m. on %s rides the last trips of %s",
         async (date, previous) => {
             const day = serviceDay(catalog, date);
-            const window = { departureMinutes: 15, hidingMinutes: 60 };
+            const window = suggestionWindow(15, 60);
             const reached = reachableStops(
-                await loadTimetable(catalog, day, undefined, window),
-                { origin: UNION, ...window },
+                await loadTimetable(catalog, day, { window }),
+                { origin: UNION, departureMinutes: 15, hidingMinutes: 60 },
             );
             const lastTrips = reachableStops(
                 await loadTimetable(catalog, serviceDay(catalog, previous)),

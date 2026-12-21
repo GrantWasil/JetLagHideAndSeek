@@ -3,6 +3,8 @@ import type { DayStop } from "@/live/transit";
 
 const METERS_PER_MILE = 1609.344;
 const METERS_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
+const START_DELAYS = [5, 10, 15];
+
 const MAX_HUBS = 16;
 const HUB_METERS = 350;
 const TRANSFER_ROUTE_COUNT = 3;
@@ -122,6 +124,16 @@ function pickHubs(places: readonly Place[], connections: number[]): DayStop[] {
         }
     }
     return hubs;
+}
+
+export function suggestionWindow(
+    departureMinutes: number,
+    hidingMinutes: number,
+) {
+    return {
+        startMinute: departureMinutes,
+        endMinute: departureMinutes + hidingMinutes + Math.max(...START_DELAYS),
+    };
 }
 
 function sampleTrips(
@@ -290,7 +302,7 @@ export function suggestStops(input: SuggestionInput, reach: Reach): Suggestion {
     } else if (reachable.length > limit) {
         // Keep the requested departure mandatory and give it twice the weight of a later one.
         for (const option of reachable) option.trips |= 2;
-        for (const [i, delay] of [5, 10, 15].entries()) {
+        for (const [i, delay] of START_DELAYS.entries()) {
             const departureMinutes = start.departureMinutes + delay;
             measure({ origin: start.stop, departureMinutes }, i + 2, reachable);
         }

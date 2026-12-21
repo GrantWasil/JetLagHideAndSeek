@@ -251,14 +251,22 @@ function runsOn(service: Service, date: string, weekday: number): boolean {
     );
 }
 
-export function serviceDay(catalog: Catalog, date: string): ServiceDay {
-    if (catalog.currentDay?.date === date) return catalog.currentDay;
+export function scheduledServices(catalog: Catalog, date: string) {
     const problem = dateProblem(catalog, date);
     if (problem) throw new RangeError(`${problem}: ${date}`);
     const weekday = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
     const active = catalog.services.map((service) =>
         runsOn(service, date, weekday),
     );
+    const serviceIds = catalog.services
+        .filter((_, i) => active[i])
+        .map((service) => service.id);
+    return { active, serviceIds };
+}
+
+export function serviceDay(catalog: Catalog, date: string): ServiceDay {
+    if (catalog.currentDay?.date === date) return catalog.currentDay;
+    const { active, serviceIds } = scheduledServices(catalog, date);
     const setActive = catalog.serviceSets.map((set) =>
         set.some((i) => active[i]),
     );
@@ -278,9 +286,7 @@ export function serviceDay(catalog: Catalog, date: string): ServiceDay {
     }
     const day = {
         date,
-        serviceIds: catalog.services
-            .filter((_, i) => active[i])
-            .map((service) => service.id),
+        serviceIds,
         stops,
         routes: catalog.routes.filter((route) => routeIds.has(route.id)),
     };
