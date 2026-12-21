@@ -1,5 +1,8 @@
+import { act, createElement, useState } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import type { GameApi } from "@/live/client";
 import {
     disableNotifications,
     enableNotifications,
@@ -9,6 +12,8 @@ import {
     onLiveRefresh,
     registerLiveServiceWorker,
 } from "@/live/notifications";
+import type { Prefs } from "@/live/session/store";
+import { type Alerts, useAlerts } from "@/live/session/useAlerts";
 
 const IPHONE =
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
@@ -69,13 +74,13 @@ function install(device: Device = {}) {
             : fakeSubscription(device.existingKey);
     const created = fakeSubscription(Buffer.from(SERVER_KEY, "base64url"));
     let subscribed = existing;
-    let subscribeAnswered: Promise<void> = Promise.resolve();
+    const stalls: Promise<void>[] = [];
     const pushManager = {
         getSubscription: vi.fn(async () => subscribed),
         subscribe: vi.fn(async (options: PushSubscriptionOptionsInit) => {
             log.push("subscribe");
             expect(options.userVisibleOnly).toBe(true);
-            await subscribeAnswered;
+            await stalls.shift();
             subscribed = created;
             return created;
         }),
@@ -137,7 +142,7 @@ function install(device: Device = {}) {
         created,
         stallSubscribe: () => {
             const subscribe = later();
-            subscribeAnswered = subscribe.promise;
+            stalls.push(subscribe.promise);
             return subscribe.answer;
         },
         dispatch: (data: unknown) =>
@@ -316,12 +321,25 @@ describe("a browser that stops answering after the player decides", () => {
         vi.useFakeTimers();
     });
 
-    test("a stalled subscribe reports an error after 20 seconds and never saves the late subscription", async () => {
+    test("a subscription as slow as a measured Google one (23.7 seconds) turns alerts on", async () => {
         const env = install({ permission: "granted" });
         const answer = env.stallSubscribe();
         const save = vi.fn(async () => undefined);
         const attempt = track(enableNotifications(SERVER_KEY, save));
-        await vi.advanceTimersByTimeAsync(19_999);
+        await vi.advanceTimersByTimeAsync(23_657);
+        answer();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(attempt.value).toBe("on");
+        expect(save).toHaveBeenCalledExactlyOnceWith(SUBSCRIPTION_JSON);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test("a stalled subscribe reports an error after a minute and never saves the late subscription", async () => {
+        const env = install({ permission: "granted" });
+        const answer = env.stallSubscribe();
+        const save = vi.fn(async () => undefined);
+        const attempt = track(enableNotifications(SERVER_KEY, save));
+        await vi.advanceTimersByTimeAsync(59_999);
         expect(attempt.value).toBeUndefined();
         await vi.advanceTimersByTimeAsync(1);
         expect(attempt.value).toBe("error");
@@ -337,7 +355,7 @@ describe("a browser that stops answering after the player decides", () => {
         const answer = env.stallSubscribe();
         const save = vi.fn(async () => undefined);
         const first = track(enableNotifications(SERVER_KEY, save));
-        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.advanceTimersByTimeAsync(60_000);
         expect(first.value).toBe("error");
         answer();
         await vi.advanceTimersByTimeAsync(100_000);
@@ -349,21 +367,20 @@ describe("a browser that stops answering after the player decides", () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
-    test("retrying while the browser is still subscribing waits for that subscription instead of asking again", async () => {
+    test("retrying after a timeout succeeds while the first request still hangs, and its late answer saves nothing", async () => {
         const env = install({ permission: "granted" });
-        const answer = env.stallSubscribe();
+        const answerFirst = env.stallSubscribe();
         const save = vi.fn(async () => undefined);
         const first = track(enableNotifications(SERVER_KEY, save));
-        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.advanceTimersByTimeAsync(60_000);
         expect(first.value).toBe("error");
         const retry = track(enableNotifications(SERVER_KEY, save));
-        await vi.advanceTimersByTimeAsync(5_000);
-        expect(retry.value).toBeUndefined();
-        answer();
         await vi.advanceTimersByTimeAsync(0);
         expect(retry.value).toBe("on");
-        expect(env.pushManager.subscribe).toHaveBeenCalledOnce();
         expect(save).toHaveBeenCalledExactlyOnceWith(SUBSCRIPTION_JSON);
+        answerFirst();
+        await vi.advanceTimersByTimeAsync(100_000);
+        expect(save).toHaveBeenCalledOnce();
         expect(vi.getTimerCount()).toBe(0);
     });
 
@@ -373,14 +390,13 @@ describe("a browser that stops answering after the player decides", () => {
         env.serviceWorker.ready = ready.promise.then(() => env.registration);
         const save = vi.fn(async () => undefined);
         const first = track(enableNotifications(SERVER_KEY, save));
-        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.advanceTimersByTimeAsync(60_000);
         expect(first.value).toBe("error");
         expect(vi.getTimerCount()).toBe(0);
         ready.answer();
         const retry = track(enableNotifications(SERVER_KEY, save));
         await vi.advanceTimersByTimeAsync(0);
         expect(retry.value).toBe("on");
-        expect(env.pushManager.subscribe).toHaveBeenCalledOnce();
         expect(save).toHaveBeenCalledExactlyOnceWith(SUBSCRIPTION_JSON);
     });
 
@@ -417,6 +433,197 @@ describe("a browser that stops answering after the player decides", () => {
         expect(status.value).toBe("error");
         expect(vi.getTimerCount()).toBe(0);
         found.answer();
+    });
+});
+
+const INVITE = {
+    gameId: "0b6f1c2e-6a59-4c1f-9d7e-3a2b1c0d9e8f",
+    token: `${"A".repeat(42)}A`,
+};
+const DEVICE = "6a591c2e-0b6f-4c1f-9d7e-3a2b1c0d9e8f";
+
+function openPhone(start: Prefs) {
+    const listeners = new Map<string, Set<() => void>>();
+    const page = {
+        visibilityState: "visible",
+        activeElement: null,
+        addEventListener: (type: string, listener: () => void) =>
+            listeners.set(
+                type,
+                (listeners.get(type) ?? new Set()).add(listener),
+            ),
+        removeEventListener: (type: string, listener: () => void) =>
+            listeners.get(type)?.delete(listener),
+    };
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("window", { ...window, HTMLIFrameElement: class {} });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const saved = { value: true, at: 0, ok: true } as const;
+    const api = {
+        subscribe: vi.fn(async () => saved),
+        unsubscribe: vi.fn(async () => saved),
+    };
+    let prefs = start;
+    let alerts!: Alerts;
+    let show!: (prefs: Prefs) => void;
+    const savePrefs = (next: Prefs) => {
+        prefs = next;
+        show(next);
+    };
+    function Phone() {
+        const [current, setCurrent] = useState(start);
+        show = setCurrent;
+        alerts = useAlerts(
+            api as unknown as GameApi,
+            INVITE,
+            SERVER_KEY,
+            current,
+            savePrefs,
+        );
+        return null;
+    }
+    const root = createRoot({
+        nodeType: 1,
+        tagName: "DIV",
+        namespaceURI: "http://www.w3.org/1999/xhtml",
+        ownerDocument: page,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+    } as unknown as Element);
+    const step = (work: () => void) =>
+        act(async () => {
+            work();
+            await vi.advanceTimersByTimeAsync(0);
+        });
+    return {
+        api,
+        prefs: () => prefs,
+        state: () => alerts.state,
+        open: () => step(() => root.render(createElement(Phone))),
+        turnOn: () => step(() => alerts.turnOn()),
+        turnOff: () => step(() => alerts.turnOff()),
+        rename: (name: string) => step(() => savePrefs({ ...prefs, name })),
+        comeBack: () =>
+            step(() => listeners.get("visibilitychange")?.forEach((l) => l())),
+        leave: () => step(() => root.unmount()),
+        wait: (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms)),
+    };
+}
+
+describe("useAlerts", () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+    });
+
+    test("opening a game with alerts on re-registers this phone without asking again", async () => {
+        const env = install({
+            permission: "granted",
+            existingKey: Buffer.from(SERVER_KEY, "base64url"),
+        });
+        const phone = openPhone({ deviceId: DEVICE, alerts: true });
+        await phone.open();
+        expect(phone.state()).toBe("on");
+        expect(phone.api.subscribe).toHaveBeenCalledExactlyOnceWith(
+            INVITE,
+            DEVICE,
+            SUBSCRIPTION_JSON,
+        );
+        expect(env.requestPermission).not.toHaveBeenCalled();
+    });
+
+    test("leaving the game before the browser subscribes never saves the subscription or turns alerts back on", async () => {
+        const env = install();
+        const answer = env.stallSubscribe();
+        const phone = openPhone({ deviceId: DEVICE, alerts: false });
+        await phone.open();
+        await phone.turnOn();
+        expect(env.requestPermission).toHaveBeenCalledOnce();
+        await phone.leave();
+        answer();
+        await phone.wait(100_000);
+        expect(phone.api.subscribe).not.toHaveBeenCalled();
+        expect(phone.prefs()).toEqual({ deviceId: DEVICE, alerts: false });
+    });
+
+    test("leaving the game while the subscription is being saved keeps alerts off on this phone", async () => {
+        install({ permission: "granted" });
+        const phone = openPhone({ deviceId: DEVICE, alerts: false });
+        await phone.open();
+        const stored = later();
+        phone.api.subscribe.mockImplementationOnce(async () => {
+            await stored.promise;
+            return { ok: true, value: true, at: 0 };
+        });
+        await phone.turnOn();
+        await phone.leave();
+        stored.answer();
+        await phone.wait(0);
+        expect(phone.prefs()).toEqual({ deviceId: DEVICE, alerts: false });
+    });
+
+    test("leaving the game while alerts re-register never saves the subscription again", async () => {
+        const env = install({ permission: "granted" });
+        const answer = env.stallSubscribe();
+        const phone = openPhone({ deviceId: DEVICE, alerts: true });
+        await phone.open();
+        expect(phone.state()).toBe("working");
+        await phone.leave();
+        answer();
+        await phone.wait(100_000);
+        expect(phone.api.subscribe).not.toHaveBeenCalled();
+    });
+
+    test("a name changed while alerts turn on is kept", async () => {
+        const env = install({ permission: "granted" });
+        const answer = env.stallSubscribe();
+        const phone = openPhone({ deviceId: DEVICE, alerts: false });
+        await phone.open();
+        await phone.turnOn();
+        await phone.rename("Ana");
+        answer();
+        await phone.wait(0);
+        expect(phone.state()).toBe("on");
+        expect(phone.prefs()).toEqual({
+            deviceId: DEVICE,
+            name: "Ana",
+            alerts: true,
+        });
+    });
+
+    test("coming back to the game while alerts turn on keeps waiting for that request", async () => {
+        const env = install({ permission: "granted" });
+        const answer = env.stallSubscribe();
+        const phone = openPhone({ deviceId: DEVICE, alerts: false });
+        await phone.open();
+        await phone.turnOn();
+        await phone.comeBack();
+        expect(phone.state()).toBe("working");
+        answer();
+        await phone.wait(0);
+        expect(phone.state()).toBe("on");
+        expect(phone.api.subscribe).toHaveBeenCalledOnce();
+    });
+
+    test("coming back while alerts turn off never saves the subscription again", async () => {
+        install({
+            permission: "granted",
+            existingKey: Buffer.from(SERVER_KEY, "base64url"),
+        });
+        const phone = openPhone({ deviceId: DEVICE, alerts: true });
+        await phone.open();
+        const removed = later();
+        phone.api.unsubscribe.mockImplementationOnce(async () => {
+            await removed.promise;
+            return { ok: true, value: true, at: 0 };
+        });
+        await phone.turnOff();
+        await phone.wait(61_000);
+        await phone.comeBack();
+        removed.answer();
+        await phone.wait(0);
+        expect(phone.state()).toBe("off");
+        expect(phone.prefs()).toEqual({ deviceId: DEVICE, alerts: false });
+        expect(phone.api.subscribe).toHaveBeenCalledOnce();
     });
 });
 
