@@ -33,6 +33,22 @@ async function waitForBoard(page: Page) {
     return (await response.json()) as Board;
 }
 
+test("setup loads the stop catalog while EasyPrivacy blocks every address containing /rtd.js", async ({
+    page,
+}) => {
+    await page.route(
+        (url) => url.href.includes("/rtd.js"),
+        (route) => route.abort("blockedbyclient"),
+    );
+    await stubTiles(page);
+    await page.goto("/");
+    await expect(create(page)).toBeVisible();
+    await page.getByLabel("Game date").fill("2026-12-26");
+    await page.getByRole("radio", { name: "Small" }).check();
+    await create(page).click();
+    await expect(page.getByRole("alertdialog")).toContainText("31 stops");
+});
+
 test("a second phone without storage can paste its link and see the same custom service day", async ({
     page,
     browser,
