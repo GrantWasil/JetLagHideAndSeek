@@ -1,21 +1,21 @@
-# Denver Hide & Seek on game day
+# Denver Hide & Seek guide
 
-**Try a one-minute practice game first.** On each team's phone, turn on alerts, lock the screen and check that a question or answer reaches it. Send a photo from each phone, try a map question, confirm a catch and swap roles. Make a fresh game with the real hiding time afterward.
+**Try a one-minute practice game first.** Have everyone turn on alerts. Lock the receiving phone while the other team sends a question or answer. Check that an alert arrives. Send a photo from each phone, try a map question, confirm a catch and swap roles. Make a fresh game with the real hiding time afterward.
 
 ## Choose a board
 
-On **Game**, select the size and Denver date. Tap the arrow by the stop count for more room.
+On **Game**, select the size and Denver date. Tap the arrow by the stop count for more room. The area and stop ranges below are suggestions.
 
-| Size   |  Suggested area | Suggested stops | Hiding time | Starting selection                           |
-| ------ | --------------: | --------------: | ----------: | -------------------------------------------- |
-| Small  |    10–100 sq mi |          30–100 |      30 min | Central Denver rail                          |
-| Medium | 100–1,000 sq mi |         100–500 |      60 min | Previous Denver border, rail and bus route 0 |
+| Size   | Area (mi²) |   Stops | Hiding time | Routes       |
+| ------ | ---------: | ------: | ----------: | ------------ |
+| Small  |     10–100 |  30–100 |      30 min | Rail         |
+| Medium |  100–1,000 | 100–500 |      60 min | Rail + bus 0 |
 
 For December 21, 2026 through January 4, 2027, the schedule gives these starting options.
 
-- **Small** has 31 stations in 99.9 sq mi. Removing two stations puts you below the suggested count. Expanding the border can put you over the suggested area.
+- **Small** covers central Denver with 31 rail stations in 99.9 sq mi. Removing two stations puts you below the suggested count. Expanding the border can put you over the suggested area.
 - **Small plus FreeRide** uses the same border. Go to **Routes**, search for **FreeRide** and check **16th Street FreeRide**. That adds 36 bus stops for a total of 67. Many are close together. Check the direction on the stop you choose.
-- **Medium** has 62 rail stations and 70 bus stops in 672.3 sq mi. Review Jefferson CO Government-Golden Station. Part of its quarter-mile zone crosses the border.
+- **Medium** uses the previous Denver border with 62 rail stations and 70 bus stops in 672.3 sq mi. Review Jefferson CO Government-Golden Station. Part of its quarter-mile zone crosses the border.
 
 Use **Border** to draw or edit the outline, **Routes** to choose lines and **Stops** to exclude or restore individual stops. The center of a stop must be on or inside the border. A zone can extend past it. Size warnings are advisory. Check how far someone can travel from your actual starting point.
 
