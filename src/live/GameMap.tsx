@@ -410,9 +410,11 @@ function apart(a: Box, b: Box): boolean {
 function PointLabels({
     points,
     root,
+    missingStreets,
 }: {
     points: NonNullable<GameMapProps["points"]>;
     root: RefObject<HTMLDivElement | null>;
+    missingStreets: boolean;
 }) {
     const map = useMap();
 
@@ -500,7 +502,7 @@ function PointLabels({
             map.off("moveend resize", arrange);
             for (const { tip } of labels) tip.remove();
         };
-    }, [map, points, root]);
+    }, [map, points, root, missingStreets]);
 
     return null;
 }
@@ -676,7 +678,13 @@ export function GameMap({
                         }}
                     />
                 ))}
-                {points ? <PointLabels points={points} root={root} /> : null}
+                {points ? (
+                    <PointLabels
+                        points={points}
+                        root={root}
+                        missingStreets={missingStreets}
+                    />
+                ) : null}
                 <ViewKeeper
                     bounds={bounds}
                     editingBorder={editingBorder}
