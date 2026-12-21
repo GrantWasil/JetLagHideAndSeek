@@ -37,6 +37,7 @@ import {
     createOperation,
     createReview,
     prepareAction,
+    rememberTeam,
 } from "@/live/session/operations";
 import { Page } from "@/live/session/Page";
 import {
@@ -500,13 +501,12 @@ function GameScreen(props: GameScreenProps) {
 
     useEffect(() => {
         if (!team || !random) return;
-        store.saveInvite(invite);
-        store.forgetCreation(invite.gameId);
+        rememberTeam(store, api, invite, team);
         const existing = store.prefs(invite.gameId, team);
         const next = existing ?? { deviceId: randomId(random), alerts: false };
         if (!existing) store.savePrefs(invite.gameId, team, next);
         setPrefs(next);
-    }, [team, invite, store, random]);
+    }, [team, invite, store, api, random]);
 
     const isReady = ready !== null;
     useEffect(() => {

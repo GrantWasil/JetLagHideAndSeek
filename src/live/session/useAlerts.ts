@@ -30,7 +30,7 @@ export function useAlerts(
     savePrefs: (prefs: Prefs) => void,
 ): Alerts {
     const [state, setState] = useState<AlertState>("working");
-    const synced = useRef(0);
+    const synced = useRef(-Infinity);
     const deviceId = prefs?.deviceId;
     const wanted = prefs?.alerts === true;
 
@@ -61,6 +61,7 @@ export function useAlerts(
                 Notification.permission === "granted"
             ) {
                 synced.current = performance.now();
+                setState("working");
                 void enableNotifications(serverKey, save).then(settle);
             } else {
                 void notificationStatus().then(settle);

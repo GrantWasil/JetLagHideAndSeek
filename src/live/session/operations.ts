@@ -2,16 +2,42 @@ import {
     type Action,
     actionSchema,
     type CreateRequest,
+    type Invite,
     MAX_PHOTO_BASE64_LENGTH,
 } from "@/live/api";
 import type { Setup } from "@/live/board";
 import { failureText, type GameApi } from "@/live/client";
-import { MAX_COMMAND_BYTES, type TeamView } from "@/live/protocol";
+import { MAX_COMMAND_BYTES, type TeamId, type TeamView } from "@/live/protocol";
 import type { CommandBody, Review } from "@/live/screen";
 import type { GameSession } from "@/live/session";
 
 import type { Operation } from "./confirm";
+import { sameInvite } from "./invite";
 import type { Store } from "./store";
+
+export function rememberTeam(
+    store: Store,
+    api: Pick<GameApi, "unsubscribe">,
+    invite: Invite,
+    team: TeamId,
+) {
+    const previous = store.savedInvite();
+    if (previous && !sameInvite(previous, invite)) {
+        for (const id of ["a", "b"] as const) {
+            if (previous.gameId === invite.gameId && id === team) continue;
+            const prefs = store.prefs(previous.gameId, id);
+            if (prefs?.alerts) {
+                store.savePrefs(previous.gameId, id, {
+                    ...prefs,
+                    alerts: false,
+                });
+                void api.unsubscribe(previous, prefs.deviceId);
+            }
+        }
+    }
+    store.saveInvite(invite);
+    store.forgetCreation(invite.gameId);
+}
 
 export function prepareAction(
     view: TeamView,

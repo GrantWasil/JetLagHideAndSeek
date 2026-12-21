@@ -182,6 +182,17 @@ describe("notificationStatus", () => {
 });
 
 describe("enableNotifications", () => {
+    test("refreshing an existing subscription never asks permission again", async () => {
+        const env = install({
+            permission: "granted",
+            existingKey: Buffer.from(SERVER_KEY, "base64url"),
+        });
+        const save = vi.fn(async () => undefined);
+        expect(await enableNotifications(SERVER_KEY, save)).toBe("on");
+        expect(env.requestPermission).not.toHaveBeenCalled();
+        expect(save).toHaveBeenCalledWith(SUBSCRIPTION_JSON);
+    });
+
     test("loading the module asks for nothing", async () => {
         const env = install();
         vi.resetModules();

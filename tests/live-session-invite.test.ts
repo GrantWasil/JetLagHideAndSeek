@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { createRequestSchema, gameIdSchema, tokenSchema } from "@/live/api";
 import {
@@ -11,6 +11,7 @@ import {
     randomToken,
     teamInvites,
 } from "@/live/session/invite";
+import { rememberTeam } from "@/live/session/operations";
 import { openStore } from "@/live/session/store";
 
 import { invites, setup } from "./live-session-fixtures";
@@ -170,6 +171,30 @@ describe("saved links", () => {
         expect(creator.tabCreation()).toBeNull();
         expect(another.tabCreation()).toEqual(second);
         expect(openStore(local, null).savedCreation()).toEqual(second);
+    });
+
+    test("changing teams retires the old alerts and preserves the new team's settings", () => {
+        const store = openStore(memory(), memory());
+        const unsubscribe = vi.fn(async () => ({
+            ok: true as const,
+            value: true as const,
+            at: 0,
+        }));
+        const a = { deviceId: crypto.randomUUID(), name: "A", alerts: true };
+        const b = { deviceId: crypto.randomUUID(), name: "B", alerts: true };
+        store.saveInvite(invites.a);
+        store.savePrefs(gameId, "a", a);
+        store.savePrefs(gameId, "b", b);
+        rememberTeam(store, { unsubscribe }, invites.a, "a");
+        expect(unsubscribe).not.toHaveBeenCalled();
+        rememberTeam(store, { unsubscribe }, invites.b, "b");
+        expect(unsubscribe).toHaveBeenCalledExactlyOnceWith(
+            invites.a,
+            a.deviceId,
+        );
+        expect(store.prefs(gameId, "a")).toEqual({ ...a, alerts: false });
+        expect(store.prefs(gameId, "b")).toEqual(b);
+        expect(store.savedInvite()).toEqual(invites.b);
     });
 
     test("leaving forgets only the link that was left", () => {

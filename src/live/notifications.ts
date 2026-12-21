@@ -93,7 +93,10 @@ export async function enableNotifications(
     const support = notificationSupport();
     if (support !== "supported") return support;
     try {
-        const permission = await Notification.requestPermission();
+        const permission =
+            Notification.permission === "default"
+                ? await Notification.requestPermission()
+                : Notification.permission;
         if (permission === "denied") return "denied";
         if (permission !== "granted") return "off";
         const registration = await registerLiveServiceWorker();
