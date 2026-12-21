@@ -1,5 +1,13 @@
 # Jet Lag The Game: Hide and Seek Map Generator
 
+## Denver live game
+
+Start with the [game day guide](docs/game-day.md) to choose a date, set up a Small or Medium map, and invite both teams. Each player can try questions privately and follow the same round on their phone.
+
+See [local testing and deployment](docs/live-development.md), [Denver map data](docs/denver-geography.md), and [how shared rounds work](docs/adr/0014-live-denver-rounds.md).
+
+## Standalone map
+
 A tool to trivially generate interactive maps for viewing hiding possibilities in Jet Lag The Game's Hide and Seek. So far, the following questions have been implemented (see https://github.com/taibeled/JetLagHideAndSeek/issues/9 for more):
 
 - Radius
