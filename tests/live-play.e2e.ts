@@ -809,3 +809,44 @@ test("blank and long custom place names never leave an empty or cut-off label", 
     expect(labels.problems).toEqual([]);
     expect(labels.names).not.toContain(names[0]);
 });
+
+test("a street map that fails after the labels are placed keeps them clear of the retry button", async ({
+    page,
+}) => {
+    let fail = () => {};
+    const failing = new Promise<void>((resolve) => (fail = resolve));
+    await page.route("https://tile.openstreetmap.org/**", async (route) => {
+        await failing;
+        await route.abort();
+    });
+    await page.goto("/?team=b", { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".play")).toBeVisible();
+    await act(page, "a", { type: "start" });
+    await tab(page, "Plan");
+    await expect(
+        page.getByRole("group", { name: "Preview an answer" }),
+    ).toBeVisible();
+    const map = page.locator(".game-map__leaflet");
+    const box = await map.boundingBox();
+    if (!box) throw new Error("no map");
+    await map.click({ position: { x: 96, y: box.height - 13 } });
+    const pin = page.locator(".leaflet-marker-pane path");
+    const labels = await settledLabels(page);
+    expect(labels.problems).toEqual([]);
+    expect(labels.names).toContain("Center");
+    const placed = await pin.boundingBox();
+
+    fail();
+    const retry = page.getByRole("button", { name: "Retry street map" });
+    await expect(retry).toBeVisible();
+    expect((await settledLabels(page)).problems).toEqual([]);
+    expect(await pin.boundingBox()).toEqual(placed);
+
+    await page.unroute("https://tile.openstreetmap.org/**");
+    await page.route("https://tile.openstreetmap.org/**", (route) =>
+        route.fulfill({ contentType: "image/png", body: TILE }),
+    );
+    await retry.click();
+    await expect(retry).toBeHidden();
+    expect((await settledLabels(page)).names).toContain("Center");
+});
