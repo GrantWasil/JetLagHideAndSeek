@@ -415,23 +415,6 @@
     padding-top: 4px;
 }
 
-.play-glyph {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    margin-top: 3px;
-}
-
-.play-glyph .is-rail {
-    fill: var(--ink);
-    stroke: #ffffff;
-}
-
-.play-glyph .is-bus {
-    fill: var(--primary);
-    stroke: #ffffff;
-}
-
 .play-stop {
     display: flex;
     gap: 10px;
@@ -1052,47 +1035,4 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-}
-
-.play-stop-card {
-    position: absolute;
-    left: max(12px, env(safe-area-inset-left));
-    right: max(64px, env(safe-area-inset-right));
-    bottom: 28px;
-    z-index: 1000;
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    max-width: 420px;
-    padding: 10px 6px 10px 14px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
-    box-shadow: var(--shadow);
-}
-
-.play-stop-card > div {
-    flex: 1;
-    min-width: 0;
-}
-
-.play-stop-card h2 {
-    font-size: 1rem;
-    overflow-wrap: anywhere;
-}
-
-.play-stop-card p {
-    font-size: 0.875rem;
-    color: var(--muted);
-}
-
-.play-stop-card .icon-button {
-    flex: none;
-    border-color: transparent;
-}
-
-@container (height < 150px) {
-    .play-stop-card {
-        display: none;
-    }
 }

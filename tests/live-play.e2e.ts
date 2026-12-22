@@ -4,6 +4,14 @@ import { expect, type Page, test } from "@playwright/test";
 
 import type { CommandBody } from "@/live/screen";
 
+import {
+    expectWholeLine,
+    linePath,
+    markAt,
+    tapPlace,
+    W,
+} from "./live-line-map";
+
 const TILE = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN48/4TAAWYAs6Ajxp/AAAAAElFTkSuQmCC",
     "base64",
@@ -894,4 +902,115 @@ test("a street map that fails after the labels are placed keeps them clear of th
     await retry.click();
     await expect(retry).toBeHidden();
     expect((await settledLabels(page)).names).toContain("Center");
+});
+
+const stopCard = (page: Page) => page.locator(".stop-card");
+const gameSearch = (page: Page) =>
+    page.getByRole("searchbox", { name: "Find a stop in the game" });
+
+async function findInGame(page: Page, name: string) {
+    await tab(page, "Game");
+    await gameSearch(page).fill(name);
+    await page
+        .getByRole("button", { name: new RegExp(`^${name}`) })
+        .first()
+        .click();
+    await expect(stopCard(page)).toBeVisible();
+}
+
+test("seekers see a whole line with possible, ruled out and left out stops apart", async ({
+    page,
+    hasTouch,
+}) => {
+    const outside = await open(page, "b", "34241");
+    await findInGame(page, "Lakewood-Wadsworth");
+    const card = stopCard(page);
+    await expect(card).toContainText("12 of 15 stops in the game");
+    await expect(card).toContainText("3 left out");
+    await expect(card).not.toContainText("ruled out");
+    await expectWholeLine(page);
+    const star = page.getByRole("img", { name: /^Start: .*Golden Station$/ });
+    await expect(star).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await expect(gameSearch(page)).toHaveValue("Lakewood-Wadsworth");
+
+    await seekingWithQuestion(page);
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "code", code: "inside" },
+    });
+    await expect(page.locator(".play-count strong")).toHaveText("9");
+    await findInGame(page, "Lakewood-Wadsworth");
+    await expect(card.locator(".stop-status")).toHaveText(
+        "Ruled out by the answers",
+    );
+    await expect(card).toContainText("12 of 15 stops in the game");
+    await expect(card).toContainText("3 left out");
+    const [possible, ruledOut] = await card
+        .getByRole("list", { name: "Marks on this line" })
+        .getByRole("listitem")
+        .evaluateAll((items) =>
+            items.map((item) => parseInt(item.textContent ?? "")),
+        );
+    expect(possible).toBeGreaterThan(0);
+    expect(possible + ruledOut).toBe(12);
+    await expectWholeLine(page);
+    expect(await markAt(page, W.garrison)).toBe("hollow");
+    expect(await markAt(page, W.redRocks)).toBe("cross");
+    await tapPlace(page, hasTouch, W.redRocks);
+    await expect(card.locator(".stop-status")).toHaveText("Not in this game");
+    await expect(page.locator(".play-count strong")).toHaveText("9");
+
+    await tab(page, "Plan");
+    await expect(card).toHaveCount(0);
+    await expect(linePath(page)).toHaveCount(0);
+    await tapPlace(page, hasTouch, W.garrison);
+    await expect(page.locator(".play-question__text")).toContainText(
+        "Garrison Station",
+    );
+    await expect(card).toHaveCount(0);
+    expect(await sent(page)).toEqual([]);
+    expect(outside).toEqual([]);
+});
+
+test("hiders can look at a line without changing their pick or missing a question", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await tapPlace(page, hasTouch, W.garrison);
+    const picked = page.getByRole("button", {
+        name: "I'm here",
+        exact: true,
+    });
+    await expect(picked).not.toHaveAttribute("aria-disabled");
+    await expect(stopCard(page)).toHaveCount(0);
+    await expect(linePath(page)).toHaveCount(0);
+
+    await findInGame(page, "Lakewood-Wadsworth");
+    await expectWholeLine(page);
+    await tapPlace(page, hasTouch, W.golden);
+    await expect(stopCard(page).locator(".stop-status")).toHaveText(
+        "Not in this game",
+    );
+    await tab(page, "Play");
+    await expect(stopCard(page)).toHaveCount(0);
+    await picked.click();
+    await confirm(page, "Hide at Garrison Station?", "I'm here");
+
+    await tapPlace(page, hasTouch, W.lakewood);
+    await expectWholeLine(page);
+    await advance(page, HIDING_MS + 1_000);
+    await act(page, "b", { type: "ask", question: RADIUS_QUESTION });
+    await expect(page.getByRole("tab", { name: /^Play/ })).toContainText(
+        "question waiting",
+    );
+    await page.getByRole("button", { name: "Answer", exact: true }).click();
+    await expect(stopCard(page)).toHaveCount(0);
+    await expect(
+        page.getByRole("button", { name: "Send answer" }),
+    ).toBeInViewport();
 });

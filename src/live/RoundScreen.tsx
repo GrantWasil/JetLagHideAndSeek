@@ -16,6 +16,7 @@ import {
 import type { Evidence } from "@/live/analysis";
 import type { BoardStop } from "@/live/board";
 import { GameMap, type LatLng, useMapFocus } from "@/live/GameMap";
+import { type StopState, useInspection } from "@/live/inspection";
 import { AnswerForm } from "@/live/play/AnswerForm";
 import { BoardTab } from "@/live/play/BoardTab";
 import { elapsed } from "@/live/play/clock";
@@ -76,6 +77,8 @@ import {
     type Question,
 } from "@/live/protocol";
 import type { CommandBody, Review, RoundScreenProps } from "@/live/screen";
+import { StopCard } from "@/live/StopCard";
+import type { TransitStop } from "@/live/transit";
 
 type Tab = "play" | "plan" | "history" | "game";
 
@@ -85,6 +88,13 @@ const TABS: { id: Tab; label: string }[] = [
     { id: "history", label: "History" },
     { id: "game", label: "Game" },
 ];
+
+type RoundStopState = Exclude<StopState, "excluded">;
+const STATUS_TEXT: Record<RoundStopState, string> = {
+    in: "Still possible",
+    ruledOut: "Ruled out by the answers",
+    out: "Not in this game",
+};
 
 const StableMap = memo(GameMap);
 
@@ -125,7 +135,6 @@ export function RoundScreen({
     const [tab, setTab] = useState<Tab>("play");
     const [expanded, setExpanded] = useState(false);
     const [plan, dispatchPlan] = useReducer(reducePlan, board, initialPlan);
-    const [inspectId, setInspectId] = useState<string>();
     const [candidateId, setCandidateId] = useState<string>();
     const [focusRequest, focusOn] = useMapFocus();
     const [shown, setShown] = useState<Shown>();
@@ -309,27 +318,43 @@ export function RoundScreen({
     const zoneId = hider
         ? (lock?.stationId ?? (picking ? candidateId : undefined))
         : undefined;
-    const selectedId = inspectId ?? zoneId;
-    const inspected = inspectId ? atlas.stopById.get(inspectId) : undefined;
+    const stateOf = useCallback(
+        (id: string): RoundStopState => {
+            if (possibleIds.has(id)) return "in";
+            return atlas.stopById.has(id) ? "ruledOut" : "out";
+        },
+        [possibleIds, atlas],
+    );
+    const inspection = useInspection({
+        feedVersion: board.feedVersion,
+        date: board.setup.date,
+        stopById: atlas.stopById,
+        routeById: routes,
+        stateOf,
+        scope: picking ? "pick" : tab,
+    });
+    const { stop: inspected, line } = inspection;
+    const inspecting = useRef(false);
+    inspecting.current = inspected !== undefined;
     const candidate = candidateId ? atlas.stopById.get(candidateId) : undefined;
     const lockStop = lock ? atlas.stopById.get(lock.stationId) : undefined;
 
     const placePin = (pin: Pin) =>
         dispatchPlan({ type: "edit", action: { type: "pin", pin } });
 
+    const inspect = useStable((stop: TransitStop, zoomIn?: boolean) => {
+        inspection.inspect(stop);
+        setExpanded(false);
+        focusOn({ ...stop, keepZoom: !zoomIn });
+    });
     const onStop = useStable((stop: BoardStop) => {
-        if (tab === "plan") {
-            placePin(stopPin(stop));
-        } else if (picking) {
-            setCandidateId(stop.id);
-            setInspectId(undefined);
-        } else {
-            setInspectId(stop.id);
-        }
+        if (tab === "plan") placePin(stopPin(stop));
+        else if (picking) setCandidateId(stop.id);
+        else inspect(stop);
     });
     const onPoint = useStable((point: LatLng) => {
         if (tab !== "plan") {
-            setInspectId(undefined);
+            if (!line) inspection.close();
             return;
         }
         if (needsStop(plan.draft) && plan.draft.target === "point") {
@@ -353,7 +378,7 @@ export function RoundScreen({
                 ? stopPin(stop)
                 : { lat: found.lat, lng: found.lng, label: "Your location" },
         );
-        focusOn(found);
+        if (!inspecting.current) focusOn(found);
     });
 
     const blocked = !connected
@@ -527,6 +552,7 @@ export function RoundScreen({
 
     const openNotice = (notice: RoundNotice) => {
         setLatest(null);
+        inspection.close();
         if (notice.kind === "answered" && hider) {
             setTab("history");
             if (notice.seq)
@@ -575,10 +601,17 @@ export function RoundScreen({
 
     const photoSet = useMemo(() => new Set(photoIds), [photoIds]);
     const count = possibleIds.size;
-    const alert = hider && pending !== undefined && tab !== "play";
+    const alert =
+        hider &&
+        pending !== undefined &&
+        (tab !== "play" || inspected !== undefined);
 
     return (
-        <div className="play" data-expanded={expanded ? "" : undefined}>
+        <div
+            className="play"
+            data-expanded={expanded ? "" : undefined}
+            data-inspecting={inspected ? "" : undefined}
+        >
             <TopBar
                 view={view}
                 now={now}
@@ -591,7 +624,7 @@ export function RoundScreen({
                         boundary={board.setup.boundary}
                         stops={board.stops}
                         possibleIds={possibleIds}
-                        selectedId={selectedId}
+                        selectedId={inspected?.id ?? zoneId}
                         radiusMiles={radiusMiles}
                         onStop={onStop}
                         onPoint={onPoint}
@@ -599,37 +632,11 @@ export function RoundScreen({
                         start={board.startStop}
                         circles={shapes.circles}
                         lines={shapes.lines}
+                        line={line}
+                        onLineStop={inspect}
                         preview={tab === "plan" && mapQuestion !== undefined}
                         focusRequest={focusRequest}
                     />
-                    {inspected ? (
-                        <section
-                            className="play-stop-card"
-                            aria-label={`Stop: ${inspected.name}`}
-                        >
-                            <div>
-                                <h2>{inspected.name}</h2>
-                                <p>{stopMeta(inspected, routes)}</p>
-                                <p className="play-muted small">
-                                    {possibleIds.has(inspected.id)
-                                        ? trialShown
-                                            ? "Still possible with your trials"
-                                            : "Still possible"
-                                        : trialShown
-                                          ? "Ruled out by your trials"
-                                          : "Ruled out by the answers"}
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                className="icon-button"
-                                aria-label="Close stop details"
-                                onClick={() => setInspectId(undefined)}
-                            >
-                                <X aria-hidden size={18} />
-                            </button>
-                        </section>
-                    ) : null}
                 </div>
                 <aside className="play-panel" data-tab={tab} aria-label="Round">
                     <div className="play-head">
@@ -729,7 +736,10 @@ export function RoundScreen({
                                     aria-selected={tab === item.id}
                                     aria-controls="play-tabpanel"
                                     tabIndex={tab === item.id ? 0 : -1}
-                                    onClick={() => setTab(item.id)}
+                                    onClick={() => {
+                                        setTab(item.id);
+                                        inspection.close();
+                                    }}
                                     onKeyDown={onTabKey}
                                 >
                                     {item.label}
@@ -763,6 +773,21 @@ export function RoundScreen({
                             </p>
                         ) : null}
                     </div>
+                    {inspected ? (
+                        <StopCard
+                            stop={inspected}
+                            inspection={inspection}
+                            routeById={routes}
+                            status={
+                                <p
+                                    className={`stop-status is-${stateOf(inspected.id)}`}
+                                >
+                                    {STATUS_TEXT[stateOf(inspected.id)]}
+                                </p>
+                            }
+                            onPick={inspect}
+                        />
+                    ) : null}
                     <div
                         className="play-tabpanel"
                         id="play-tabpanel"
@@ -806,12 +831,15 @@ export function RoundScreen({
                                         locating={hideLocating}
                                         onLocate={() => {
                                             void locateHide().then((found) => {
-                                                if (found) focusOn(found);
+                                                if (
+                                                    found &&
+                                                    !inspecting.current
+                                                )
+                                                    focusOn(found);
                                             });
                                         }}
                                         onPick={(stop) => {
                                             setCandidateId(stop.id);
-                                            setInspectId(undefined);
                                             focusOn(stop);
                                         }}
                                     />
@@ -876,25 +904,19 @@ export function RoundScreen({
                                 photoIds={photoSet}
                                 loadPhoto={loadPhoto}
                                 shown={shown}
-                                onShow={(next) => {
-                                    setShown(next);
-                                    setInspectId(undefined);
-                                }}
+                                onShow={setShown}
                             />
                         ) : (
                             <BoardTab
                                 board={board}
                                 routes={routes}
-                                inspectedId={inspectId}
+                                inspectedId={inspected?.id}
                                 placesStatus={placesStatus}
                                 onRetryPlaces={retry}
-                                onInspect={(stop) => {
-                                    setInspectId(stop.id);
-                                    focusOn(stop);
-                                    setExpanded(false);
-                                }}
+                                onInspect={(stop) =>
+                                    inspect(stop, stop.routeIds.length > 1)
+                                }
                                 onShowStart={(start) => {
-                                    setInspectId(undefined);
                                     focusOn(start);
                                     setExpanded(false);
                                 }}

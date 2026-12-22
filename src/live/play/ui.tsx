@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import type { BoardStop } from "@/live/board";
+import { StopGlyph } from "@/live/StopGlyph";
 
 import { type RouteIndex, searchStops, stopMeta } from "./stops";
 
@@ -54,24 +55,6 @@ export function Action({
                 )}
             </button>
         </div>
-    );
-}
-
-export function StopGlyph({ mode }: { mode: BoardStop["mode"] }) {
-    return (
-        <svg className="play-glyph" viewBox="0 0 12 12" aria-hidden="true">
-            {mode === "rail" ? (
-                <rect
-                    x="1.5"
-                    y="1.5"
-                    width="9"
-                    height="9"
-                    className="is-rail"
-                />
-            ) : (
-                <circle cx="6" cy="6" r="4.75" className="is-bus" />
-            )}
-        </svg>
     );
 }
 
