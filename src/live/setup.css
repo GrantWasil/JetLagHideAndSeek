@@ -102,9 +102,13 @@
     min-height: 0;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 900px), (min-width: 560px) and (max-height: 520px) {
     .setup-body {
         flex-direction: row;
+    }
+
+    .setup-map {
+        --map-safe-right: 0px;
     }
 
     .setup-panel,
@@ -112,6 +116,7 @@
     .setup[data-editing] .setup-panel {
         width: 400px;
         height: auto;
+        min-height: 0;
         padding: 0;
         border-top: 0;
         border-left: 1px solid var(--line);
@@ -120,6 +125,16 @@
 
     .panel-toggle {
         display: none !important;
+    }
+}
+
+@media (min-width: 560px) and (max-height: 520px) {
+    .setup .setup-panel,
+    .setup[data-expanded] .setup-panel,
+    .setup[data-editing] .setup-panel {
+        box-sizing: content-box;
+        width: clamp(280px, 46vw, 360px);
+        padding-right: env(safe-area-inset-right);
     }
 }
 
@@ -254,6 +269,31 @@
 
 .panel-foot .primary {
     width: 100%;
+}
+
+@media (min-width: 560px) and (max-height: 520px) {
+    .panel-head {
+        padding-top: 6px;
+    }
+
+    .tabs {
+        margin-top: 0;
+    }
+
+    .panel-foot {
+        padding-block: 6px calc(6px + env(safe-area-inset-bottom));
+    }
+}
+
+@media (min-width: 560px) and (max-width: 700px) and (max-height: 520px) {
+    .tab {
+        padding: 0 3px;
+        font-size: 0.9375rem;
+    }
+
+    .tab__count {
+        display: none;
+    }
 }
 
 .foot-message {
@@ -891,14 +931,14 @@
     position: absolute;
     top: 12px;
     left: max(12px, env(safe-area-inset-left));
-    right: 72px;
+    right: 64px;
     z-index: 1000;
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 10px;
+    gap: 2px 8px;
     width: fit-content;
     margin: 0;
-    padding: 5px 10px;
+    padding: 5px 8px;
     list-style: none;
     border-radius: var(--radius);
     background: rgb(255 255 255 / 0.94);
@@ -920,7 +960,7 @@
     height: 12px;
 }
 
-@container (height < 182px) {
+@container (height < 273px) {
     .map-legend {
         display: none;
     }

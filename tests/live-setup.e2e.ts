@@ -3,8 +3,13 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import type { Setup } from "@/live/board";
-import { createBoard, MEDIUM_BOUNDARY, SMALL_BOUNDARY } from "@/live/board";
-import { parseCatalog } from "@/live/transit";
+import {
+    createBoard,
+    MEDIUM_BOUNDARY,
+    SMALL_BOUNDARY,
+    starterSetup,
+} from "@/live/board";
+import { parseCatalog, serviceDay } from "@/live/transit";
 
 const catalog = parseCatalog(
     JSON.parse(
@@ -452,6 +457,50 @@ test("excludes and restores stops from search and from the map", async ({
     await expect(card).toBeVisible();
     await expect(card.locator(".stop-status")).toHaveText(
         /In the game|Not on a chosen route/,
+    );
+});
+
+test("a gray stop can be tapped as soon as the map draws it", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await page.setViewportSize({ width: 400, height: 844 });
+    await expectWholeBorder(page);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    const view = await streetView(page);
+    expect(view.zoom).toBeGreaterThan(11.5);
+    expect(view.zoom).toBeLessThan(12);
+
+    const world = 256 * 2 ** view.zoom;
+    const fromCenter = ({ lat, lng }: { lat: number; lng: number }) => ({
+        x: ((lng + 180) / 360) * world - view.x,
+        y:
+            (0.5 -
+                Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI)) *
+                world -
+            view.y,
+    });
+    const starter = createBoard(
+        catalog,
+        starterSetup(catalog, "medium", "2026-12-21"),
+    );
+    if (!starter.ok) throw new Error(JSON.stringify(starter.issues));
+    const playing = starter.board.stops.map(fromCenter);
+    const gray = serviceDay(catalog, "2026-12-21")
+        .stops.filter((stop) => stop.routeIds.includes("15"))
+        .map(fromCenter)
+        .find(
+            ({ x, y }) =>
+                Math.hypot(x, y) < 130 &&
+                playing.every((at) => Math.hypot(at.x - x, at.y - y) > 45),
+        );
+    if (!gray) throw new Error("no gray stop near the middle of the map");
+    const map = await center(page.locator(".game-map"));
+    await tap(page, hasTouch, map.x + gray.x, map.y + gray.y);
+    await expect(page.locator(".stop-card .stop-status")).toHaveText(
+        "Not on a chosen route",
     );
 });
 
@@ -1244,7 +1293,7 @@ test("recovers a missing street map without losing stop filters", async ({
     await page.getByRole("radio", { name: "Small" }).check();
     expect(await stopCount(page)).toBe(31);
     await page.getByRole("button", { name: "Show the whole border" }).click();
-    await expectWholeBorder(page, 0.6);
+    await expectWholeBorder(page, 0.5);
     available = true;
     await retry.click();
     await expect(page.locator("img.leaflet-tile-loaded").first()).toBeVisible();

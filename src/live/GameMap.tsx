@@ -6,6 +6,7 @@ import { Maximize2, Minus, Plus, RefreshCw } from "lucide-react";
 import {
     type ReactNode,
     type RefObject,
+    useCallback,
     useEffect,
     useMemo,
     useReducer,
@@ -20,6 +21,7 @@ import {
     Polyline,
     TileLayer,
     useMap,
+    useMapEvents,
 } from "react-leaflet";
 
 import type { Ring } from "@/live/board";
@@ -67,7 +69,8 @@ const WORLD: L.LatLngTuple[] = [
     [85, 360],
     [-85, 360],
 ];
-const FIT = { padding: [20, 20] as L.PointTuple };
+const FIT_EDGE = 12;
+const FIT_GAP = 8;
 const POINT_RADIUS = 7;
 const POINT_STROKE = 2.5;
 const POINT_REACH = POINT_RADIUS + POINT_STROKE / 2;
@@ -75,6 +78,7 @@ const LABEL_OFFSET = 8;
 const LEAFLET_TOOLTIP_ARROW = 6;
 const LABEL_SPACE = 4;
 const MAP_CONTROLS = ".map-tools, .map-badge, .map-retry, .leaflet-control";
+const MAP_COVERS = `${MAP_CONTROLS}, .map-legend`;
 
 type Side = "top" | "bottom" | "right" | "left";
 const OFFSETS: Record<Side, L.PointTuple> = {
@@ -176,7 +180,7 @@ class StopTiles extends L.GridLayer {
             const distance = Math.hypot(dx, dy);
             if (distance > reach) continue;
             const dim = this.look(stop) === "dim";
-            if (dim && this.isSetup && zoom < 12) continue;
+            if (dim && this.isSetup && Math.round(zoom) < 12) continue;
             const score = distance + (dim ? reach : 0);
             if (!best || score < best.score) best = { stop, score };
         }
@@ -321,48 +325,86 @@ function StopLayer({
     return null;
 }
 
+/** Shows all of `bounds`, as large as the space beside the map's overlays allows. */
+function fitMap(map: L.Map, bounds: L.LatLngBounds) {
+    map.invalidateSize();
+    const { x: width, y: height } = map.getSize();
+    if (width === 0 || height === 0) return;
+    const frame = map.getContainer().getBoundingClientRect();
+    const edge = Math.min(FIT_EDGE, width / 4, height / 4);
+    let inset: Box = { left: edge, top: edge, right: edge, bottom: edge };
+    const covers = map
+        .getContainer()
+        .closest(".game-map")
+        ?.parentElement?.querySelectorAll(MAP_COVERS);
+    for (const cover of covers ?? []) {
+        const box = cover.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) continue;
+        const strip: Box = {
+            left: box.right - frame.left + FIT_GAP,
+            top: box.bottom - frame.top + FIT_GAP,
+            right: frame.right - box.left + FIT_GAP,
+            bottom: frame.bottom - box.top + FIT_GAP,
+        };
+        const share: Box = {
+            left: strip.left / width,
+            top: strip.top / height,
+            right: strip.right / width,
+            bottom: strip.bottom / height,
+        };
+        const side = SIDES.reduce((a, b) => (share[b] < share[a] ? b : a));
+        const next = { ...inset, [side]: Math.max(inset[side], strip[side]) };
+        const leavesRoom =
+            width - next.left - next.right > width / 3 &&
+            height - next.top - next.bottom > height / 3;
+        if (leavesRoom) inset = next;
+    }
+    map.fitBounds(bounds, {
+        paddingTopLeft: [inset.left, inset.top],
+        paddingBottomRight: [inset.right, inset.bottom],
+        animate: false,
+    });
+}
+
 function ViewKeeper({
     bounds,
     editingBorder,
     focusRequest,
+    wholeShown,
+    showWhole,
 }: {
     bounds: L.LatLngBounds;
     editingBorder: boolean;
     focusRequest?: LatLng;
+    wholeShown: RefObject<boolean>;
+    showWhole: (map: L.Map) => void;
 }) {
-    const map = useMap();
-    const shown = useRef(bounds);
+    const map = useMapEvents({
+        movestart: () => {
+            wholeShown.current = false;
+        },
+    });
+    const shown = useRef<L.LatLngBounds>(undefined);
 
     useEffect(() => {
-        let empty = map.getSize().x === 0 || map.getSize().y === 0;
+        const changed = !shown.current?.equals(bounds);
+        shown.current = bounds;
+        map.invalidateSize();
+        if (changed || (editingBorder && map.getBounds().contains(bounds)))
+            showWhole(map);
+    }, [map, bounds, editingBorder, showWhole]);
+
+    useEffect(() => {
         const observer = new ResizeObserver(() => {
+            const width = map.getSize().x;
             map.invalidateSize();
-            if (empty && map.getSize().x > 0 && map.getSize().y > 0) {
-                map.fitBounds(shown.current, FIT);
-            }
-            empty = map.getSize().x === 0 || map.getSize().y === 0;
+            const turned = map.getSize().x !== width;
+            if (wholeShown.current && (turned || !editingBorder))
+                showWhole(map);
         });
         observer.observe(map.getContainer());
         return () => observer.disconnect();
-    }, [map]);
-
-    useEffect(() => {
-        const changed = !shown.current.equals(bounds);
-        if (!editingBorder && !changed) return;
-        shown.current = bounds;
-        map.invalidateSize();
-        if (
-            !changed &&
-            map.getZoom() >=
-                map.getBoundsZoom(
-                    bounds,
-                    false,
-                    L.point(FIT.padding).multiplyBy(2),
-                )
-        )
-            return;
-        map.fitBounds(bounds, { ...FIT, animate: false });
-    }, [map, bounds, editingBorder]);
+    }, [map, editingBorder, wholeShown, showWhole]);
 
     useEffect(() => {
         if (!focusRequest) return;
@@ -554,6 +596,21 @@ export function GameMap({
         [stops, selectedId],
     );
     const dash = preview ? "6 6" : undefined;
+    const wholeShown = useRef(true);
+
+    useEffect(() => {
+        // Without a zoom animation, Leaflet clears every tile on "viewprereset"
+        // and leaves the map blank until the next zoom's streets load.
+        map?.off("viewprereset");
+    }, [map]);
+
+    const showWhole = useCallback(
+        (target: L.Map) => {
+            fitMap(target, bounds);
+            wholeShown.current = true;
+        },
+        [bounds],
+    );
 
     return (
         <div
@@ -565,13 +622,22 @@ export function GameMap({
             <MapContainer
                 ref={setMap}
                 bounds={bounds}
-                boundsOptions={FIT}
                 fadeAnimation={false}
+                zoomAnimation={false}
                 zoomControl={false}
-                minZoom={8}
+                zoomSnap={0}
+                minZoom={6}
                 maxZoom={19}
+                trackResize={false}
                 className="game-map__leaflet"
             >
+                <ViewKeeper
+                    bounds={bounds}
+                    editingBorder={editingBorder}
+                    focusRequest={focusRequest}
+                    wholeShown={wholeShown}
+                    showWhole={showWhole}
+                />
                 <TileLayer
                     ref={streets}
                     eventHandlers={streetEvents}
@@ -598,7 +664,16 @@ export function GameMap({
                             pathOptions={{
                                 stroke: false,
                                 fillColor: INK,
-                                fillOpacity: 0.18,
+                                fillOpacity: 0.32,
+                                interactive: false,
+                            }}
+                        />
+                        <Polyline
+                            positions={ring}
+                            pathOptions={{
+                                color: "#ffffff",
+                                weight: 8,
+                                opacity: 1,
                                 interactive: false,
                             }}
                         />
@@ -606,8 +681,8 @@ export function GameMap({
                             positions={ring}
                             pathOptions={{
                                 color: INK,
-                                weight: 3,
-                                opacity: 0.9,
+                                weight: 4,
+                                opacity: 1,
                                 interactive: false,
                             }}
                         />
@@ -685,11 +760,6 @@ export function GameMap({
                         missingStreets={missingStreets}
                     />
                 ) : null}
-                <ViewKeeper
-                    bounds={bounds}
-                    editingBorder={editingBorder}
-                    focusRequest={focusRequest}
-                />
                 {children}
             </MapContainer>
             {missingStreets && (
@@ -723,7 +793,7 @@ export function GameMap({
                     type="button"
                     className="icon-button"
                     aria-label="Show the whole border"
-                    onClick={() => map?.fitBounds(bounds, FIT)}
+                    onClick={() => map && showWhole(map)}
                 >
                     <Maximize2 aria-hidden size={18} />
                 </button>
