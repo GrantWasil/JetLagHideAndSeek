@@ -187,12 +187,12 @@ export function GameTab({
                 {draft.startStopId ? null : (
                     <p className="help">
                         You can also tap a stop on the map, then Use as start.
-                        Both teams will see the star. A start is optional.
+                        Both teams see the star. A start is optional.
                     </p>
                 )}
                 <p className="help">
-                    Suggest stops uses RTD schedules to pick up to{" "}
-                    {SIZE_GUIDANCE[draft.size].stops[1]}.
+                    Use RTD schedules to suggest up to{" "}
+                    {SIZE_GUIDANCE[draft.size].stops[1]} hiding stops.
                 </p>
             </div>
 

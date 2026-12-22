@@ -326,9 +326,9 @@ Each screen is a fixed full-viewport column. The top bar comes first, then the m
 - **Phones held sideways.** From 480px wide and up to 520px tall, the panel sits to the right of the map with a left rule. It takes 46vw, from 280px to 360px, plus the right safe area. The expand toggle hides.
 - **900px and wider.** The panel moves to the right of the map at 400px in setup and 420px in play, with a left rule. The expand toggle hides.
 - **Panel anatomy.** A head holds the count and the tabs. A body scrolls with 16px padding. A footer holds the primary action and stays in view while the body scrolls.
-- **Map overlays.** Zoom in, zoom out, and fit stack at top right with 8px gaps. The legend or the **Preview** badge sits at top left. The stop card sits 28px above the bottom.
+- **Map overlays.** Zoom in, zoom out, and fit stack at top right with 8px gaps. The legend or the **Preview** badge sits at top left. Stop details use the scrollable panel so the whole line stays visible on the map.
 - **Border fit.** The map opens with the whole border in view and stays that way when the panel or screen changes size. The fit leaves room for the tools, the legend or badge, and the attribution when the map has space. Once a player pans or zooms, the map keeps their view until they tap **Show the whole border**. While the border is being edited, the gap around it grows from 8px to 12px, and only a change in map width fits it again.
-- **Small maps.** The map is a size container. The legend hides below 273px tall or 280px wide. The tools form a row below 182px tall or 250px wide. Below 150px tall the play stop card hides. Below 72px tall the tools hide.
+- **Small maps.** The map is a size container. The legend hides below 273px tall or 280px wide. The tools form a row below 182px tall or 250px wide. Below 72px tall the tools hide.
 - **Pages.** The handoff and join pages center one 34rem column with 16px gaps.
 - **Narrow phones.** Below 390px the setup icon and the word **Team** hide. Below 360px setup tab counts hide.
 
@@ -344,9 +344,8 @@ The app is flat with 1px Rule Gray borders. Shadows lift only what floats over t
 
 **Shadow Vocabulary**
 
-- **Float** (`0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12)`, the `--shadow` property). Map tool buttons, the legend, map point labels, the play stop card, the street retry button, and dialogs.
+- **Float** (`0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12)`, the `--shadow` property). Map tool buttons, the legend, map point labels, the street retry button, and dialogs.
 - **Drawer lift** (`0 -6px 18px rgb(31 47 63 / 0.12)`). The top edge of the panel under the map. It is removed when the panel sits beside the map.
-- **Card lift** (`0 2px 6px rgb(31 47 63 / 0.14), 0 10px 28px rgb(31 47 63 / 0.18)`). The setup stop card.
 - **Raised selection** (`0 1px 3px rgb(31 47 63 / 0.18)`). Primary buttons, the checked segment, and the selected question type.
 
 Dialogs and sheets sit over an ink overlay at 45%. Focus is a 3px Action Blue outline at a 2px offset. On the ink bar the outline turns white.
@@ -355,11 +354,11 @@ Dialogs and sheets sit over an ink overlay at 45%. Focus is a 3px Action Blue ou
 
 - 10px corners (`--radius`) on buttons, inputs, cards, notices, and list frames.
 - 8px corners on page inputs and inline messages.
-- 14px corners on dialogs and the setup stop card. The phone sheet uses 16px on its top corners only.
+- 14px corners on dialogs. The phone sheet uses 16px on its top corners only.
 - Full pills on chips, choice pills, tab counts, and the **Preview** badge.
 - 6px corners on map point labels and 3px on route swatches.
 
-**Stop marks.** Rail is an ink square and bus is a blue circle, both with a white stroke. Mark size grows with zoom, from a 4px to a 7.5px radius. An excluded stop is a white circle with a red stroke and slash. A stop outside the game shrinks to a slate dot at 30% opacity, and setup hides it below zoom 12. The selected stop gets a white halo with a 3px blue ring.
+**Stop marks.** Rail is an ink square and bus is a blue circle, both with a white stroke. Mark size grows with zoom, from a 4px to a 7.5px radius. A stop excluded in setup has a white fill with a red stroke and slash. A stop outside the game shrinks to a slate dot at 30% opacity, and setup hides it below zoom 12. The selected stop gets a white halo with a 3px blue ring.
 
 **Border handles.** Corners are 18px white dots with a 3px ink ring. The first corner is a 22px ink dot. Midpoints are 18px dots with an ink plus. A dragged corner scales to 1.25.
 
@@ -373,7 +372,7 @@ Dialogs and sheets sit over an ink overlay at 45%. Focus is a 3px Action Blue ou
 
 **Transit symbols.** Use shape as the first clue to the transit mode. Lists use the same 14px glyphs as the map, so a square is always rail.
 
-**Line inspection.** Draw one selected line at a time, in its RTD route color. Crosses mark the stops on it that aren't in the game. Keep them distinct from excluded stops and from stops that answers ruled out. The start star stays visible over a cross. Only this phone shows the line, and a cross never limits where players can ride.
+**Line inspection.** Show one line in its RTD color with ink and white edges. Fade other stops to 25% opacity. Crosses mark stops left out of the game, red slashes mark manual exclusions in setup and hollow marks show stops ruled out by answers. Space crowded crosses apart and keep the full count and list in the panel. The start star stays visible over a cross. Only this phone shows the line, and a cross never limits where players can ride.
 
 ## Components
 

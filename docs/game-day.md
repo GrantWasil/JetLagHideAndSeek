@@ -27,7 +27,7 @@ The [RTD schedule](https://www.rtd-denver.com/open-records/open-spatial-informat
 
 ### Choose a meeting stop
 
-Tap a stop on the map or find it in **Stops**, then tap **Use as start**. A gold star marks where both teams will meet. Pick another stop to move it, or tap **Clear** on **Game** to remove it.
+Tap a stop on the map, then **Use as start**. To search by name, tap **Set start** on **Game**. A gold star marks where both teams will meet. Pick another stop to move it, or tap **Clear** on **Game** to remove it.
 
 The start can be outside the border or excluded. Hiders can only lock a stop in the game. Their lock stays private and the star stays at the meeting point.
 
@@ -48,9 +48,9 @@ A stop counts when its center is on or inside the border. Its zone can extend pa
 
 Tap a stop that only one line serves to see that whole line, even past the border. For example, Lakewood-Wadsworth Station shows the W. At a hub such as Union Station, choose the line you want.
 
-Crosses mark stops on the selected line that aren't in this game. A cross doesn't mean that an answer ruled out the stop. It doesn't limit travel either. You can still ride through or change trains there.
+Crosses mark stops the game leaves out. On a crowded line, zoom in to see more crosses or tap **See all** for the full list. Setup marks stops you excluded with a red slash. During play, a hollow mark means an answer ruled out a stop. You can still ride through or transfer at any of these stops.
 
-Only your phone shows the line. Looking at it doesn't change the game.
+Only your phone shows the line. Close the stop details to go back to your earlier view. If you moved the map, it stays where you left it. Tap **Show the whole border** to fit the game on screen.
 
 ### Suggest hiding stops
 

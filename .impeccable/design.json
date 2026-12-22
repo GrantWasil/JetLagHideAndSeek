@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-22T18:19:32+00:00",
+  "generatedAt": "2026-12-22T18:53:02+00:00",
   "title": "Design System: Denver Hide & Seek live",
   "extensions": {
     "scope": {
@@ -452,17 +452,12 @@
       {
         "name": "float",
         "value": "0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12)",
-        "purpose": "The --shadow property. Map tools, legend, map labels, play stop card, street retry button, and dialogs."
+        "purpose": "The --shadow property. Map tools, legend, map labels, street retry button, and dialogs."
       },
       {
         "name": "drawer-lift",
         "value": "0 -6px 18px rgb(31 47 63 / 0.12)",
         "purpose": "Top edge of the panel under the map. Removed when the panel sits beside the map."
-      },
-      {
-        "name": "card-lift",
-        "value": "0 2px 6px rgb(31 47 63 / 0.14), 0 10px 28px rgb(31 47 63 / 0.18)",
-        "purpose": "The setup stop card."
       },
       {
         "name": "raised-selection",
@@ -510,11 +505,6 @@
         "name": "overlay-fade",
         "value": "160ms ease-out",
         "purpose": "Overlay fades in. Removed with reduced motion."
-      },
-      {
-        "name": "card-in",
-        "value": "200ms cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "Setup stop card rises 8px. Removed with reduced motion."
       },
       {
         "name": "spin",
@@ -574,11 +564,6 @@
         "purpose": "Map tools form a row."
       },
       {
-        "name": "map-card",
-        "value": "container height < 150px",
-        "purpose": "The play stop card hides."
-      },
-      {
         "name": "map-bare",
         "value": "container height < 72px",
         "purpose": "Map tools and the retry button hide."
@@ -594,13 +579,13 @@
       "trialShapes": "#1f2f3f, 2px circles with 6% fill and 3px lines, dash 6 6 on the Plan tab only",
       "railStop": "#1f2f3f square, white 1.5px stroke",
       "busStop": "#1d5fd6 circle, white 1.5px stroke",
-      "excludedStop": "white circle, #c62828 stroke and slash",
+      "excludedStop": "White square or circle with #c62828 stroke and slash in setup",
       "outsideStop": "rgba(86, 100, 117, 0.3) dot at 40% size, hidden below zoom 12 in setup",
       "stopRadius": "4px to 7.5px by zoom",
       "selectedStop": "white halo at radius plus 4px with a 3px #1d5fd6 ring",
       "point": "7px #1f2f3f dot, white 2.5px stroke. Fit labels above, below, right or left with 4px clearance. Hide a label if no side fits.",
       "startStar": "34px #ffcc57 star with a #1f2f3f outline and a #ffffff edge, on a 3px #1f2f3f post beside its stop. 24px in a dashed #1f2f3f circle while tried in Suggest stops. 22px in lists.",
-      "inspectedLine": "The one selected line, in its RTD route color. Crosses mark its stops that are not in the game."
+      "inspectedLine": "3.5px RTD color over 5.5px ink and 9px white. Fade other stops to 25%. Crosses mark left-out stops. Hollow marks show ruled-out stops."
     }
   },
   "components": [
@@ -729,7 +714,7 @@
       },
       {
         "name": "Line inspection",
-        "body": "Draw one selected line at a time, in its RTD route color. Crosses mark the stops on it that aren't in the game. Keep them distinct from excluded stops and from stops that answers ruled out. The start star stays visible over a cross. Only this phone shows the line, and a cross never limits where players can ride.",
+        "body": "Show one line in its RTD color with ink and white edges. Fade other stops to 25% opacity. Crosses mark stops left out of the game, red slashes mark manual exclusions in setup and hollow marks show stops ruled out by answers. Space crowded crosses apart and keep the full count and list in the panel. The start star stays visible over a cross. Only this phone shows the line, and a cross never limits where players can ride.",
         "section": "shapes"
       }
     ],
@@ -757,6 +742,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "8b9d4b3f69674caee7009726ba3fb6383553af095c5203b33982db51c2860001"
+    "digest": "83401f3a73905a8aa1ce59a4f63f9f7ab1bc7bc4e97d0ee39334df4319921178"
   }
 }
