@@ -5,7 +5,7 @@ import {
     type Invite,
     MAX_PHOTO_BASE64_LENGTH,
 } from "@/live/api";
-import type { Setup } from "@/live/board";
+import type { Preview, Setup } from "@/live/board";
 import { failureText, type GameApi } from "@/live/client";
 import { MAX_COMMAND_BYTES, type TeamId, type TeamView } from "@/live/protocol";
 import type { CommandBody, Review } from "@/live/screen";
@@ -140,13 +140,22 @@ const DAY = new Intl.DateTimeFormat("en-US", {
 const plural = (count: number, word: string) =>
     `${count} ${word}${count === 1 ? "" : "s"}`;
 
-export function createReview(setup: Setup, stops?: number): Review {
+export function createReview(
+    setup: Setup,
+    preview?: Pick<Preview, "stops" | "startStop">,
+): Review {
     const size = setup.size === "small" ? "Small" : "Medium";
     const day = DAY.format(new Date(`${setup.date}T12:00:00Z`));
-    const eligible = stops === undefined ? "" : ` · ${plural(stops, "stop")}`;
+    const eligible = preview
+        ? ` · ${plural(preview.stops.length, "stop")}`
+        : "";
+    const start = preview?.startStop && `\nStart: ${preview.startStop.name}`;
+    const locked = setup.startStopId
+        ? "border, stops and start for both teams. Both teams will see the start as a star on their maps."
+        : "border and stops for both teams.";
     return {
         title: "Create this game?",
-        detail: `${size} · ${day}\n${plural(setup.routeIds.length, "line")}${eligible} · ${setup.radiusMiles} mi zones\n${setup.hidingMinutes}-minute hiding period\n\nThis locks the settings, border and stops for both teams. You’ll get one invite link for each team.`,
+        detail: `${size} · ${day}\n${plural(setup.routeIds.length, "line")}${eligible} · ${setup.radiusMiles} mi zones\n${setup.hidingMinutes}-minute hiding period${start ?? ""}\n\nThis locks the settings, ${locked} You’ll get one invite link for each team.`,
         confirm: "Create game",
     };
 }

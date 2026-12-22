@@ -28,6 +28,24 @@ import {
     setup,
 } from "./live-session-fixtures";
 
+const preview = {
+    stops: Array.from({ length: 42 }, (_, i) => ({
+        id: String(i),
+        name: `Stop ${i}`,
+        lat: 39.74,
+        lng: -105,
+        mode: "bus" as const,
+        routeIds: ["15"],
+    })),
+    startStop: {
+        id: "34237",
+        name: "Lakewood-Wadsworth Station",
+        lat: 39.74,
+        lng: -105.08,
+        mode: "rail" as const,
+    },
+};
+
 const REVIEW: Review = {
     title: "Start hiding?",
     detail: "Team B sees the countdown.",
@@ -334,7 +352,7 @@ describe("creating a game", () => {
         } as Pick<GameApi, "create"> as GameApi;
         const confirmer = new Confirmer();
         const result = confirmer.ask(
-            createOperation(api, store, request, createReview(setup, 42)),
+            createOperation(api, store, request, createReview(setup)),
         );
         await confirmer.confirm();
         expect(confirmer.getState()?.stage).toBe("retry");
@@ -371,11 +389,21 @@ describe("creating a game", () => {
 
     test("a creation request is valid and the review names its consequence", () => {
         expect(createRequestSchema.safeParse(request).success).toBe(true);
-        const review = createReview(setup, 42);
+        const { startStop, ...board } = preview;
+        const review = createReview(setup, board);
         expect(review.title).toBe("Create this game?");
         expect(review.confirm).toBe("Create game");
         expect(review.detail).toContain("42 stops");
         expect(review.detail).toContain("1-minute hiding period");
         expect(review.detail).toContain("one invite link for each team");
+        expect(review.detail).not.toMatch(/\bstart\b/i);
+
+        const meeting = { ...setup, startStopId: startStop.id };
+        const named = createReview(meeting, preview).detail;
+        expect(named).toContain("Start: Lakewood-Wadsworth Station");
+        expect(named).toContain("Both teams will see the start");
+        expect(createReview(meeting).detail).toContain(
+            "Both teams will see the start",
+        );
     });
 });

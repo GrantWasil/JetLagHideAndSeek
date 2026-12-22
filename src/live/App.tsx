@@ -241,12 +241,12 @@ export default function App() {
     const onCreate = useCallback(
         (setup: Setup) => {
             if (!random) return;
-            const stops =
+            const preview =
                 catalog.status === "ready"
-                    ? previewBoard(catalog.catalog, setup).stops.length
+                    ? previewBoard(catalog.catalog, setup)
                     : undefined;
             const request = newCreateRequest(setup, random);
-            runCreate(request, createReview(setup, stops), false);
+            runCreate(request, createReview(setup, preview), false);
         },
         [random, catalog, runCreate],
     );
