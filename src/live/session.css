@@ -51,14 +51,12 @@
 
 .live-banner .secondary {
     flex: none;
-    min-height: 40px;
     padding: 0 12px;
 }
 
 .live-banner .icon-button {
     flex: none;
-    width: 40px;
-    min-height: 40px;
+    margin-left: -4px;
     border-color: transparent;
     background: transparent;
 }
@@ -297,7 +295,7 @@
     justify-content: space-between;
     gap: 12px;
     padding: 16px 16px 12px 20px;
-    background: var(--surface);
+    background: var(--paper);
     border-bottom: 1px solid var(--line);
 }
 

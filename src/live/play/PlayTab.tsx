@@ -158,7 +158,7 @@ export function PlayTab({
                     {hider ? null : (
                         <button
                             type="button"
-                            className="secondary"
+                            className="secondary tinted"
                             onClick={actions.plan}
                         >
                             Plan questions
@@ -224,7 +224,7 @@ export function PlayTab({
                         </p>
                         <button
                             type="button"
-                            className="secondary"
+                            className="secondary tinted"
                             onClick={actions.plan}
                         >
                             Plan questions
@@ -304,7 +304,7 @@ export function PlayTab({
                         )}
                         <button
                             type="button"
-                            className="secondary"
+                            className="secondary tinted"
                             onClick={actions.plan}
                         >
                             {pending

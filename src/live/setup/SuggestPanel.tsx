@@ -556,7 +556,7 @@ export function SuggestStatus({
             <div className="button-row">
                 <button
                     type="button"
-                    className="secondary"
+                    className="secondary tinted"
                     id="setup-suggest"
                     onClick={onSuggest}
                 >

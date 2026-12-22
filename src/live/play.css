@@ -15,8 +15,6 @@
     padding: calc(var(--live-safe-top, env(safe-area-inset-top)) + 6px)
         max(10px, env(safe-area-inset-right)) 6px
         max(14px, env(safe-area-inset-left));
-    background: var(--ink);
-    color: #ffffff;
 }
 
 .play-top__who {
@@ -32,7 +30,6 @@
 
 .play-top__who p {
     font-size: 0.8125rem;
-    color: rgb(255 255 255 / 0.8);
 }
 
 .play-top__clock {
@@ -43,11 +40,11 @@
 
 .play-top__label {
     font-size: 0.75rem;
-    color: rgb(255 255 255 / 0.8);
     white-space: nowrap;
 }
 
 .play-top__time {
+    color: var(--sky);
     font-size: 1.375rem;
     font-weight: 700;
 }
@@ -58,22 +55,7 @@
 }
 
 .play-top .secondary {
-    background: transparent;
-    color: #ffffff;
-    border-color: rgb(255 255 255 / 0.5);
     padding: 0 12px;
-}
-
-.play-top .secondary:hover {
-    background: rgb(255 255 255 / 0.12);
-}
-
-.play-top .secondary:active {
-    background: rgb(255 255 255 / 0.2);
-}
-
-.play-top .secondary:focus-visible {
-    outline-color: #ffffff;
 }
 
 @media (max-width: 389px) {
@@ -189,7 +171,6 @@
     align-items: center;
     gap: 0 8px;
     padding: 4px 8px 0 16px;
-    border-bottom: 1px solid var(--line);
 }
 
 .play-count {
@@ -200,11 +181,14 @@
 
 .play-count strong {
     font-size: 1.375rem;
-    line-height: 1.15;
 }
 
 .play-count [data-zero] strong {
     color: var(--danger);
+}
+
+.play-count p > .play-muted {
+    white-space: nowrap;
 }
 
 .play-trial-tag {
@@ -213,13 +197,10 @@
     padding: 0 8px;
     border: 1.5px dashed var(--ink);
     border-radius: 999px;
+    color: var(--ink);
     font-size: 0.8125rem;
     font-weight: 600;
     vertical-align: 2px;
-}
-
-.play-toggle {
-    border-color: transparent;
 }
 
 .play-notices {
@@ -240,9 +221,9 @@
     align-items: center;
     gap: 8px;
     padding: 4px 4px 4px 12px;
-    border: 1px solid #b9cdf2;
+    border: 1px solid var(--primary-line);
     border-radius: var(--radius);
-    background: #eef4ff;
+    background: var(--primary-wash);
     font-size: 0.9375rem;
 }
 
@@ -258,40 +239,7 @@
 }
 
 .play-tabs {
-    grid-column: 1 / -1;
-    display: flex;
-    margin: 2px 0 0 -4px;
-}
-
-.play-tab {
-    position: relative;
-    flex: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 0 6px;
-    border: 0;
-    border-bottom: 3px solid transparent;
-    background: none;
-    color: var(--muted);
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.play-tab[aria-selected="true"] {
-    color: var(--ink);
-    border-bottom-color: var(--primary);
-}
-
-.play-tab__count {
-    min-width: 22px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--paper);
-    color: var(--ink);
-    font-size: 0.8125rem;
+    margin-top: 2px;
 }
 
 .play-tab__alert {
@@ -303,9 +251,13 @@
 
 .play-places-alert {
     grid-column: 1 / -1;
-    margin: 0 0 8px;
+    margin: 8px 0;
     color: var(--warning);
     font-size: 0.875rem;
+}
+
+.play-places-alert .play-link {
+    margin-left: 6px;
 }
 
 .play-tabpanel {
@@ -349,7 +301,7 @@
     font-size: 0.875rem;
 }
 
-.play [aria-disabled="true"].secondary {
+.play .secondary[aria-disabled="true"]:not(:has(.spin)) {
     opacity: 0.55;
     cursor: not-allowed;
 }
@@ -412,17 +364,12 @@
     color: var(--danger);
 }
 
-.play .secondary.compact {
-    min-height: 44px;
-    padding: 0 12px;
-    font-size: 0.9375rem;
-}
-
 .play-link {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    min-height: 32px;
+    min-height: 44px;
+    margin: -6px 0;
     padding: 0;
     border: 0;
     background: none;
@@ -431,6 +378,12 @@
     text-decoration: underline;
     text-underline-offset: 3px;
     cursor: pointer;
+}
+
+.play-card,
+.play-question,
+.play-exchange {
+    overflow-wrap: anywhere;
 }
 
 .play-card {
@@ -518,8 +471,8 @@
 }
 
 .play-search__field:focus-within {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgb(29 95 214 / 0.2);
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
 }
 
 .play-search__field input {
@@ -564,7 +517,7 @@
 }
 
 .play-stops__item[aria-pressed="true"] {
-    background: #e7effd;
+    background: var(--primary-tint);
     box-shadow: inset 0 0 0 2px var(--primary);
 }
 
@@ -574,7 +527,7 @@
     padding: 10px 12px;
     border: 2px solid var(--primary);
     border-radius: var(--radius);
-    background: #f3f7ff;
+    background: var(--primary-wash);
 }
 
 .play-field {
@@ -619,8 +572,8 @@
 }
 
 .play-unit:focus-within {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgb(29 95 214 / 0.2);
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
 }
 
 .play-unit:has(input[aria-invalid="true"]) {
@@ -659,7 +612,6 @@
 }
 
 .play-kinds .play-chip {
-    min-height: 44px;
     padding: 4px;
     border-radius: var(--radius);
     font-size: 0.875rem;
@@ -667,24 +619,26 @@
 
 .play-chip {
     flex: none;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 14px;
     border: 1px solid var(--line);
     border-radius: 999px;
-    background: var(--paper);
-    color: var(--muted);
+    background: var(--surface);
     font-weight: 600;
     cursor: pointer;
 }
 
-.play-chip[aria-pressed="true"],
+.play-chip[aria-pressed="true"] {
+    border-color: var(--primary);
+    background: var(--primary-tint);
+    color: var(--primary-active);
+}
+
 .play-chip[aria-checked="true"] {
-    border-color: var(--ink);
-    background: var(--surface);
-    color: var(--ink);
-    box-shadow:
-        0 0 0 1px var(--ink),
-        0 1px 3px rgb(31 47 63 / 0.18);
+    border-color: var(--primary);
+    background: var(--primary);
+    color: #ffffff;
+    box-shadow: var(--raised);
 }
 
 .play-pin {
@@ -737,7 +691,7 @@
 
 .play-pin__tools [aria-pressed="true"] {
     border-color: var(--primary);
-    background: #e7effd;
+    background: var(--primary-tint);
 }
 
 .play-choices {
@@ -774,7 +728,7 @@
 .play-choices__row span {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 14px;
     border: 1px solid var(--line);
     border-radius: 999px;
@@ -847,7 +801,7 @@
     gap: 2px;
     min-height: 52px;
     padding: 6px 12px;
-    border: 1.5px dashed var(--line);
+    border: 1.5px dashed var(--muted);
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--ink);
@@ -942,7 +896,7 @@
 
 .play-answer-option:has(input:checked) {
     border-color: var(--primary);
-    background: #eef4ff;
+    background: var(--primary-wash);
     box-shadow: 0 0 0 1px var(--primary);
 }
 

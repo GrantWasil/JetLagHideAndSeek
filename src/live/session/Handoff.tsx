@@ -100,7 +100,7 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
                             className={
                                 pending === team
                                     ? "secondary live-danger"
-                                    : "secondary"
+                                    : "secondary tinted"
                             }
                             onClick={() => open(team)}
                         >

@@ -177,7 +177,7 @@ export function GameTab({
                 <div className="button-row">
                     <button
                         type="button"
-                        className="secondary"
+                        className="secondary tinted"
                         onClick={onSuggest}
                     >
                         <MapPinned aria-hidden size={18} />
