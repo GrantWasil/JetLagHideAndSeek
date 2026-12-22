@@ -170,7 +170,10 @@ export function StopPicker({
                     type="button"
                     className="stop-row__main"
                     disabled={!stop.routeIds.length}
-                    onClick={() => onShow(stop)}
+                    onClick={(event) => {
+                        event.currentTarget.focus({ preventScroll: true });
+                        onShow(stop);
+                    }}
                 >
                     <StopGlyph mode={stop.mode} />
                     <span>

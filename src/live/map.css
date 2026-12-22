@@ -23,6 +23,10 @@
     filter: saturate(0.28) contrast(0.83) brightness(1.1);
 }
 
+.game-map[data-showing-line] .leaflet-live-stops-pane canvas {
+    opacity: 0.25;
+}
+
 .game-map .leaflet-control-attribution {
     font-size: 11px;
     color: var(--ink);

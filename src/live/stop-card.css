@@ -271,7 +271,8 @@
 }
 
 @media (max-height: 520px), (max-width: 899px) and (max-height: 740px) {
-    [data-inspecting] :is(.panel-head, .play-head) {
+    .setup[data-inspecting] .panel-head,
+    .play[data-inspecting] .play-head {
         padding-block: 0;
     }
 
@@ -295,5 +296,15 @@
 
     .stop-card__head > .icon-button {
         margin-top: -6px;
+    }
+}
+
+@media (max-width: 359px) {
+    .stop-card__head > .stop-glyph {
+        display: none;
+    }
+
+    .stop-card h2 {
+        font-size: 0.9375rem;
     }
 }

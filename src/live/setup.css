@@ -283,7 +283,7 @@
     padding-bottom: 8px;
 }
 
-.suggest h2 {
+.suggest .panel-head h2 {
     font-size: 1.125rem;
 }
 

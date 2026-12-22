@@ -631,7 +631,9 @@ test("one tap on a suggested stop shows the whole W and crosses out what the gam
     );
     await expect(chip(page, "W Line")).toHaveAttribute("aria-pressed", "true");
     await expect(card).toContainText("12 of 15 stops in the game");
-    await expect(card).toContainText("3 left out");
+    await expect(card.getByText("3 left out")).toBeInViewport({ ratio: 1 });
+    const otherStops = page.locator(".leaflet-live-stops-pane canvas").first();
+    await expect(otherStops).toHaveCSS("opacity", "0.25");
     await expectWholeLine(page);
     expect(await markAt(page, W.garrison)).toBe("stop");
     for (const place of [W.federalCenter, W.redRocks, W.golden])
@@ -670,6 +672,7 @@ test("one tap on a suggested stop shows the whole W and crosses out what the gam
     await closeStop(page).click();
     await expect(card).toHaveCount(0);
     await expect(linePath(page)).toHaveCount(0);
+    await expect(otherStops).toHaveCSS("opacity", "1");
     expect(await markAt(page, W.golden)).toBe("nothing");
     await expectSameView(page, before);
     await expect(
@@ -689,7 +692,6 @@ test("one tap on a suggested stop shows the whole W and crosses out what the gam
 test("a hub offers its lines by name, keeps the chosen one along the way and hands the search back", async ({
     page,
     hasTouch,
-    browserName,
 }) => {
     await open(page);
     await starterSmall(page);
@@ -731,8 +733,7 @@ test("a hub offers its lines by name, keeps the chosen one along the way and han
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
     await expect(search).toHaveValue("Union Station");
-    // Safari never focuses a tapped button.
-    if (browserName !== "webkit") await expect(railStation(page)).toBeFocused();
+    await expect(railStation(page)).toBeFocused();
     await expectSameView(page, near);
 });
 

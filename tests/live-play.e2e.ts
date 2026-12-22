@@ -934,6 +934,9 @@ test("seekers see a whole line with possible, ruled out and left out stops apart
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
     await expect(gameSearch(page)).toHaveValue("Lakewood-Wadsworth");
+    await expect(
+        page.getByRole("button", { name: /^Lakewood-Wadsworth/ }).first(),
+    ).toBeFocused();
 
     await seekingWithQuestion(page);
     await act(page, "a", {

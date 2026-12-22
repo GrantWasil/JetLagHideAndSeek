@@ -152,6 +152,7 @@ function StopLayer({
         };
     }, [map, board, onLine]);
 
+    const boardSelection = line ? undefined : selectedId;
     useEffect(() => {
         board.show(
             stops,
@@ -160,12 +161,10 @@ function StopLayer({
                 if (possibleIds && !possibleIds.has(stop.id)) return "dim";
                 return stop.mode;
             },
-            line ? undefined : selectedId,
+            boardSelection,
             excludedIds ? DIM_ZOOM : 0,
         );
-        const pane = map.getPane("live-stops");
-        if (pane) pane.style.opacity = line ? "0.25" : "";
-    }, [map, board, stops, possibleIds, excludedIds, selectedId, line]);
+    }, [board, stops, possibleIds, excludedIds, boardSelection]);
 
     useEffect(() => {
         onLine.show(
@@ -450,6 +449,7 @@ export function GameMap({
         <div
             ref={root}
             className="game-map"
+            data-showing-line={line ? "" : undefined}
             role="region"
             aria-label="Game map"
         >

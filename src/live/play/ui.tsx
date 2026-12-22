@@ -162,7 +162,10 @@ export function StopList({
                                 ? undefined
                                 : stop.id === selectedId
                         }
-                        onClick={() => onPick(stop)}
+                        onClick={(event) => {
+                            event.currentTarget.focus({ preventScroll: true });
+                            onPick(stop);
+                        }}
                     >
                         <StopLine
                             stop={stop}
