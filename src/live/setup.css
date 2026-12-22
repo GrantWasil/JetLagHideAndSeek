@@ -837,6 +837,10 @@
     color: var(--danger);
 }
 
+.stop-status.is-start {
+    color: var(--ink);
+}
+
 .stop-status.is-filtered,
 .stop-status.is-offRoute,
 .stop-status.is-outside {
@@ -926,9 +930,12 @@
     right: max(12px, env(safe-area-inset-right));
     bottom: 28px;
     z-index: 1000;
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    display: grid;
+    grid-template:
+        "glyph text close" auto
+        "actions actions actions" auto / auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px 10px;
     max-width: 440px;
     padding: 12px 12px 12px 14px;
     border-radius: 14px;
@@ -952,8 +959,12 @@
     }
 }
 
+.stop-card > .stop-glyph {
+    grid-area: glyph;
+}
+
 .stop-card__text {
-    flex: 1;
+    grid-area: text;
     display: grid;
     gap: 2px;
     min-width: 0;
@@ -974,13 +985,58 @@
 }
 
 .stop-card__actions {
+    grid-area: actions;
     display: flex;
-    align-items: center;
-    gap: 6px;
+    gap: 8px;
 }
 
-.stop-card__actions .icon-button {
+.stop-card__actions:empty {
+    display: none;
+}
+
+.stop-card__actions .secondary {
+    flex: 1 1 auto;
+    gap: 6px;
+    padding: 0 8px;
+    white-space: nowrap;
+}
+
+.stop-card__actions .start-star {
+    width: 18px;
+    height: 18px;
+}
+
+.stop-card > .icon-button {
+    grid-area: close;
     border-color: transparent;
+}
+
+@container (height < 300px) {
+    .stop-card {
+        grid-template:
+            "glyph text text" auto
+            "actions actions close" auto / auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 4px 10px;
+        padding: 8px 8px 8px 12px;
+    }
+
+    .stop-card > .stop-glyph {
+        align-self: start;
+    }
+
+    .stop-card__text {
+        display: block;
+    }
+
+    .stop-card__text p {
+        display: inline;
+    }
+
+    .stop-card__text p + p::before {
+        content: " · ";
+        color: var(--muted);
+    }
 }
 
 .border-bar {

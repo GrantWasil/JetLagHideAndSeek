@@ -2,6 +2,7 @@ import { Search, X } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { formatCount, searchStops } from "@/live/setup/draft";
+import { StartStar } from "@/live/StartStar";
 import type { Direction, TransitRoute, TransitStop } from "@/live/transit";
 
 export type StopStatus =
@@ -96,19 +97,31 @@ function StopAction({
     );
 }
 
+const START_TEXT = {
+    game: "Start for both teams",
+    trial: "Trial start",
+};
+
 export function StopCard({
     stop,
     status,
+    start,
     routeById,
     onExclude,
+    onStart,
+    onClearStart,
     onClose,
 }: {
     stop: TransitStop;
     status: StopStatus;
+    start?: keyof typeof START_TEXT;
     routeById: ReadonlyMap<string, TransitRoute>;
     onExclude?: (ids: string[], excluded: boolean) => void;
+    onStart: () => void;
+    onClearStart?: () => void;
     onClose: () => void;
 }) {
+    const startAction = start ? onClearStart : onStart;
     return (
         <section className="stop-card" aria-label={`Stop: ${stop.name}`}>
             <StopGlyph mode={stop.mode} />
@@ -118,24 +131,38 @@ export function StopCard({
                 <p className={`stop-status is-${status}`}>
                     {STATUS_TEXT[status]}
                 </p>
+                {start ? (
+                    <p className="stop-status is-start">{START_TEXT[start]}</p>
+                ) : null}
             </div>
             <div className="stop-card__actions">
+                {startAction ? (
+                    <button
+                        type="button"
+                        className="secondary compact"
+                        onClick={startAction}
+                    >
+                        <StartStar />
+                        {start ? "Clear start" : "Use as start"}
+                    </button>
+                ) : null}
                 <StopAction stop={stop} status={status} onExclude={onExclude} />
-                <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Close stop details"
-                    onClick={onClose}
-                >
-                    <X aria-hidden size={18} />
-                </button>
             </div>
+            <button
+                type="button"
+                className="icon-button"
+                aria-label="Close stop details"
+                onClick={onClose}
+            >
+                <X aria-hidden size={18} />
+            </button>
         </section>
     );
 }
 
 export function StopPicker({
     inside,
+    outside,
     edge,
     excluded,
     statusOf,
@@ -146,6 +173,7 @@ export function StopPicker({
     children,
 }: {
     inside: readonly TransitStop[];
+    outside: readonly TransitStop[];
     edge: readonly TransitStop[];
     excluded: readonly TransitStop[];
     statusOf: (stop: TransitStop) => StopStatus;
@@ -159,6 +187,10 @@ export function StopPicker({
     const [edgeLimit, setEdgeLimit] = useState(20);
     const [excludedLimit, setExcludedLimit] = useState(20);
     const results = useMemo(() => searchStops(inside, query), [inside, query]);
+    const beyond = useMemo(
+        () => searchStops(outside, query, 8),
+        [outside, query],
+    );
     const short = query.trim().length === 1;
 
     const row = (stop: TransitStop) => {
@@ -195,11 +227,12 @@ export function StopPicker({
             <label className="search-field">
                 <Search aria-hidden size={18} />
                 <input
+                    id="setup-stop-search"
                     type="search"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="Stop name, like Union Station"
-                    aria-label="Search stops inside the border"
+                    aria-label="Search stops inside the border or outside it"
                     autoComplete="off"
                     enterKeyHint="search"
                 />
@@ -207,7 +240,7 @@ export function StopPicker({
             <p className="muted small">
                 {short
                     ? "Type at least 2 letters."
-                    : `Search, or tap a stop on the map to exclude it or ${suggested ? "add" : "restore"} it.`}
+                    : `Search, or tap a stop on the map to exclude it, ${suggested ? "add" : "restore"} it or use it as the start.`}
             </p>
             {results.length > 0 ? (
                 <ul className="stop-list" aria-label="Matching stops">
@@ -217,6 +250,15 @@ export function StopPicker({
                 <p className="empty">
                     No stop inside the border matches that name.
                 </p>
+            ) : null}
+            {beyond.length > 0 ? (
+                <section className="excluded" aria-labelledby="beyond-title">
+                    <h2 id="beyond-title">Outside the border</h2>
+                    <p className="muted small">
+                        You can start at these stops, but nobody can hide there.
+                    </p>
+                    <ul className="stop-list">{beyond.map(row)}</ul>
+                </section>
             ) : null}
             {edge.length > 0 && !query.trim() && (
                 <section className="excluded" aria-labelledby="edge-title">

@@ -41,6 +41,7 @@ import {
     finalSetup,
     formatArea,
     formatCount,
+    formatDate,
     initialSetup,
     parseRadius,
     previewSetup,
@@ -54,13 +55,19 @@ import {
 } from "@/live/setup/draft";
 import { GameTab } from "@/live/setup/GameTab";
 import { RoutePicker } from "@/live/setup/RoutePicker";
+import { StartField } from "@/live/setup/StartField";
 import {
+    describe,
     StopCard,
     StopGlyph,
     StopPicker,
     type StopStatus,
 } from "@/live/setup/StopPicker";
-import { suggestForm } from "@/live/setup/suggest-request";
+import {
+    reopenForm,
+    type SuggestForm,
+    suggestForm,
+} from "@/live/setup/suggest-request";
 import {
     SuggestPanel,
     type SuggestRun,
@@ -94,6 +101,8 @@ const gameDate = new Intl.DateTimeFormat("en-US", {
 function issueText(issues: Issue[]): string | null {
     const issue = issues[0];
     if (!issue) return null;
+    if (issue.path === "startStopId")
+        return "The start has no service that day.";
     if (issue.code === "emptyGame")
         return "No stops are in the game. Choose a route with stops inside the border.";
     if (issue.code === "invalidBoundary")
@@ -195,6 +204,10 @@ export function SetupScreen({
         () => new Set(inside.map((stop) => stop.id)),
         [inside],
     );
+    const outside = useMemo(
+        () => day.stops.filter((stop) => !insideIds.has(stop.id)),
+        [day, insideIds],
+    );
     const routeCounts = useMemo(() => countByRoute(inside), [inside]);
     const possibleIds = useMemo(
         () => new Set(preview.stops.map((stop) => stop.id)),
@@ -228,10 +241,32 @@ export function SetupScreen({
             .map((stop) => stopById.get(stop.id) ?? { ...stop, routeIds: [] });
     }, [catalog, draft.excludedStopIds, stopById]);
 
+    const gameStartId = state.draft.startStopId;
+    const gameStart = useMemo(() => {
+        const stop = catalog.stops.find((stop) => stop.id === gameStartId);
+        return stop && (stopById.get(stop.id) ?? { ...stop, routeIds: [] });
+    }, [catalog, gameStartId, stopById]);
+    const trialId = suggesting && form.start === "fixed" ? form.startId : null;
+    const mapStart = useMemo(() => {
+        const stop = stopById.get(trialId ?? gameStartId ?? "");
+        return (
+            stop && {
+                id: stop.id,
+                name: stop.name,
+                lat: stop.lat,
+                lng: stop.lng,
+                trial: stop.id !== gameStartId,
+            }
+        );
+    }, [stopById, trialId, gameStartId]);
+
     const errors = fieldErrors(catalog, draft);
     const setup = finalSetup(catalog, shown, preview);
     const outdated = suggestionChanges(state).length > 0;
-    const blocking = Object.values(errors)[0] ?? issueText(preview.issues);
+    const fieldError = Object.values(errors)[0];
+    const blocking = fieldError ?? issueText(preview.issues);
+    const startBlocks =
+        !fieldError && preview.issues[0]?.path === "startStopId";
     const fit = preview.fit;
     const sizeLabel = SIZE_LABEL[draft.size];
     const radius = parseRadius(draft.radiusMiles) ?? undefined;
@@ -255,12 +290,6 @@ export function SetupScreen({
         [],
     );
     const selected = selectedId ? stopById.get(selectedId) : undefined;
-    const startPoint = useMemo(() => {
-        const stop = form.startId ? stopById.get(form.startId) : undefined;
-        return suggesting && form.start === "fixed" && stop
-            ? [{ lat: stop.lat, lng: stop.lng, label: "Start" }]
-            : undefined;
-    }, [suggesting, form, stopById]);
 
     function startBorder(mode: EditorMode) {
         setSelectedId(undefined);
@@ -307,12 +336,7 @@ export function SetupScreen({
     function openSuggest() {
         const field = (Object.keys(errors) as Field[])[0];
         if (field) return showField(field);
-        const routesEdited = suggestionChanges(state).includes("routes");
-        const current =
-            form.size === draft.size ? form : suggestForm(draft.size);
-        setForm(
-            routesEdited ? { ...current, chosenRoutesOnly: true } : current,
-        );
+        setForm(reopenForm(form, state));
         setTab("stops");
         setSelectedId(undefined);
         setSuggesting({ status: "idle" });
@@ -336,12 +360,41 @@ export function SetupScreen({
         );
     }
 
+    function editForm(next: SuggestForm) {
+        setForm(next);
+        setSuggesting({ status: "idle" });
+    }
+
     function runSuggest(run: SuggestRun) {
         setSuggesting(run);
         if (run.status === "ready") setExpanded(false);
     }
 
-    function showField(field: Field) {
+    function chooseStart(id: string) {
+        setSelectedId(undefined);
+        if (suggesting) editForm({ ...form, start: "fixed", startId: id });
+        else dispatch({ type: "start", id });
+        requestAnimationFrame(() =>
+            document
+                .getElementById(
+                    suggesting ? "suggest-start" : `setup-tab-${tab}`,
+                )
+                ?.focus(),
+        );
+    }
+
+    function clearStart() {
+        dispatch({ type: "start", id: null });
+    }
+
+    function findStart() {
+        setTab("stops");
+        requestAnimationFrame(() =>
+            document.getElementById("setup-stop-search")?.focus(),
+        );
+    }
+
+    function showField(field: Field | "start") {
         setTab("game");
         requestAnimationFrame(() =>
             document.getElementById(`setup-${field}`)?.focus(),
@@ -353,6 +406,7 @@ export function SetupScreen({
         const field = (Object.keys(errors) as Field[])[0];
         if (field) return showField(field);
         if (!setup) {
+            if (startBlocks) return showField("start");
             setTab("routes");
             return;
         }
@@ -463,7 +517,7 @@ export function SetupScreen({
                         onPoint={mapClick}
                         focusRequest={focusRequest}
                         editingBorder={editing}
-                        points={startPoint}
+                        start={mapStart}
                         preview={previewing}
                     >
                         {editor ? (
@@ -475,13 +529,27 @@ export function SetupScreen({
                             />
                         ) : null}
                     </GameMap>
+                    <p className="sr-only" role="status">
+                        {gameStart
+                            ? `${gameStart.name} is the start for both teams.`
+                            : null}
+                    </p>
                     {editor || previewing ? null : <Legend />}
                     {selected && !editor ? (
                         <StopCard
                             stop={selected}
                             status={statusOf(selected)}
+                            start={
+                                selected.id !== mapStart?.id
+                                    ? undefined
+                                    : mapStart.trial
+                                      ? "trial"
+                                      : "game"
+                            }
                             routeById={catalog.routeById}
                             onExclude={suggesting ? undefined : exclude}
+                            onStart={() => chooseStart(selected.id)}
+                            onClearStart={suggesting ? undefined : clearStart}
                             onClose={() => setSelectedId(undefined)}
                         />
                     ) : null}
@@ -522,7 +590,7 @@ export function SetupScreen({
                             run={suggesting}
                             summary={summary}
                             toggle={panelToggle}
-                            onForm={setForm}
+                            onForm={editForm}
                             onRun={runSuggest}
                             onApply={(action: SuggestAction) => {
                                 dispatch(action);
@@ -585,7 +653,35 @@ export function SetupScreen({
                                         fit={fit}
                                         dispatch={dispatch}
                                         onSuggest={openSuggest}
-                                    />
+                                    >
+                                        <StartField
+                                            stop={gameStart}
+                                            detail={
+                                                gameStart &&
+                                                describe(
+                                                    gameStart,
+                                                    catalog.routeById,
+                                                )
+                                            }
+                                            problem={
+                                                gameStart &&
+                                                !stopById.has(gameStart.id)
+                                                    ? `No RTD service here on ${formatDate(state.lastValidDate, true)}. Choose another start or clear it.`
+                                                    : undefined
+                                            }
+                                            onFind={findStart}
+                                            onShow={() => {
+                                                if (!gameStart) return;
+                                                setSelectedId(undefined);
+                                                focusOn(gameStart);
+                                                setExpanded(false);
+                                            }}
+                                            onClear={() => {
+                                                clearStart();
+                                                showField("start");
+                                            }}
+                                        />
+                                    </GameTab>
                                 ) : tab === "border" ? (
                                     <BorderTab
                                         draft={draft}
@@ -642,6 +738,7 @@ export function SetupScreen({
                                 ) : (
                                     <StopPicker
                                         inside={inside}
+                                        outside={outside}
                                         edge={edgeStops}
                                         excluded={excludedStops}
                                         statusOf={statusOf}
@@ -676,6 +773,24 @@ export function SetupScreen({
                                         id="setup-blocking"
                                     >
                                         {blocking}
+                                        {startBlocks ? (
+                                            <>
+                                                {" "}
+                                                <button
+                                                    type="button"
+                                                    className="foot-link"
+                                                    onClick={() =>
+                                                        showField("start")
+                                                    }
+                                                >
+                                                    Fix
+                                                    <span className="sr-only">
+                                                        {" "}
+                                                        the start
+                                                    </span>
+                                                </button>
+                                            </>
+                                        ) : null}
                                     </p>
                                 ) : outdated && tab !== "stops" ? (
                                     <p className="foot-message" role="status">

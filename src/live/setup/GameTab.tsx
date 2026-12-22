@@ -1,4 +1,5 @@
 import { ExternalLink, MapPinned } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { type Fit, type Size, SIZE_GUIDANCE } from "@/live/board";
 import {
@@ -119,6 +120,7 @@ export function GameTab({
     fit,
     dispatch,
     onSuggest,
+    children,
 }: {
     catalog: Catalog;
     state: SetupState;
@@ -126,6 +128,7 @@ export function GameTab({
     fit: Fit | null;
     dispatch: (action: SetupAction) => void;
     onSuggest: () => void;
+    children: ReactNode;
 }) {
     const { draft, replaced } = state;
     const sizeLabel = SIZE_LABEL[draft.size];
@@ -172,6 +175,8 @@ export function GameTab({
                     </p>
                 )}
             </fieldset>
+
+            {children}
 
             <div className="field">
                 <div className="button-row">

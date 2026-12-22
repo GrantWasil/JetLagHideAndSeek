@@ -213,7 +213,7 @@ test("the creator can recover a lost response and a bad invite without losing ei
 const button = (phone: Page, name: string) =>
     phone.getByRole("button", { name, exact: true });
 
-function tab(phone: Page, name: "Plan" | "Play" | "History") {
+function tab(phone: Page, name: "Plan" | "Play" | "History" | "Game") {
     return phone.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 }
 
@@ -276,14 +276,36 @@ test("a blocked search can retry and both teams get the suggested stops", async 
     }
 });
 
+async function findsStart(phone: Page, name: string) {
+    const star = phone.getByRole("img", { name: `Start: ${name}` });
+    await tab(phone, "Game");
+    const start = phone.getByRole("region", { name: "Start", exact: true });
+    await expect(start).toContainText(name);
+    await start.getByRole("button", { name: "Show on map start" }).click();
+    await expect(star).toBeInViewport({ ratio: 1 });
+    await button(phone, "Show the whole border").click();
+    await expect(star).not.toBeInViewport();
+    await tab(phone, "Play");
+}
+
 test("four independent players rehearse a timed round and swap on their original links", async ({
     page: hider,
     browser,
     baseURL,
 }) => {
     await prepareGame(hider);
+    const airport = "Denver Airport Station";
+    await button(hider, "Find a stop").click();
+    await hider.getByLabel("Search stops inside the border").fill(airport);
+    await hider
+        .locator(".stop-row__main", { hasText: `${airport}Rail` })
+        .click();
+    await button(hider, "Use as start").click();
     const started = hider.waitForRequest("**/api/games");
     await create(hider).click();
+    await expect(hider.getByRole("alertdialog")).toContainText(
+        `Start: ${airport}`,
+    );
     await confirm(hider, "Create game");
     const { tokens, gameId } = (await started).postDataJSON() as CreateRequest;
     await button(hider, "I'm on Team A").click();
@@ -310,6 +332,7 @@ test("four independent players rehearse a timed round and swap on their original
                 sent.push(request.postDataJSON().command.type);
         });
     try {
+        await Promise.all(phones.map((phone) => findsStart(phone, airport)));
         await button(hider, "Start hiding").click();
         await confirm(hider, "Cancel");
         expect(sent).toEqual([]);
@@ -418,6 +441,7 @@ test("four independent players rehearse a timed round and swap on their original
         await expect(
             hider.getByRole("heading", { name: "Team A · Seeking" }),
         ).toBeVisible();
+        await Promise.all([hider, seeker].map((p) => findsStart(p, airport)));
         await tab(seeker, "History");
         await expect(seeker.locator(".play-round summary")).toContainText(
             `found after ${time}`,

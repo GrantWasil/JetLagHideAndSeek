@@ -25,6 +25,7 @@ import {
     planSuggestion,
     type SuggestForm,
 } from "@/live/setup/suggest-request";
+import { StartStar } from "@/live/StartStar";
 import type { Catalog, DayStop, TransitRoute } from "@/live/transit";
 
 export type SuggestRun =
@@ -109,9 +110,11 @@ function Trips({
 function Reach({
     run: { start, suggestion, kept, action },
     minutes,
+    children,
 }: {
     run: Extract<SuggestRun, { status: "ready" }>;
     minutes: string;
+    children: ReactNode;
 }) {
     const { ids, reachableCandidateCount } = suggestion;
     const samples = [...suggestion.samples].sort(
@@ -139,6 +142,7 @@ function Reach({
                 {kept > 0 &&
                     ` The map also keeps ${formatCount(kept)} extra ${kept === 1 ? "stop" : "stops"} you added.`}
             </p>
+            {children}
             {start.kind === "varied" ? (
                 <Trips samples={samples} pool={reachableCandidateCount} />
             ) : null}
@@ -274,7 +278,7 @@ export function SuggestPanel({
         [catalog, state, form],
     );
     const job = useRef<AbortController>(null);
-    useEffect(() => () => job.current?.abort(), []);
+    useEffect(() => () => job.current?.abort(), [form]);
 
     const ready = run.status === "ready";
     const working = run.status === "working";
@@ -300,11 +304,7 @@ export function SuggestPanel({
         counts.current?.focus();
     }, [ready]);
 
-    const change = (edit: Partial<SuggestForm>) => {
-        job.current?.abort();
-        onRun({ status: "idle" });
-        onForm({ ...form, ...edit });
-    };
+    const change = (edit: Partial<SuggestForm>) => onForm({ ...form, ...edit });
 
     async function find() {
         if (!plan.ok) {
@@ -312,6 +312,7 @@ export function SuggestPanel({
             return;
         }
         const { request, routeIds, kept } = plan;
+        const { start } = request.input;
         const controller = new AbortController();
         job.current = controller;
         onRun({ status: "working" });
@@ -324,10 +325,17 @@ export function SuggestPanel({
         else
             onRun({
                 status: "ready",
-                start: request.input.start,
+                start,
                 suggestion,
                 kept,
-                action: { type: "suggest", stopIds: suggestion.ids, routeIds },
+                action: {
+                    type: "suggest",
+                    stopIds: suggestion.ids,
+                    routeIds,
+                    ...(start.kind === "fixed" && {
+                        startStopId: start.stop.id,
+                    }),
+                },
             });
     }
 
@@ -346,6 +354,21 @@ export function SuggestPanel({
     const blockedBy = (field: string) =>
         !plan.ok && plan.field === field ? messageId : undefined;
     const [min, max] = SIZE_GUIDANCE[draft.size].stops;
+    const stopNamed = (id: string | null | undefined) =>
+        stops.find((stop) => stop.id === id);
+    const chosen = form.start === "fixed" ? stopNamed(form.startId) : undefined;
+    const gameStart = stopNamed(draft.startStopId);
+    const startText =
+        chosen && chosen.id !== gameStart?.id
+            ? `If you use these stops, ${chosen.name} becomes the start both teams see.`
+            : gameStart &&
+              `${gameStart.name} ${chosen ? "is" : "stays"} the start both teams see.`;
+    const startNote = startText ? (
+        <p className="start-note" role="status">
+            <StartStar />
+            {startText}
+        </p>
+    ) : null;
 
     return (
         <section className="suggest" aria-labelledby="suggest-title">
@@ -365,7 +388,9 @@ export function SuggestPanel({
             <div className="panel-scroll" ref={scroller}>
                 <div className="game-tab">
                     {ready ? (
-                        <Reach run={run} minutes={draft.hidingMinutes} />
+                        <Reach run={run} minutes={draft.hidingMinutes}>
+                            {startNote}
+                        </Reach>
                     ) : null}
                     <fieldset className="field">
                         <legend>Where hiders start</legend>
@@ -394,14 +419,13 @@ export function SuggestPanel({
                         ) : (
                             <StartPicker
                                 stops={stops}
-                                chosen={stops.find(
-                                    (stop) => stop.id === form.startId,
-                                )}
+                                chosen={chosen}
                                 routeById={catalog.routeById}
                                 blocked={blockedBy("start")}
                                 onChoose={(startId) => change({ startId })}
                             />
                         )}
+                        {ready ? null : startNote}
                     </fieldset>
                     {form.start === "fixed" ? (
                         <div className="field">
@@ -539,8 +563,11 @@ export function SuggestStatus({
     onSuggest: () => void;
     onUndo: () => void;
 }) {
-    const { suggested, size } = state.draft;
+    const { suggested, size, startStopId } = state.draft;
     const changes = suggestionChanges(state);
+    const restored = ["routes", "stops"];
+    if (suggested && suggested.before.startStopId !== startStopId)
+        restored.push("start");
     return (
         <div
             className="suggest-status"
@@ -551,7 +578,7 @@ export function SuggestStatus({
                     ? `Use RTD schedules to pick up to ${SIZE_GUIDANCE[size].stops[1]} hiding stops.`
                     : changes.length
                       ? `Suggested stops are out of date. You changed the ${sentenceList(changes)}. No new stops were added.`
-                      : "Using suggested stops. Undo brings back your earlier routes and stops."}
+                      : `Using suggested stops. Undo brings back your earlier ${sentenceList(restored)}.`}
             </p>
             <div className="button-row">
                 <button
