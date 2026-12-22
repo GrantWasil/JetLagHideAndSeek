@@ -2154,6 +2154,32 @@ test("shows the whole border after the map had no room", async ({ page }) => {
     await expectWholeBorder(page);
 });
 
+test("a fast flick coasts at most one small phone width after release", async ({
+    page,
+}) => {
+    await open(page);
+    const before = await streetView(page);
+    const { x, y } = await center(page.locator(".game-map"));
+    await page.clock.pauseAt(new Date("2026-12-22T05:31:00Z"));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 12, y + 6);
+    await page.clock.runFor(10);
+    await page.mouse.move(x + 120, y + 60);
+    await page.mouse.up();
+    await page.clock.runFor(1200);
+    await page.clock.resume();
+
+    const after = await streetView(page);
+    const coast =
+        Math.hypot(before.x - after.x, before.y - after.y) -
+        Math.hypot(120, 60);
+    expect(coast).toBeGreaterThan(0);
+    expect(coast).toBeLessThanOrEqual(320);
+    await page.getByRole("button", { name: "Show the whole border" }).click();
+    await expectWholeBorder(page);
+});
+
 test("keeps a view the player chose when the phone turns", async ({ page }) => {
     await open(page);
     await page.setViewportSize({ width: 390, height: 664 });
