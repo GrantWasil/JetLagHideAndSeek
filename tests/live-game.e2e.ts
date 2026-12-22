@@ -295,7 +295,7 @@ test("four independent players rehearse a timed round and swap on their original
 }) => {
     await prepareGame(hider);
     const airport = "Denver Airport Station";
-    await button(hider, "Find a stop").click();
+    await button(hider, "Set start").click();
     await hider.getByLabel("Search stops inside the border").fill(airport);
     await hider
         .locator(".stop-row__main", { hasText: `${airport}Rail` })

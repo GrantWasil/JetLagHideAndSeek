@@ -135,7 +135,7 @@ export function GameTab({
     return (
         <div className="game-tab">
             <fieldset className="field">
-                <legend>Size</legend>
+                <legend className="sr-only">Size</legend>
                 <div className="segmented">
                     {(["small", "medium"] as const).map((size) => (
                         <label key={size}>
@@ -169,17 +169,12 @@ export function GameTab({
                             Undo
                         </button>
                     </div>
-                ) : (
-                    <p className="help">
-                        Small starts with rail. Medium adds bus route 0.
-                    </p>
-                )}
+                ) : null}
             </fieldset>
 
-            {children}
-
             <div className="field">
-                <div className="button-row">
+                <div className="button-row setup-actions">
+                    {children}
                     <button
                         type="button"
                         className="secondary tinted"
@@ -189,9 +184,15 @@ export function GameTab({
                         Suggest stops
                     </button>
                 </div>
+                {draft.startStopId ? null : (
+                    <p className="help">
+                        You can also tap a stop on the map, then Use as start.
+                        Both teams will see the star. A start is optional.
+                    </p>
+                )}
                 <p className="help">
-                    Use RTD schedules to pick up to{" "}
-                    {SIZE_GUIDANCE[draft.size].stops[1]} hiding stops.
+                    Suggest stops uses RTD schedules to pick up to{" "}
+                    {SIZE_GUIDANCE[draft.size].stops[1]}.
                 </p>
             </div>
 
@@ -299,6 +300,9 @@ export function SizeGuide({ size, fit }: { size: Size; fit: Fit | null }) {
             <p className="help">
                 These ranges are suggestions. Check how far hiders can travel
                 from your starting point in the time allowed.
+            </p>
+            <p className="help">
+                Small starts with rail. Medium adds bus route 0.
             </p>
             <ul className="links">
                 {REFERENCES.map((link) => (

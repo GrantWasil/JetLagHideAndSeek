@@ -543,6 +543,8 @@ test("selecting the same stop again brings it back into focus", async ({
 });
 
 const field = (page: Page) => page.getByRole("region", { name: "Start" });
+const setStart = (page: Page) =>
+    page.getByRole("button", { name: "Set start", exact: true });
 const stopCard = (page: Page) => page.locator(".stop-card");
 const star = (page: Page, name: string, kind = "Start") =>
     page.getByRole("img", { name: `${kind}: ${name}`, exact: true });
@@ -932,9 +934,7 @@ test("chooses a start outside the border by keyboard, finds it again and clears 
     const boulder = "Downtown Boulder Station Gate A";
     await expect(page.locator(".start-pin")).toHaveCount(0);
 
-    await field(page)
-        .getByRole("button", { name: "Find a stop" })
-        .press("Enter");
+    await setStart(page).press("Enter");
     const search = page.getByLabel("Search stops inside the border");
     await expect(search).toBeFocused();
     await search.fill(boulder);
@@ -985,9 +985,7 @@ test("chooses a start outside the border by keyboard, finds it again and clears 
     await field(page)
         .getByRole("button", { name: "Clear start" })
         .press("Enter");
-    await expect(
-        field(page).getByRole("button", { name: "Find a stop" }),
-    ).toBeFocused();
+    await expect(setStart(page)).toBeFocused();
     await expect(page.locator(".start-pin")).toHaveCount(0);
     await page.getByRole("button", { name: "Create game" }).click();
     expect((await created(page))[1].startStopId).toBeUndefined();
@@ -2026,6 +2024,54 @@ test("keeps the map useful and the primary action visible", async ({
         ).toBeVisible();
         await shot(page, "expanded");
     }
+});
+
+test("offers a start and suggested stops before any scrolling", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    const suggest = page.getByRole("button", { name: "Suggest stops" });
+    const sizes = page.getByRole("group", { name: "Size" }).getByRole("radio");
+    const load = async (width: number, height: number) => {
+        await page.setViewportSize({ width, height });
+        await page.reload();
+        await expect(sizes).toHaveCount(2);
+        for (const size of await sizes.all())
+            await expect(size).toBeInViewport({ ratio: 1 });
+        await shot(page, `first-load-${width}x${height}`);
+    };
+    for (const [width, height] of [
+        [360, 640],
+        [390, 664],
+        [412, 839],
+    ]) {
+        await test.step(`${width}x${height}`, async () => {
+            await load(width, height);
+            for (const action of [setStart(page), suggest])
+                await expect(action).toBeInViewport({ ratio: 1 });
+            const left = (await setStart(page).boundingBox())!;
+            const right = (await suggest.boundingBox())!;
+            expect(left.height).toBeGreaterThanOrEqual(44);
+            expect(right.height).toBe(left.height);
+            expect(right.y).toBe(left.y);
+            expect(right.x).toBeGreaterThan(left.x + left.width);
+            expect(right.width).toBeCloseTo(left.width, 0);
+
+            const start = await center(setStart(page));
+            await tap(page, hasTouch, start.x, start.y);
+            await expect(
+                page.getByLabel("Search stops inside the border"),
+            ).toBeFocused();
+            await page.getByRole("tab", { name: "Game" }).click();
+            const stops = await center(suggest);
+            await tap(page, hasTouch, stops.x, stops.y);
+            await expect(
+                page.getByRole("heading", { name: "Suggest stops" }),
+            ).toBeFocused();
+        });
+    }
+    await load(320, 568);
 });
 
 test("shows the whole border when the size changes during a zoom", async ({

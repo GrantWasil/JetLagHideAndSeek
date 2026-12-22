@@ -570,6 +570,23 @@
     padding: 0 6px;
 }
 
+.game-tab > fieldset {
+    margin-block: -4px -10px;
+}
+
+.setup-actions {
+    margin-bottom: 6px;
+}
+
+.setup-actions > .secondary {
+    white-space: nowrap;
+}
+
+.setup-actions > .field {
+    flex: 1 1 100%;
+    margin-block: 10px 14px;
+}
+
 .guide,
 .source {
     display: grid;
