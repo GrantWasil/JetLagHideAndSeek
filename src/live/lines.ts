@@ -9,6 +9,7 @@ import {
 
 const LINES_PATH = "/live/denver-lines.json";
 const UNITS_PER_DEGREE = 100_000;
+const LOAD_TIMEOUT_MS = 15_000;
 
 export interface LineStop {
     id: string;
@@ -63,7 +64,9 @@ const linesSchema = z.object({
 function sharedFile<T>(path: string, parse: (raw: unknown) => T) {
     let pending: Promise<T> | undefined;
     async function request() {
-        const response = await fetch(path);
+        const response = await fetch(path, {
+            signal: AbortSignal.timeout(LOAD_TIMEOUT_MS),
+        });
         if (!response.ok)
             throw new Error(`Could not load ${path} (${response.status})`);
         return parse(await response.json());

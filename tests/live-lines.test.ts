@@ -65,7 +65,10 @@ const linesFile = (change: Record<string, unknown> = {}) => ({
 });
 
 const requests: string[] = [];
-let respond: (url: string) => Response | Promise<Response>;
+let respond: (
+    url: string,
+    signal?: AbortSignal | null,
+) => Response | Promise<Response>;
 let loadLine: typeof import("@/live/lines").loadLine;
 
 const serve =
@@ -76,9 +79,9 @@ const serve =
 beforeEach(async () => {
     requests.length = 0;
     respond = serve();
-    vi.stubGlobal("fetch", async (url: string) => {
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
         requests.push(url);
-        return respond(url);
+        return respond(url, init?.signal);
     });
     vi.resetModules();
     ({ loadLine } = await import("@/live/lines"));
@@ -237,6 +240,30 @@ describe("loading the files", () => {
         for (const attempt of failed) await expect(attempt).rejects.toThrow();
         respond = serve();
         expect((await loadLine(query)).paths).toHaveLength(2);
+    });
+
+    test("gives up on a stalled file, then loads it", async () => {
+        vi.useFakeTimers();
+        const timeout = vi
+            .spyOn(AbortSignal, "timeout")
+            .mockImplementation((ms) => {
+                const controller = new AbortController();
+                setTimeout(() => controller.abort(new Error("stalled")), ms);
+                return controller.signal;
+            });
+        respond = (_, signal) =>
+            new Promise((_, reject) => {
+                signal?.addEventListener("abort", () => reject(signal.reason));
+            });
+        const failed = expect(loadLine({ ...query, catalog })).rejects.toThrow(
+            "stalled",
+        );
+        await vi.advanceTimersByTimeAsync(20_000);
+        await failed;
+        vi.useRealTimers();
+        timeout.mockRestore();
+        respond = serve();
+        expect((await loadLine({ ...query, catalog })).paths).toHaveLength(2);
     });
 
     test("refetches a catalog that doesn't match the game's schedule", async () => {
