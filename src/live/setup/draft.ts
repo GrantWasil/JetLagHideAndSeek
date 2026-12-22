@@ -10,6 +10,7 @@ import {
     type Size,
     starterSetup,
 } from "@/live/board";
+import { borderFromRing, type EditableBorder } from "@/live/setup/border";
 import { type Catalog, dateProblem, type DayStop } from "@/live/transit";
 
 export interface Draft {
@@ -17,7 +18,7 @@ export interface Draft {
     date: string;
     hidingMinutes: string;
     radiusMiles: string;
-    boundary: Ring;
+    border: EditableBorder;
     routeIds: ReadonlySet<string>;
     excludedStopIds: ReadonlySet<string>;
     startStopId?: string;
@@ -61,7 +62,7 @@ export type SetupAction =
     | { type: "date"; date: string }
     | { type: "hidingMinutes"; value: string }
     | { type: "radiusMiles"; value: string }
-    | { type: "boundary"; ring: Ring }
+    | { type: "boundary"; border: EditableBorder }
     | { type: "routes"; ids: readonly string[]; on: boolean }
     | { type: "noRoutes" }
     | { type: "stops"; ids: readonly string[]; excluded: boolean }
@@ -126,7 +127,7 @@ function fromSetup(setup: Setup, date: string): Draft {
         date,
         hidingMinutes: String(setup.hidingMinutes),
         radiusMiles: String(setup.radiusMiles),
-        boundary: setup.boundary,
+        border: borderFromRing(setup.boundary),
         routeIds: new Set(setup.routeIds),
         excludedStopIds: new Set(setup.excludedStopIds),
         suggested: null,
@@ -180,7 +181,7 @@ export function fieldErrors(catalog: Catalog, draft: Draft): FieldErrors {
 export function previewSetup(
     catalog: Catalog,
     { draft, lastValidDate }: SetupState,
-    boundary: Ring = draft.boundary,
+    boundary: Ring = draft.border.ring,
 ): Setup {
     const setup: Setup = {
         feedVersion: catalog.feedVersion,
@@ -218,7 +219,7 @@ function suggestionBasis({
         "game date": lastValidDate,
         "hiding time": String(parseMinutes(draft.hidingMinutes)),
         "zone radius": String(parseRadius(draft.radiusMiles)),
-        border: draft.boundary.join(),
+        border: draft.border.ring.join(),
         routes: [...draft.routeIds].sort().join(),
         start: draft.startStopId ?? "",
     };
@@ -257,7 +258,7 @@ export function customized(catalog: Catalog, state: SetupState): Custom[] {
     const { draft } = state;
     const starter = starterSetup(catalog, draft.size, state.lastValidDate);
     const lost: Custom[] = [];
-    if (!sameRing(draft.boundary, starter.boundary)) lost.push("border");
+    if (!sameRing(draft.border.ring, starter.boundary)) lost.push("border");
     if (!sameSet(draft.routeIds, starter.routeIds)) lost.push("routes");
     if (draft.excludedStopIds.size > 0) lost.push("exclusions");
     if (draft.suggested) lost.push("suggestion");
@@ -324,7 +325,7 @@ export function reduceSetup(
         case "radiusMiles":
             return edit({ radiusMiles: action.value });
         case "boundary":
-            return edit({ boundary: action.ring });
+            return edit({ border: action.border });
         case "routes":
             return edit({
                 routeIds: toggle(draft.routeIds, action.ids, action.on),

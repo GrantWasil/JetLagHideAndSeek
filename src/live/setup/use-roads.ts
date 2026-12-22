@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { loadRoads, type Road, type RoadMode } from "@/live/setup/roads";
+import { loadSnapRoads, type Road, type RoadMode } from "@/live/setup/roads";
 
 export type SnapMode = RoadMode | "manual";
 
@@ -23,7 +23,7 @@ export function useRoads(mode: SnapMode, active: boolean): RoadsLoad {
         const settle = (roads: readonly Road[] | null) => {
             if (!stale) setAnswer({ mode, roads });
         };
-        loadRoads(mode).then(settle, () => settle(null));
+        loadSnapRoads(mode).then(settle, () => settle(null));
         return () => {
             stale = true;
             setAnswer((last) => (last?.roads ? last : undefined));

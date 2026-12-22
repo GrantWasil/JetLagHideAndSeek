@@ -1,7 +1,7 @@
 import { PenLine, Pentagon } from "lucide-react";
 
 import { type Fit, STARTER_BOUNDARIES } from "@/live/board";
-import { borderPointCount, type EditorMode } from "@/live/setup/border";
+import type { EditorMode } from "@/live/setup/border";
 import {
     type Draft,
     formatCount,
@@ -24,7 +24,7 @@ export function BorderTab({
     onBorder: (mode: EditorMode) => void;
 }) {
     const isCustomBorder = !sameRing(
-        draft.boundary,
+        draft.border.ring,
         STARTER_BOUNDARIES[draft.size],
     );
     const sizeLabel = SIZE_LABEL[draft.size];
@@ -52,7 +52,7 @@ export function BorderTab({
                     </button>
                 </div>
                 <p className="help num">
-                    {borderPointCount(draft.boundary)} points ·{" "}
+                    {draft.border.corners.length} points ·{" "}
                     {isCustomBorder ? "Custom" : `${sizeLabel} preset`}
                 </p>
                 {edgeCount > 0 && (

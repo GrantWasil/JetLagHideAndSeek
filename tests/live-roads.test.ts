@@ -35,6 +35,7 @@ const spot = (east: number, north: number): Point => [
     Number((LAT + north / METERS).toFixed(6)),
 ];
 const road = (name: string, ...points: [number, number][]): Road => ({
+    kind: "roads",
     name,
     points: points.map(([east, north]) => spot(east, north)),
 });
@@ -56,15 +57,15 @@ function bends(roads: readonly Road[], from: Point, to: Point, zoom = 15) {
     return roadsModule.roadPath(a, b)?.bends ?? [];
 }
 
-describe("loadRoads", () => {
+describe("loadSnapRoads", () => {
     test("downloads only highways by default and shares them with all roads", async () => {
-        const highways = await roadsModule.loadRoads("highways");
+        const highways = await roadsModule.loadSnapRoads("highways");
         expect(requests).toEqual([HIGHWAYS]);
-        const roads = await roadsModule.loadRoads("roads");
+        const roads = await roadsModule.loadSnapRoads("roads");
         expect(requests).toEqual([HIGHWAYS, ROADS]);
         expect(roads.length).toBeGreaterThan(highways.length);
         highways.forEach((highway, i) => expect(roads[i]).toBe(highway));
-        expect(await roadsModule.loadRoads("roads")).toBe(roads);
+        expect(await roadsModule.loadSnapRoads("roads")).toBe(roads);
         expect(requests).toHaveLength(2);
     });
 
@@ -73,9 +74,9 @@ describe("loadRoads", () => {
             url === ROADS
                 ? new Response("", { status: 503 })
                 : new Response(published(url));
-        await expect(roadsModule.loadRoads("roads")).rejects.toThrow("503");
+        await expect(roadsModule.loadSnapRoads("roads")).rejects.toThrow("503");
         respond = (url) => new Response(published(url));
-        const roads = await roadsModule.loadRoads("roads");
+        const roads = await roadsModule.loadSnapRoads("roads");
         expect(roads.map(({ name }) => name)).toContain("Alameda Ave");
         expect(requests).toEqual([HIGHWAYS, ROADS, ROADS]);
     });
@@ -96,10 +97,10 @@ describe("loadRoads", () => {
                     ),
                 ),
         );
-        await expect(roadsModule.loadRoads("highways")).rejects.toThrow();
+        await expect(roadsModule.loadSnapRoads("highways")).rejects.toThrow();
         expect(limits).toEqual([15_000]);
         vi.stubGlobal("fetch", async (url: string) => respond(url));
-        expect(await roadsModule.loadRoads("highways")).not.toHaveLength(0);
+        expect(await roadsModule.loadSnapRoads("highways")).not.toHaveLength(0);
         vi.restoreAllMocks();
     });
 
@@ -116,9 +117,9 @@ describe("loadRoads", () => {
     ])("rejects %s, then recovers", async (_, change) => {
         const file = JSON.parse(published(HIGHWAYS));
         respond = () => Response.json({ ...file, ...change });
-        await expect(roadsModule.loadRoads("highways")).rejects.toThrow();
+        await expect(roadsModule.loadSnapRoads("highways")).rejects.toThrow();
         respond = (url) => new Response(published(url));
-        expect(await roadsModule.loadRoads("highways")).not.toHaveLength(0);
+        expect(await roadsModule.loadSnapRoads("highways")).not.toHaveLength(0);
     });
 });
 
@@ -148,6 +149,18 @@ describe("snapToRoad", () => {
         const next = road("Next", [1000, 0], [1000, 900]);
         expect(snap([main, next], spot(1010, -10)).road).toBe(main);
         expect(snap([next, main], spot(1010, -10)).road).toBe(next);
+    });
+
+    test("a highway wins a tie with a city road in either order", () => {
+        const freeway: Road = { ...main, kind: "highways" };
+        const cross = road("Colfax", [500, -500], [500, 500]);
+        for (const pair of [
+            [cross, freeway],
+            [freeway, cross],
+        ]) {
+            expect(snap(pair, spot(500, 0)).road).toBe(freeway);
+            expect(snap(pair, spot(500, 12)).road).toBe(cross);
+        }
     });
 
     test("reaches about 14 pixels, up to 500 meters", () => {
@@ -244,8 +257,17 @@ describe("Denver roads", () => {
     const BROADWAY_EXIT: Point = [-104.988, 39.701];
     const SIXTH_AVENUE_EXIT: Point = [-105.014, 39.73];
 
+    test("the tight bend on CO 74 still follows the highway", async () => {
+        const highways = await roadsModule.loadSnapRoads("highways");
+        const a = snap(highways, [-105.284798, 39.662801]);
+        const b = snap(highways, [-105.283206, 39.663601]);
+        expect(a.road.name).toBe("CO 74");
+        expect(apart(a.at, b.at)).toBeCloseTo(163, 0);
+        expect(roadsModule.roadPath(a, b)?.meters).toBeCloseTo(604, 0);
+    });
+
     test("I-25 curves between Broadway and 6th Avenue", async () => {
-        const highways = await roadsModule.loadRoads("highways");
+        const highways = await roadsModule.loadSnapRoads("highways");
         const from = snap(highways, BROADWAY_EXIT, 14);
         const to = snap(highways, SIXTH_AVENUE_EXIT, 14);
         expect([from.road.name, to.road.name]).toEqual(["I-25", "I-25"]);
@@ -259,9 +281,9 @@ describe("Denver roads", () => {
     test("Speer Boulevard follows Cherry Creek, and only with major roads on", async () => {
         const from: Point = [-105.003, 39.748];
         const to: Point = [-104.983, 39.7225];
-        const highways = await roadsModule.loadRoads("highways");
+        const highways = await roadsModule.loadSnapRoads("highways");
         expect(roadsModule.snapToRoad(highways, from, 14)).toBeNull();
-        const roads = await roadsModule.loadRoads("roads");
+        const roads = await roadsModule.loadSnapRoads("roads");
         const [a, b] = [snap(roads, from, 14), snap(roads, to, 14)];
         expect([a.road.name, b.road.name]).toEqual([
             "Speer Blvd",
@@ -272,7 +294,7 @@ describe("Denver roads", () => {
     });
 
     test("Colorado Boulevard stays one straight edge", async () => {
-        const highways = await roadsModule.loadRoads("highways");
+        const highways = await roadsModule.loadSnapRoads("highways");
         const from = snap(highways, [-104.9405, 39.705], 14);
         expect(from.road.name).toBe("CO 2");
         const to = snap(highways, [-104.9405, 39.745], 14);
@@ -281,7 +303,7 @@ describe("Denver roads", () => {
     });
 
     test("a border around the metro on four highways is valid and fits the point limit", async () => {
-        const highways = await roadsModule.loadRoads("highways");
+        const highways = await roadsModule.loadSnapRoads("highways");
         const legs: [string, Point, Point][] = [
             ["CO 93", [-105.2347, 39.9283], [-105.2364, 39.7546]],
             ["C-470", [-105.1957, 39.713], [-104.8705, 39.5553]],

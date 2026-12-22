@@ -41,8 +41,8 @@ export function useMapFocus() {
     return useReducer(
         (
             _current: FocusRequest | undefined,
-            { lat, lng, keepZoom }: FocusRequest,
-        ) => ({ lat, lng, keepZoom }),
+            { lat, lng, onlyIfOffscreen }: FocusRequest,
+        ) => ({ lat, lng, onlyIfOffscreen }),
         undefined,
     );
 }

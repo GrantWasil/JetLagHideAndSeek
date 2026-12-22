@@ -6,20 +6,20 @@ import {
     MAX_RING_POINTS,
     MEDIUM_BOUNDARY,
     type Point,
-    type Ring,
     ringProblem,
     SMALL_BOUNDARY,
 } from "@/live/board";
 import {
+    borderFromRing,
     type Editor,
     type EditorAction,
     editorReducer,
-    finishRing,
+    finishEdit,
     startEditor,
     traceBorder,
 } from "@/live/setup/border";
 import type { Magnet } from "@/live/setup/corner";
-import { loadRoads, type Road } from "@/live/setup/roads";
+import { loadSnapRoads, type Road } from "@/live/setup/roads";
 
 const METERS = 111_195.08;
 const EAST = METERS * Math.cos((39.7 * Math.PI) / 180);
@@ -28,6 +28,7 @@ const spot = (east: number, north: number): Point => [
     Number((39.7 + north / METERS).toFixed(6)),
 ];
 const road = (name: string, ...points: [number, number][]): Road => ({
+    kind: "roads",
     name,
     points: points.map(([east, north]) => spot(east, north)),
 });
@@ -48,7 +49,7 @@ function run(
 }
 function draw(magnet: Magnet | null, ...points: Point[]) {
     return run(
-        startEditor("draw", SMALL_BOUNDARY),
+        startEditor("draw", borderFromRing(SMALL_BOUNDARY)),
         magnet,
         ...points.map((at): EditorAction => ({ type: "append", at })),
     );
@@ -59,12 +60,14 @@ const roadNames = (editor: Editor, index: number) =>
 const legs = (editor: Editor) => traceBorder(editor.corners).legs;
 const ringOf = (editor: Editor) => traceBorder(editor.corners).ring;
 
-function finish(editor: Editor): Ring {
-    const ring = finishRing(editor);
-    if (typeof ring === "string") throw new Error(ring);
-    expect(ringProblem(ring)).toBeNull();
-    return ring;
+function save(editor: Editor) {
+    const saved = finishEdit(editor);
+    if (typeof saved === "string") throw new Error(saved);
+    expect(ringProblem(saved.ring)).toBeNull();
+    return saved;
 }
+
+const finish = (editor: Editor) => save(editor).ring;
 
 const hump = road("Hump", [0, 0], [1000, 0], [1500, 600], [2000, 0], [3000, 0]);
 const spur = road("Spur", [2500, 0], [2600, -1000], [2500, -2000]);
@@ -182,7 +185,7 @@ describe("moving points", () => {
         spot(2510, -1900),
         spot(500, -1500),
     );
-    const edit = (editor = start) => startEditor("edit", finish(editor));
+    const edit = (editor = start) => startEditor("edit", save(editor));
 
     test("a dragged corner snaps, detaches out of reach, and undo brings the curve back", () => {
         const before = edit();
@@ -271,7 +274,7 @@ describe("moving points", () => {
             spot(2000, -800),
         );
         expect(legs(editor)[0]).toHaveLength(5);
-        const split = run(startEditor("edit", finish(editor)), null, {
+        const split = run(startEditor("edit", save(editor)), null, {
             type: "insert",
             after: 0,
         });
@@ -326,29 +329,35 @@ describe("finished borders", () => {
         ]);
     });
 
-    test("editing again brings back the corners, and only for that ring", () => {
+    test("copying an editable border preserves the handles, sharing a ring preserves only its geometry", () => {
         const editor = draw(magnet, ...triangle);
-        const ring = finish(editor);
-        const again = startEditor("edit", ring);
+        const saved = save(editor);
+        const { ring } = saved;
+        const again = startEditor("edit", saved);
         expect(again.corners).toBe(editor.corners);
-        expect(finishRing(again)).toBe(ring);
-        const copy = startEditor("edit", structuredClone(ring));
-        expect(copy.corners).toHaveLength(6);
-        expect(copy.corners.flatMap(({ roads }) => roads)).toEqual([]);
+        expect(finish(again)).toBe(ring);
+        const copy = startEditor("edit", structuredClone(saved));
+        expect(copy.corners).toEqual(editor.corners);
+        expect(finish(copy)).toEqual(ring);
+        const shared = startEditor("edit", borderFromRing(ring));
+        expect(shared.corners).toHaveLength(6);
+        expect(shared.corners.flatMap(({ roads }) => roads)).toEqual([]);
         const reset = run(again, magnet, {
             type: "reset",
             ring: SMALL_BOUNDARY,
         });
         expect(finish(reset)).toEqual(SMALL_BOUNDARY);
         expect(ringOf(run(reset, magnet, { type: "undo" }))).toEqual(ring);
-        expect(startEditor("edit", ring).corners).toBe(editor.corners);
+        expect(startEditor("edit", saved).corners).toBe(editor.corners);
     });
 
     test.each([
         ["Small", SMALL_BOUNDARY],
         ["Medium", MEDIUM_BOUNDARY],
     ])("leaves the %s preset exactly as it was", (_, preset) => {
-        expect(finish(startEditor("edit", preset))).toEqual(preset);
+        expect(finish(startEditor("edit", borderFromRing(preset)))).toEqual(
+            preset,
+        );
     });
 
     test("refuses to double back along a road, even on a straight stretch", () => {
@@ -401,7 +410,7 @@ describe("finished borders", () => {
         const [first, last] = ends(long);
         const closing = draw(near(long), first, spot(9000, 40000), last);
         expect(closing.corners).toHaveLength(3);
-        expect(finishRing(closing)).toBe("tooMany");
+        expect(finishEdit(closing)).toBe("tooMany");
         const tooLong = wiggle(MAX_RING_POINTS + 5);
         const refused = draw(near(tooLong), ...ends(tooLong));
         expect(refused.note).toBe("tooMany");
@@ -425,8 +434,8 @@ describe("Denver", () => {
                     ),
                 ),
         );
-        modes.Highways = await loadRoads("highways");
-        modes["Major roads"] = await loadRoads("roads");
+        modes.Highways = await loadSnapRoads("highways");
+        modes["Major roads"] = await loadSnapRoads("roads");
     });
     afterAll(() => vi.unstubAllGlobals());
 

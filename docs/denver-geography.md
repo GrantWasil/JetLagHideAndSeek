@@ -111,7 +111,9 @@ Both downloads are from December 22, 2026. Each file records its source page, fu
 - These are reference centerlines. I-25 has one line for both directions. The lines don't show pavement edges, lanes, live traffic directions or closures. The dataset metadata gives no horizontal accuracy.
 - The importer keeps each line within 5 m of CDOT's line, then rounds to six decimal places.
 - Street names are standardized, so `W ALAMEDA AVE` and `ALAMEDA AV` both become Alameda Ave. Segments with the same name join only where exactly two ends meet. A road with a gap or fork has several lines.
-- The game saves a border as points. A later road refresh doesn't move it.
+- **Highways** uses the highway file. **Major roads** adds arterials and collectors. At a tie within 1 cm, a highway wins. At interchanges, the editor also checks which roads connect to the neighboring points.
+- Two points on the same line follow its bends unless the trip around the bend is more than four times the direct distance. This keeps the tight turn on CO 74 in Bear Creek Canyon and avoids looping around a beltway. Place an intermediate point to choose the longer path.
+- The draft keeps editable corners. The game saves only the finished border as points. A later road refresh doesn't move it.
 
 To refresh, download the query stored under `source.url` in each file. Put the URLs in single quotes in a shell, because they contain `$`. The current downloads have 292 highway routes and 17,992 road segments. If a download reaches the query's `$limit`, it may be incomplete. To use a different query, update `HIGHWAYS_URL` or `ROADS_URL` in the importer, which copies them into the files.
 

@@ -27,7 +27,7 @@ import {
     type EditorAction,
     type EditorMode,
     editorReducer,
-    finishRing,
+    finishEdit,
     startEditor,
     traceBorder,
 } from "@/live/setup/border";
@@ -192,7 +192,7 @@ export function SetupScreen({
     const liveCorners = useDeferredValue(editor?.corners);
     const edited = liveCorners && traceBorder(liveCorners);
     const editedRing = edited?.problem === null ? edited.ring : null;
-    const ring = editedRing ?? draft.boundary;
+    const ring = editedRing ?? draft.border.ring;
     const preview = useMemo(
         () => previewBoard(catalog, previewSetup(catalog, shown, ring)),
         [catalog, shown, ring],
@@ -309,7 +309,7 @@ export function SetupScreen({
     function inspect(stop: TransitStop, zoomIn?: boolean) {
         inspection.inspect(stop);
         setExpanded(false);
-        focusOn({ ...stop, keepZoom: !zoomIn });
+        focusOn({ ...stop, onlyIfOffscreen: !zoomIn });
     }
 
     function focusControl(id: string) {
@@ -319,7 +319,7 @@ export function SetupScreen({
 
     function startBorder(mode: EditorMode) {
         setExpanded(false);
-        setEditor(startEditor(mode, draft.boundary));
+        setEditor(startEditor(mode, draft.border));
     }
 
     const editingMode = editor?.mode;
@@ -332,12 +332,12 @@ export function SetupScreen({
 
     function finishBorder() {
         if (!editor) return;
-        const result = finishRing(editor);
-        if (!Array.isArray(result)) {
+        const result = finishEdit(editor);
+        if (typeof result === "string") {
             setEditor({ ...editor, note: result });
             return;
         }
-        dispatch({ type: "boundary", ring: result });
+        dispatch({ type: "boundary", border: result });
         endBorder();
     }
 
@@ -392,7 +392,7 @@ export function SetupScreen({
         if (suggesting) editForm({ ...form, start: "fixed", startId: stop.id });
         else dispatch({ type: "start", id: stop.id });
         focusControl(suggesting ? "suggest-start" : `setup-tab-${tab}`);
-        focusOn({ ...stop, keepZoom: true });
+        focusOn({ ...stop, onlyIfOffscreen: true });
     }
 
     function clearStart() {
@@ -545,7 +545,7 @@ export function SetupScreen({
             <main className="setup-body">
                 <div className="setup-map">
                     <GameMap
-                        boundary={draft.boundary}
+                        boundary={draft.border.ring}
                         stops={day.stops}
                         possibleIds={possibleIds}
                         excludedIds={excludedIds}

@@ -345,7 +345,7 @@ export function RoundScreen({
     const inspect = useStable((stop: TransitStop, zoomIn?: boolean) => {
         inspection.inspect(stop);
         setExpanded(false);
-        focusOn({ ...stop, keepZoom: !zoomIn });
+        focusOn({ ...stop, onlyIfOffscreen: !zoomIn });
     });
     const onStop = useStable((stop: BoardStop) => {
         if (tab === "plan") placePin(stopPin(stop));

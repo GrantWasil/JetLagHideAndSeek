@@ -14,6 +14,7 @@ const MAX_DETOUR = 4;
 export type RoadMode = "highways" | "roads";
 
 export interface Road {
+    kind: RoadMode;
     name: string;
     points: Point[];
 }
@@ -21,7 +22,7 @@ export interface Road {
 export interface RoadSnap {
     road: Road;
     at: Point;
-    position: number;
+    fractionalVertexIndex: number;
 }
 
 export interface RoadPath {
@@ -83,6 +84,7 @@ async function fetchRoads(kind: RoadMode): Promise<readonly Road[]> {
     const file = fileSchema.parse(await response.json());
     if (file.kind !== kind) throw new Error(`${url} holds ${file.kind}`);
     return file.roads.map(([name, path]) => ({
+        kind,
         name,
         points: decodePath(path, file.bounds),
     }));
@@ -90,15 +92,16 @@ async function fetchRoads(kind: RoadMode): Promise<readonly Road[]> {
 
 const loads = new Map<RoadMode, Promise<readonly Road[]>>();
 
-export function loadRoads(mode: RoadMode): Promise<readonly Road[]> {
+export function loadSnapRoads(mode: RoadMode): Promise<readonly Road[]> {
     let load = loads.get(mode);
     if (!load) {
         load =
             mode === "highways"
                 ? fetchRoads(mode)
-                : Promise.all([loadRoads("highways"), fetchRoads(mode)]).then(
-                      ([highways, roads]) => [...highways, ...roads],
-                  );
+                : Promise.all([
+                      loadSnapRoads("highways"),
+                      fetchRoads(mode),
+                  ]).then(([highways, roads]) => [...highways, ...roads]);
         loads.set(mode, load);
         load.catch(() => loads.delete(mode));
     }
@@ -138,7 +141,12 @@ export function nearestOn(
     road: Road,
     at: Point,
 ): RoadSnap & { meters: number } {
-    let nearest = { road, at: road.points[0], position: 0, meters: Infinity };
+    let nearest = {
+        road,
+        at: road.points[0],
+        fractionalVertexIndex: 0,
+        meters: Infinity,
+    };
     for (let i = 0; i < road.points.length - 1; i++) {
         const a = road.points[i];
         const b = road.points[i + 1];
@@ -150,7 +158,7 @@ export function nearestOn(
                 a[0] + t * (b[0] - a[0]),
                 a[1] + t * (b[1] - a[1]),
             ]),
-            position: i + t,
+            fractionalVertexIndex: i + t,
             meters,
         };
     }
@@ -162,24 +170,35 @@ export function snapToRoad(
     at: Point,
     zoom: number,
 ): RoadSnap | null {
-    let reach = magnetMeters(at[1], zoom);
-    let snap: RoadSnap | null = null;
+    const reach = magnetMeters(at[1], zoom);
+    let best: ReturnType<typeof nearestOn> | null = null;
     for (const road of roads) {
-        const { meters, ...found } = nearestOn(road, at);
-        if (meters > reach - TIE_METERS) continue;
-        reach = meters;
-        snap = found;
+        const found = nearestOn(road, at);
+        if (found.meters > reach) continue;
+        if (
+            !best ||
+            found.meters <= best.meters - TIE_METERS ||
+            (road.kind === "highways" &&
+                best.road.kind === "roads" &&
+                found.meters < best.meters + TIE_METERS)
+        )
+            best = found;
     }
-    return snap;
+    return best;
 }
 
 export function roadPath(from: RoadSnap, to: RoadSnap): RoadPath | null {
     if (from.road !== to.road) return null;
     const { road } = from;
     const [first, last] =
-        from.position <= to.position ? [from, to] : [to, from];
+        from.fractionalVertexIndex <= to.fractionalVertexIndex
+            ? [from, to]
+            : [to, from];
     const bends = road.points
-        .slice(Math.floor(first.position) + 1, Math.ceil(last.position))
+        .slice(
+            Math.floor(first.fractionalVertexIndex) + 1,
+            Math.ceil(last.fractionalVertexIndex),
+        )
         .filter(
             (bend) =>
                 metersBetween(bend, first.at) > NEGLIGIBLE_METERS &&

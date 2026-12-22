@@ -172,10 +172,17 @@ export function placeCorner(
     magnet: Magnet | null,
     to: Point,
     beside: readonly Corner[],
-    from?: Point,
+): Corner {
+    return (magnet && snapsNear(magnet, to, beside)[0]) ?? byHand(to);
+}
+
+export function stepCorner(
+    magnet: Magnet | null,
+    to: Point,
+    beside: readonly Corner[],
+    from: Point,
 ): Corner {
     const snaps = magnet ? snapsNear(magnet, to, beside) : [];
-    if (!from) return snaps[0] ?? byHand(to);
     const [x, y] = [to[0] - from[0], to[1] - from[1]];
     return (
         snaps.find(

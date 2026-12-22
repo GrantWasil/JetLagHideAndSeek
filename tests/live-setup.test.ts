@@ -13,8 +13,9 @@ import {
     starterSetup,
 } from "@/live/board";
 import {
+    borderFromRing,
     editorReducer,
-    finishRing,
+    finishEdit,
     startEditor,
     traceBorder,
 } from "@/live/setup/border";
@@ -172,7 +173,7 @@ describe("setup draft", () => {
 
     test("basic settings keep a custom border", () => {
         const state = run(
-            { type: "boundary", ring: square },
+            { type: "boundary", border: borderFromRing(square) },
             { type: "date", date: "2026-12-26" },
             { type: "hidingMinutes", value: "40" },
             { type: "radiusMiles", value: "0.3" },
@@ -184,7 +185,7 @@ describe("setup draft", () => {
         const stop = previewBoard(catalog, previewSetup(catalog, run()))
             .stops[0];
         const custom = run(
-            { type: "boundary", ring: square },
+            { type: "boundary", border: borderFromRing(square) },
             { type: "routes", ids: ["15"], on: true },
             { type: "stops", ids: [stop.id], excluded: true },
         );
@@ -232,7 +233,7 @@ describe("setup draft", () => {
         const kept = run(
             start,
             { type: "routes", ids: ["0"], on: false },
-            { type: "boundary", ring: SMALL_BOUNDARY },
+            { type: "boundary", border: borderFromRing(SMALL_BOUNDARY) },
             { type: "stops", ids: [UNION], excluded: true },
             { type: "hidingMinutes", value: "45" },
             { type: "size", size: "small" },
@@ -444,7 +445,7 @@ describe("suggested stops", () => {
             [run(), { ...fixed, startId: "gone" }, "start", /where hiders/],
             [run(), { ...fixed, time: "" }, "time", /time hiders leave/],
             [
-                run({ type: "boundary", ring: empty }),
+                run({ type: "boundary", border: borderFromRing(empty) }),
                 {},
                 undefined,
                 /inside the border/,
@@ -569,7 +570,7 @@ describe("suggested stops", () => {
             [{ type: "date", date: "2026-12-26" }, "game date"],
             [{ type: "hidingMinutes", value: "90" }, "hiding time"],
             [{ type: "radiusMiles", value: "0.5" }, "zone radius"],
-            [{ type: "boundary", ring: wide }, "border"],
+            [{ type: "boundary", border: borderFromRing(wide) }, "border"],
             [{ type: "routes", ids: ["15"], on: false }, "routes"],
             [{ type: "start", id: UNION }, "start"],
         ] as [SetupAction, string][]) {
@@ -711,7 +712,7 @@ describe("suggested stops", () => {
 
 describe("border editor", () => {
     test("moves a corner back when a drag would cross an edge", () => {
-        let editor = startEditor("edit", square);
+        let editor = startEditor("edit", borderFromRing(square));
         editor = editorReducer(editor, {
             type: "drag",
             index: 0,
@@ -737,7 +738,7 @@ describe("border editor", () => {
     });
 
     test("adds and removes corners without leaving an invalid border", () => {
-        let editor = startEditor("edit", square);
+        let editor = startEditor("edit", borderFromRing(square));
         editor = editorReducer(editor, { type: "insert", after: 0 });
         expect(editor.corners).toHaveLength(5);
         expect(editor.corners[1].at).toEqual([-104.975, 39.7]);
@@ -755,15 +756,18 @@ describe("border editor", () => {
         expect(editor.corners).toHaveLength(3);
         editor = editorReducer(editor, { type: "remove", index: 0 });
         expect(editor.note).toBe("tooFew");
-        expect(finishRing(editor)).toEqual(traceBorder(editor.corners).ring);
+        expect(finishEdit(editor)).toEqual({
+            ring: traceBorder(editor.corners).ring,
+            corners: editor.corners,
+        });
         editor = editorReducer(editor, { type: "reset", ring: SMALL_BOUNDARY });
-        expect(finishRing(editor)).toEqual(SMALL_BOUNDARY);
+        expect(finishEdit(editor)).toEqual(borderFromRing(SMALL_BOUNDARY));
     });
 
     test("draws a new border corner by corner", () => {
-        let editor = startEditor("draw", square);
+        let editor = startEditor("draw", borderFromRing(square));
         expect(editor.corners).toEqual([]);
-        expect(finishRing(editor)).toBe("tooFew");
+        expect(finishEdit(editor)).toBe("tooFew");
         for (const at of [
             [-105, 39.7],
             [-104.9, 39.7],
@@ -780,8 +784,9 @@ describe("border editor", () => {
         expect(editor.note).toBe("duplicate");
         editor = editorReducer(editor, { type: "append", at: [-105, 39.8] });
         expect(editor.note).toBeNull();
-        const ring = finishRing(editor);
-        expect(ring).toEqual([
+        const saved = finishEdit(editor);
+        if (typeof saved === "string") throw new Error(saved);
+        expect(saved.ring).toEqual([
             [-105, 39.7],
             [-104.9, 39.7],
             [-104.9, 39.8],
@@ -789,7 +794,7 @@ describe("border editor", () => {
             [-105, 39.7],
         ]);
 
-        let bowtie = startEditor("draw", square);
+        let bowtie = startEditor("draw", borderFromRing(square));
         for (const at of [
             [0, 0],
             [1, 0],
@@ -798,7 +803,7 @@ describe("border editor", () => {
         ] as const) {
             bowtie = editorReducer(bowtie, { type: "append", at: [...at] });
         }
-        expect(finishRing(bowtie)).toBe("closingCrosses");
+        expect(finishEdit(bowtie)).toBe("closingCrosses");
         bowtie = editorReducer(bowtie, { type: "undo" });
         expect(bowtie.corners).toHaveLength(3);
     });

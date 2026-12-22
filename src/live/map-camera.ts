@@ -11,7 +11,7 @@ const SIDES = ["top", "bottom", "right", "left"] as const;
 export interface FocusRequest {
     lat: number;
     lng: number;
-    keepZoom?: boolean;
+    onlyIfOffscreen?: boolean;
 }
 
 interface View {
@@ -99,9 +99,9 @@ export class MapCamera {
         else this.show(view);
     }
 
-    focus({ lat, lng, keepZoom }: FocusRequest) {
+    focus({ lat, lng, onlyIfOffscreen }: FocusRequest) {
         const center = { lat, lng };
-        if (keepZoom) {
+        if (onlyIfOffscreen) {
             const size = this.map.getSize();
             this.map.invalidateSize();
             if (this.shown?.fits && !this.map.getSize().equals(size))

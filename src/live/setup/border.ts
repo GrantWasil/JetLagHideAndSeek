@@ -5,6 +5,7 @@ import {
     type Magnet,
     middleOf,
     placeCorner,
+    stepCorner,
 } from "@/live/setup/corner";
 import { project } from "@/live/setup/roads";
 
@@ -132,10 +133,13 @@ function appendProblem(corners: Corners): Note | null {
     return meetsItself(line) ? "crossing" : null;
 }
 
-const finished = new WeakMap<Ring, Corners>();
+export interface EditableBorder {
+    readonly ring: Ring;
+    readonly corners: Corners;
+}
 
-export function borderPointCount(ring: Ring): number {
-    return finished.get(ring)?.length ?? ring.length - 1;
+export function borderFromRing(ring: Ring): EditableBorder {
+    return { ring, corners: cornersOf(ring) };
 }
 
 function cornersOf(ring: Ring): Corners {
@@ -145,10 +149,10 @@ function cornersOf(ring: Ring): Corners {
     }));
 }
 
-export function startEditor(mode: EditorMode, ring: Ring): Editor {
+export function startEditor(mode: EditorMode, border: EditableBorder): Editor {
     return {
         mode,
-        corners: mode === "edit" ? (finished.get(ring) ?? cornersOf(ring)) : [],
+        corners: mode === "edit" ? border.corners : [],
         history: [],
         selected: null,
         dragFrom: null,
@@ -217,12 +221,7 @@ export function editorReducer(
         }
         case "move": {
             const next = replaceAt(corners, action.index, (beside) =>
-                placeCorner(
-                    magnet,
-                    action.to,
-                    beside,
-                    corners[action.index].at,
-                ),
+                stepCorner(magnet, action.to, beside, corners[action.index].at),
             );
             return attempt(editor, next, action.index, "crossing");
         }
@@ -263,9 +262,8 @@ export function editorReducer(
     }
 }
 
-export function finishRing(editor: Editor): Ring | Note {
+export function finishEdit(editor: Editor): EditableBorder | Note {
     const { ring, problem } = traceBorder(editor.corners);
     if (problem) return problem === "crossing" ? "closingCrosses" : problem;
-    finished.set(ring, editor.corners);
-    return ring;
+    return { ring, corners: editor.corners };
 }
