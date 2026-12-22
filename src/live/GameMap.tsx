@@ -6,7 +6,6 @@ import { Maximize2, Minus, Plus, RefreshCw } from "lucide-react";
 import {
     type ReactNode,
     type RefObject,
-    useCallback,
     useEffect,
     useMemo,
     useReducer,
@@ -17,6 +16,7 @@ import {
     Circle,
     CircleMarker,
     MapContainer,
+    Pane,
     Polygon,
     Polyline,
     TileLayer,
@@ -25,9 +25,11 @@ import {
 } from "react-leaflet";
 
 import type { Ring } from "@/live/board";
+import type { MapLine } from "@/live/inspection";
+import { type FocusRequest, MapCamera } from "@/live/map-camera";
 import { apart, type Box, LABEL_SPACE, MAP_CONTROLS } from "@/live/map-room";
 import { StartMarker, type StartPin } from "@/live/StartMarker";
-import { INK, PRIMARY, StopTiles } from "@/live/stop-tiles";
+import { DIM_ZOOM, INK, PRIMARY, StopTiles } from "@/live/stop-tiles";
 import type { TransitStop } from "@/live/transit";
 
 export interface LatLng {
@@ -37,7 +39,10 @@ export interface LatLng {
 
 export function useMapFocus() {
     return useReducer(
-        (_current: LatLng | undefined, { lat, lng }: LatLng) => ({ lat, lng }),
+        (
+            _current: FocusRequest | undefined,
+            { lat, lng, keepZoom }: FocusRequest,
+        ) => ({ lat, lng, keepZoom }),
         undefined,
     );
 }
@@ -54,8 +59,11 @@ export interface GameMapProps {
     start?: StartPin;
     circles?: (LatLng & { miles: number })[];
     lines?: LatLng[][];
+    /** A transit line one player looks at. Its taps never reach `onStop`. */
+    line?: MapLine;
+    onLineStop?: (stop: TransitStop) => void;
     preview?: boolean;
-    focusRequest?: LatLng;
+    focusRequest?: FocusRequest;
     children?: ReactNode;
     excludedIds?: ReadonlySet<string>;
     editingBorder?: boolean;
@@ -64,20 +72,20 @@ export interface GameMapProps {
 const OSM_ATTRIBUTION =
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const METERS_PER_MILE = 1609.344;
+const NO_ROUTE_COLOR = "#566475";
 const WORLD: L.LatLngTuple[] = [
     [-85, -360],
     [85, -360],
     [85, 360],
     [-85, 360],
 ];
-const FIT_EDGE = 12;
-const FIT_GAP = 8;
 const POINT_RADIUS = 7;
 const POINT_STROKE = 2.5;
 const POINT_REACH = POINT_RADIUS + POINT_STROKE / 2;
 const LABEL_OFFSET = 8;
 const LEAFLET_TOOLTIP_ARROW = 6;
-const MAP_COVERS = `${MAP_CONTROLS}, .map-legend`;
+/** Leaves room for the ring around a selected stop at the end of a line. */
+const LINE_MARGIN = 0.03;
 const LABEL_OBSTACLES = `${MAP_CONTROLS}, .start-pin__star`;
 
 type Side = "top" | "bottom" | "right" | "left";
@@ -89,12 +97,19 @@ const OFFSETS: Record<Side, L.PointTuple> = {
 };
 const SIDES: Side[] = ["top", "bottom", "right", "left"];
 
+function stopPane(map: L.Map, name: string, zIndex: number): string {
+    if (!map.getPane(name)) map.createPane(name).style.zIndex = String(zIndex);
+    return name;
+}
+
 function StopLayer({
     stops,
     possibleIds,
     excludedIds,
     selectedId,
+    line,
     onStop,
+    onLineStop,
     onPoint,
 }: Pick<
     GameMapProps,
@@ -102,133 +117,140 @@ function StopLayer({
     | "possibleIds"
     | "excludedIds"
     | "selectedId"
+    | "line"
     | "onStop"
+    | "onLineStop"
     | "onPoint"
 >) {
     const map = useMap();
-    const layer = useMemo(() => {
-        if (!map.getPane("live-stops")) {
-            map.createPane("live-stops").style.zIndex = "450";
-        }
-        return new StopTiles("live-stops");
-    }, [map]);
-    const handlers = useRef({ onStop, onPoint });
-    handlers.current = { onStop, onPoint };
+    const [board, onLine] = useMemo(
+        () => [
+            new StopTiles(stopPane(map, "live-stops", 450)),
+            new StopTiles(stopPane(map, "live-line-stops", 470)),
+        ],
+        [map],
+    );
+    const handlers = useRef({ onStop, onLineStop, onPoint });
+    handlers.current = { onStop, onLineStop, onPoint };
 
     useEffect(() => {
-        layer.addTo(map);
-        const click = (event: L.LeafletMouseEvent) => {
-            const { onStop, onPoint } = handlers.current;
-            const stop = onStop ? layer.nearest(map, event.latlng) : undefined;
-            if (stop) onStop?.(stop);
-            else onPoint?.({ lat: event.latlng.lat, lng: event.latlng.lng });
+        board.addTo(map);
+        onLine.addTo(map);
+        const click = ({ latlng }: L.LeafletMouseEvent) => {
+            const { onStop, onLineStop, onPoint } = handlers.current;
+            const lineStop = onLineStop && onLine.nearest(map, latlng);
+            const stop = onStop && !lineStop && board.nearest(map, latlng);
+            if (lineStop) onLineStop(lineStop);
+            else if (stop) onStop(stop);
+            else onPoint?.({ lat: latlng.lat, lng: latlng.lng });
         };
         map.on("click", click);
         return () => {
             map.off("click", click);
-            layer.remove();
+            board.remove();
+            onLine.remove();
         };
-    }, [map, layer]);
+    }, [map, board, onLine]);
 
     useEffect(() => {
-        layer.show(stops, possibleIds, excludedIds, selectedId);
-    }, [layer, stops, possibleIds, excludedIds, selectedId]);
+        board.show(
+            stops,
+            (stop) => {
+                if (excludedIds?.has(stop.id)) return "excluded";
+                if (possibleIds && !possibleIds.has(stop.id)) return "dim";
+                return stop.mode;
+            },
+            line ? undefined : selectedId,
+            excludedIds ? DIM_ZOOM : 0,
+        );
+        const pane = map.getPane("live-stops");
+        if (pane) pane.style.opacity = line ? "0.25" : "";
+    }, [map, board, stops, possibleIds, excludedIds, selectedId, line]);
+
+    useEffect(() => {
+        onLine.show(
+            line?.stops ?? [],
+            (stop) => {
+                const state = line?.stateOf(stop.id) ?? "in";
+                return state === "in" ? stop.mode : state;
+            },
+            selectedId,
+        );
+    }, [onLine, line, selectedId]);
 
     return null;
 }
 
-/** Shows all of `bounds`, as large as the space beside the map's overlays allows. */
-function fitMap(map: L.Map, bounds: L.LatLngBounds, gap = FIT_GAP) {
-    map.invalidateSize();
-    const { x: width, y: height } = map.getSize();
-    if (width === 0 || height === 0) return;
-    const frame = map.getContainer().getBoundingClientRect();
-    const edge = Math.min(FIT_EDGE, width / 4, height / 4);
-    let inset: Box = { left: edge, top: edge, right: edge, bottom: edge };
-    const covers = map
-        .getContainer()
-        .closest(".game-map")
-        ?.parentElement?.querySelectorAll(MAP_COVERS);
-    for (const cover of covers ?? []) {
-        const box = cover.getBoundingClientRect();
-        if (box.width === 0 || box.height === 0) continue;
-        const strip: Box = {
-            left: box.right - frame.left + gap,
-            top: box.bottom - frame.top + gap,
-            right: frame.right - box.left + gap,
-            bottom: frame.bottom - box.top + gap,
-        };
-        const share: Box = {
-            left: strip.left / width,
-            top: strip.top / height,
-            right: strip.right / width,
-            bottom: strip.bottom / height,
-        };
-        const side = SIDES.reduce((a, b) => (share[b] < share[a] ? b : a));
-        const next = { ...inset, [side]: Math.max(inset[side], strip[side]) };
-        const leavesRoom =
-            width - next.left - next.right > width / 3 &&
-            height - next.top - next.bottom > height / 3;
-        if (leavesRoom) inset = next;
-    }
-    map.fitBounds(bounds, {
-        paddingTopLeft: [inset.left, inset.top],
-        paddingBottomRight: [inset.right, inset.bottom],
-        animate: false,
-    });
-}
-
 function ViewKeeper({
+    camera,
     bounds,
     editingBorder,
     focusRequest,
-    wholeShown,
-    showWhole,
+    line,
 }: {
+    camera: MapCamera;
     bounds: L.LatLngBounds;
     editingBorder: boolean;
-    focusRequest?: LatLng;
-    wholeShown: RefObject<boolean>;
-    showWhole: (map: L.Map) => void;
+    focusRequest?: FocusRequest;
+    line?: MapLine;
 }) {
-    const map = useMapEvents({
-        movestart: () => {
-            wholeShown.current = false;
-        },
-    });
+    const map = useMapEvents({ movestart: () => camera.onMoveStart() });
     const shown = useRef<L.LatLngBounds>(undefined);
+    const routeId = line?.route.id;
+    const full = line?.full;
+
+    useEffect(() => {
+        if (routeId) camera.openLine();
+        else camera.closeLine();
+    }, [camera, routeId]);
+
+    useEffect(() => {
+        if (full)
+            camera.fitLine(
+                L.latLngBounds([...full.paths.flat(), ...full.stops]).pad(
+                    LINE_MARGIN,
+                ),
+            );
+    }, [camera, full]);
 
     useEffect(() => {
         const changed = !shown.current?.equals(bounds);
         shown.current = bounds;
         map.invalidateSize();
         if (changed || (editingBorder && map.getBounds().contains(bounds)))
-            showWhole(map);
-    }, [map, bounds, editingBorder, showWhole]);
+            camera.showWhole(bounds, editingBorder);
+    }, [map, camera, bounds, editingBorder]);
 
     useEffect(() => {
-        const observer = new ResizeObserver(() => {
-            const width = map.getSize().x;
-            map.invalidateSize();
-            const turned = map.getSize().x !== width;
-            if (wholeShown.current && (turned || !editingBorder))
-                showWhole(map);
-        });
+        const observer = new ResizeObserver(() => camera.resize(editingBorder));
         observer.observe(map.getContainer());
         return () => observer.disconnect();
-    }, [map, editingBorder, wholeShown, showWhole]);
+    }, [map, camera, editingBorder]);
 
     useEffect(() => {
-        if (!focusRequest) return;
-        const zoom = Math.max(map.getZoom(), 15);
-        const still = window.matchMedia(
-            "(prefers-reduced-motion: reduce)",
-        ).matches;
-        if (still) map.setView(focusRequest, zoom, { animate: false });
-        else map.flyTo(focusRequest, zoom, { duration: 0.5 });
-    }, [map, focusRequest]);
+        if (focusRequest) camera.focus(focusRequest);
+    }, [camera, focusRequest]);
 
     return null;
+}
+
+/** The dark and white edges keep any route color readable over streets. */
+function LinePath({ route, full }: Required<Pick<MapLine, "route" | "full">>) {
+    const strokes = [
+        { color: "#ffffff", weight: 9 },
+        { color: INK, weight: 5.5 },
+        {
+            color: route.color ? `#${route.color}` : NO_ROUTE_COLOR,
+            weight: 3.5,
+        },
+    ];
+    return strokes.map(({ color, weight }) => (
+        <Polyline
+            key={weight}
+            positions={full.paths}
+            pathOptions={{ color, weight, interactive: false }}
+        />
+    ));
 }
 
 function labelBox(
@@ -368,6 +390,8 @@ export function GameMap({
     start,
     circles,
     lines,
+    line,
+    onLineStop,
     preview = false,
     focusRequest,
     children,
@@ -396,20 +420,24 @@ export function GameMap({
     const selected = useMemo(
         () =>
             selectedId
-                ? stops.find((stop) => stop.id === selectedId)
+                ? (line?.stops ?? stops).find((stop) => stop.id === selectedId)
                 : undefined,
-        [stops, selectedId],
+        [stops, line, selectedId],
     );
+    const zone =
+        selected && line?.stateOf(selected.id) !== "out" ? selected : undefined;
     const marks = useMemo(
         () => [...(points ?? []), ...(selected ? [selected] : [])],
         [points, selected],
     );
     const openStops = useMemo(
-        () => stops.filter((stop) => possibleIds?.has(stop.id) ?? true),
-        [stops, possibleIds],
+        () =>
+            line?.stops ??
+            stops.filter((stop) => possibleIds?.has(stop.id) ?? true),
+        [stops, possibleIds, line],
     );
     const dash = preview ? "6 6" : undefined;
-    const wholeShown = useRef(true);
+    const camera = useMemo(() => map && new MapCamera(map), [map]);
 
     useEffect(() => {
         // Keep the old streets visible until their replacements load.
@@ -417,14 +445,6 @@ export function GameMap({
         const clear = layer?.getEvents?.().viewprereset;
         if (layer && clear) map?.off("viewprereset", clear, layer);
     }, [map, streetAttempt]);
-
-    const showWhole = useCallback(
-        (target: L.Map) => {
-            fitMap(target, bounds, editingBorder ? FIT_EDGE : FIT_GAP);
-            wholeShown.current = true;
-        },
-        [bounds, editingBorder],
-    );
 
     return (
         <div
@@ -445,13 +465,15 @@ export function GameMap({
                 trackResize={false}
                 className="game-map__leaflet"
             >
-                <ViewKeeper
-                    bounds={bounds}
-                    editingBorder={editingBorder}
-                    focusRequest={focusRequest}
-                    wholeShown={wholeShown}
-                    showWhole={showWhole}
-                />
+                {camera ? (
+                    <ViewKeeper
+                        camera={camera}
+                        bounds={bounds}
+                        editingBorder={editingBorder}
+                        focusRequest={focusRequest}
+                        line={line}
+                    />
+                ) : null}
                 <TileLayer
                     key={streetAttempt}
                     ref={streets}
@@ -503,9 +525,9 @@ export function GameMap({
                         />
                     </>
                 )}
-                {selected && radiusMiles ? (
+                {zone && radiusMiles ? (
                     <Circle
-                        center={[selected.lat, selected.lng]}
+                        center={[zone.lat, zone.lng]}
                         radius={radiusMiles * METERS_PER_MILE}
                         pathOptions={{
                             color: PRIMARY,
@@ -545,12 +567,19 @@ export function GameMap({
                         }}
                     />
                 ))}
+                <Pane name="live-line" style={{ zIndex: 460 }}>
+                    {line?.full ? (
+                        <LinePath route={line.route} full={line.full} />
+                    ) : null}
+                </Pane>
                 <StopLayer
                     stops={stops}
                     possibleIds={possibleIds}
                     excludedIds={excludedIds}
                     selectedId={selectedId}
+                    line={line}
                     onStop={editingBorder ? undefined : onStop}
+                    onLineStop={onLineStop}
                     onPoint={onPoint}
                 />
                 {points?.map((point, i) => (
@@ -617,7 +646,7 @@ export function GameMap({
                     type="button"
                     className="icon-button"
                     aria-label="Show the whole border"
-                    onClick={() => map && showWhole(map)}
+                    onClick={() => camera?.showWhole(bounds, editingBorder)}
                 >
                     <Maximize2 aria-hidden size={18} />
                 </button>
