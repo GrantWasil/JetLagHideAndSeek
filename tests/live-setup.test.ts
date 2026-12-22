@@ -46,6 +46,8 @@ const catalog = parseCatalog(
     ),
 );
 const DAY = "2026-12-21";
+const UNION = "33727";
+const WEEKDAY_ONLY = "10287";
 const square: Ring = [
     [-105.0, 39.7],
     [-104.95, 39.7],
@@ -214,6 +216,71 @@ describe("setup draft", () => {
             value: "20",
         });
         expect(edited.replaced).toBeNull();
+    });
+
+    test("keeps the start through other edits until the host clears it", () => {
+        const plain = finalSetup(catalog, run());
+        const start: SetupAction = { type: "start", id: UNION };
+        expect(finalSetup(catalog, run(start))).toEqual({
+            ...plain,
+            startStopId: UNION,
+        });
+
+        const small = run(start, { type: "size", size: "small" });
+        expect(small.replaced).toBeNull();
+        const kept = run(
+            start,
+            { type: "routes", ids: ["0"], on: false },
+            { type: "boundary", ring: SMALL_BOUNDARY },
+            { type: "stops", ids: [UNION], excluded: true },
+            { type: "hidingMinutes", value: "45" },
+            { type: "size", size: "small" },
+        );
+        for (const state of [
+            small,
+            kept,
+            reduceSetup(catalog, kept, { type: "undoSize" }),
+        ]) {
+            expect(finalSetup(catalog, state)?.startStopId).toBe(UNION);
+        }
+
+        const moved = run(start, { type: "start", id: WEEKDAY_ONLY });
+        expect(finalSetup(catalog, moved)?.startStopId).toBe(WEEKDAY_ONLY);
+        const cleared = reduceSetup(catalog, moved, {
+            type: "start",
+            id: null,
+        });
+        expect(finalSetup(catalog, cleared)).toStrictEqual(plain);
+    });
+
+    test("blocks a start without service on the new date until it is fixed", () => {
+        const start: SetupAction = { type: "start", id: WEEKDAY_ONLY };
+        const saturday: SetupAction = { type: "date", date: "2026-12-26" };
+        const stale = run(start, saturday);
+        const preview = previewBoard(catalog, previewSetup(catalog, stale));
+        expect(preview.issues.map((issue) => issue.path)).toEqual([
+            "startStopId",
+        ]);
+        expect(preview.fit).toEqual(
+            previewBoard(catalog, previewSetup(catalog, run(saturday))).fit,
+        );
+        expect(finalSetup(catalog, stale)).toBeNull();
+
+        for (const [fix, startStopId] of [
+            [{ type: "start", id: null }, undefined],
+            [{ type: "start", id: UNION }, UNION],
+            [{ type: "date", date: DAY }, WEEKDAY_ONLY],
+        ] as [SetupAction, string | undefined][]) {
+            const fixed = finalSetup(catalog, reduceSetup(catalog, stale, fix));
+            expect(fixed).not.toBeNull();
+            expect(fixed?.startStopId).toBe(startStopId);
+        }
+
+        const unknownDate = run(start, { type: "date", date: "2030-01-01" });
+        const shown = previewSetup(catalog, unknownDate);
+        expect(shown).toMatchObject({ date: DAY, startStopId: WEEKDAY_ONLY });
+        expect(previewBoard(catalog, shown).issues).toEqual([]);
+        expect(finalSetup(catalog, unknownDate)).toBeNull();
     });
 
     test("route and stop choices change the eligible stops", () => {
@@ -503,6 +570,7 @@ describe("suggested stops", () => {
             [{ type: "radiusMiles", value: "0.5" }, "zone radius"],
             [{ type: "boundary", ring: wide }, "border"],
             [{ type: "routes", ids: ["15"], on: false }, "routes"],
+            [{ type: "start", id: UNION }, "start"],
         ] as [SetupAction, string][]) {
             const after = then(state, action);
             expect(suggestionChanges(after)).toEqual([changed]);
@@ -519,6 +587,32 @@ describe("suggested stops", () => {
                 ),
             ),
         ).toEqual([]);
+    });
+
+    test("a different start marks the picks out of date even when the stops match", () => {
+        const state = run({ type: "start", id: UNION }, suggest);
+        expect(suggestionChanges(state)).toEqual([]);
+        for (const id of [WEEKDAY_ONLY, null]) {
+            const moved = then(state, { type: "start", id });
+            expect(suggestionChanges(moved)).toEqual(["start"]);
+            expect(inGame(moved)).toEqual(inGame(state));
+            const back = then(moved, { type: "start", id: UNION });
+            expect(suggestionChanges(back)).toEqual([]);
+        }
+        const undone = then(state, { type: "undoSuggestion" });
+        expect(finalSetup(catalog, undone)?.startStopId).toBe(UNION);
+    });
+
+    test("a start without service leaves the suggested stops in place", () => {
+        const saturday: SetupAction = { type: "date", date: "2026-12-26" };
+        const stale = run(
+            { type: "start", id: WEEKDAY_ONLY },
+            suggest,
+            saturday,
+        );
+        expect(finalSetup(catalog, stale)).toBeNull();
+        expect(inGame(stale)).toEqual(inGame(run(suggest, saturday)));
+        expect(inGame(stale).length).toBeGreaterThan(0);
     });
 
     test("undo brings back the routes and stops from before any suggestion", () => {

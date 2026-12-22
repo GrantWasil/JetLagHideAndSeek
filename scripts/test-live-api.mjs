@@ -44,7 +44,9 @@ const api = await import("../src/live/api.ts");
 const { createBoard, parseBoard, starterSetup } = await import(
     "../src/live/board.ts"
 );
-const { CATALOG_PATH, parseCatalog } = await import("../src/live/transit.ts");
+const { CATALOG_PATH, parseCatalog, serviceDay } = await import(
+    "../src/live/transit.ts"
+);
 const { GPS_EXIF, JPEGS, jpegBytes, toBase64, withSegment } = await import(
     "../worker/live-api-fixtures.ts"
 );
@@ -63,6 +65,17 @@ const created = createBoard(catalog, setup);
 assert.ok(created.ok, "sample setup must resolve to a board");
 const expectedBoard = JSON.parse(JSON.stringify(created.board));
 const eligible = expectedBoard.stops.map((stop) => stop.id);
+const running = new Set(
+    serviceDay(catalog, setup.date).stops.map((stop) => stop.id),
+);
+const start = catalog.stops.find(
+    (stop) =>
+        stop.mode === "rail" &&
+        running.has(stop.id) &&
+        !eligible.includes(stop.id),
+);
+const idleStop = catalog.stops.find((stop) => !running.has(stop.id));
+assert.ok(start && idleStop, "sample date must have both kinds of stop");
 
 const scratch = mkdtempSync(join(tmpdir(), "live-api-"));
 
@@ -395,6 +408,76 @@ async function firstRun(call) {
             }
             assert.equal(boards[0].text, boards[1].text);
             story.board = boards[0].text;
+        },
+    );
+
+    await check(
+        "both invites read one frozen start that is never a legal lock",
+        async () => {
+            const meeting = newGame({
+                setup: { ...setup, startStopId: start.id },
+            });
+            for (const startStopId of [idleStop.id, "no-such-stop"]) {
+                assertError(
+                    await call("POST", "/api/games", {
+                        body: { ...meeting, setup: { ...setup, startStopId } },
+                    }),
+                    400,
+                );
+            }
+            const made = await call("POST", "/api/games", { body: meeting });
+            assert.equal(made.status, 201, made.text);
+
+            const { a, b } = meeting.tokens;
+            const game = gameRoutes(call, meeting.gameId);
+            const readBoards = () =>
+                Promise.all(
+                    [a, b].map((value) =>
+                        call("GET", game.at("/board"), { token: value }),
+                    ),
+                );
+            const boards = await readBoards();
+            const { id, name, lat, lng, mode, direction } = start;
+            for (const response of boards) {
+                const { startStop, ...rest } = parseBoard(response.json);
+                assert.deepEqual(startStop, {
+                    id,
+                    name,
+                    lat,
+                    lng,
+                    mode,
+                    ...(direction && { direction }),
+                });
+                assert.deepEqual(rest, {
+                    ...expectedBoard,
+                    setup: { ...expectedBoard.setup, startStopId: id },
+                });
+            }
+            assert.equal(boards[0].text, boards[1].text);
+
+            const hiding = snapshotOf(
+                await game.send(a, { command: command("start", 0) }),
+            );
+            const lock = (stationId) =>
+                game.send(a, {
+                    command: command("lock", hiding.view.revision, {
+                        stationId,
+                    }),
+                });
+            const refused = await lock(id);
+            assertError(refused, 409);
+            assert.equal(
+                refused.json.error,
+                "That stop is not on this game's board.",
+            );
+            const locked = snapshotOf(await lock(eligible[0]));
+            assert.equal(locked.view.lock?.stationId, eligible[0]);
+            assertNoStation(
+                await call("GET", game.at(), { token: b }),
+                eligible[0],
+            );
+            for (const response of await readBoards())
+                assert.equal(response.text, boards[0].text);
         },
     );
 

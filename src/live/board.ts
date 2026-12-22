@@ -229,6 +229,7 @@ export const setupSchema = z
             .min(HIDING_MINUTES.min)
             .max(HIDING_MINUTES.max),
         radiusMiles: z.number().positive().max(MAX_RADIUS_MILES),
+        startStopId: id.optional(),
     })
     .strict();
 
@@ -248,6 +249,8 @@ const boardStopSchema = z
     })
     .strict();
 
+const startStopSchema = boardStopSchema.omit({ routeIds: true });
+
 const boardRouteSchema = z
     .object({
         id,
@@ -264,6 +267,7 @@ export const boardSchema = z
         setup: setupSchema,
         stops: z.array(boardStopSchema).min(1).max(MAX_STOPS),
         routes: z.array(boardRouteSchema).min(1).max(MAX_ROUTES),
+        startStop: startStopSchema.optional(),
     })
     .strict()
     .superRefine((board, ctx) => {
@@ -271,6 +275,8 @@ export const boardSchema = z
             ctx.addIssue({ code: z.ZodIssueCode.custom, message });
         if (board.feedVersion !== board.setup.feedVersion)
             fail("feed version mismatch");
+        if (board.startStop?.id !== board.setup.startStopId)
+            fail("start stop mismatch");
         const routeIds = board.routes.map((route) => route.id);
         if (!distinct(routeIds)) fail("duplicate route");
         if (!distinct(board.stops.map((stop) => stop.id)))
@@ -290,11 +296,13 @@ export const boardSchema = z
 
 export type BoardStop = TransitStop;
 export type BoardRoute = TransitRoute;
+export type StartStop = z.infer<typeof startStopSchema>;
 export interface Board {
     setup: Setup;
     stops: BoardStop[];
     routes: BoardRoute[];
     feedVersion: string;
+    startStop?: StartStop;
 }
 
 export function parseBoard(input: unknown): Board {
@@ -404,6 +412,7 @@ export interface Preview {
     routes: BoardRoute[];
     inactiveRouteIds: string[];
     fit: Fit | null;
+    startStop?: StartStop;
 }
 
 function bounds(ring: readonly Point[]) {
@@ -415,6 +424,16 @@ function bounds(ring: readonly Point[]) {
         south: Math.min(...lats),
         north: Math.max(...lats),
     };
+}
+
+function findStart(
+    stops: readonly TransitStop[],
+    startStopId: string | undefined,
+): StartStop | undefined {
+    const stop = stops.find((stop) => stop.id === startStopId);
+    if (!stop) return undefined;
+    const { id, name, lat, lng, mode, direction } = stop;
+    return { id, name, lat, lng, mode, ...(direction && { direction }) };
 }
 
 export function previewBoard(catalog: Catalog, input: unknown): Preview {
@@ -459,6 +478,15 @@ export function previewBoard(catalog: Catalog, input: unknown): Preview {
             message: "no eligible stops",
         });
     }
+    const { startStopId } = setup;
+    const startStop = findStart(day.stops, startStopId);
+    if (startStopId && !startStop) {
+        issues.push({
+            code: "unknownStop",
+            path: "startStopId",
+            message: `stop ${startStopId} has no service on ${setup.date}`,
+        });
+    }
     return {
         setup: { ...setup, routeIds },
         issues,
@@ -469,6 +497,7 @@ export function previewBoard(catalog: Catalog, input: unknown): Preview {
             (routeId) => !active.has(routeId),
         ),
         fit: computeFit(setup.size, setup.boundary, stops),
+        startStop,
     };
 }
 
@@ -479,6 +508,7 @@ export function createBoard(
     const preview = previewBoard(catalog, input);
     if (!preview.setup || preview.issues.length > 0)
         return { ok: false, issues: preview.issues };
+    const { startStop } = preview;
     return {
         ok: true,
         board: {
@@ -486,6 +516,7 @@ export function createBoard(
             stops: preview.stops,
             routes: preview.routes,
             feedVersion: catalog.feedVersion,
+            ...(startStop && { startStop }),
         },
     };
 }

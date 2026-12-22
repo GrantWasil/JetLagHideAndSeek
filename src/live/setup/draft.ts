@@ -20,6 +20,7 @@ export interface Draft {
     boundary: Ring;
     routeIds: ReadonlySet<string>;
     excludedStopIds: ReadonlySet<string>;
+    startStopId?: string;
     suggested: Suggested | null;
 }
 
@@ -36,6 +37,7 @@ const BASES = [
     "zone radius",
     "border",
     "routes",
+    "start",
 ] as const;
 export type Basis = (typeof BASES)[number];
 
@@ -63,6 +65,7 @@ export type SetupAction =
     | { type: "routes"; ids: readonly string[]; on: boolean }
     | { type: "noRoutes" }
     | { type: "stops"; ids: readonly string[]; excluded: boolean }
+    | { type: "start"; id: string | null }
     | SuggestAction
     | { type: "undoSuggestion" }
     | { type: "undoSize" };
@@ -191,6 +194,7 @@ export function previewSetup(
             parseMinutes(draft.hidingMinutes) ??
             DEFAULT_HIDING_MINUTES[draft.size],
         radiusMiles: parseRadius(draft.radiusMiles) ?? DEFAULT_RADIUS_MILES,
+        ...(draft.startStopId && { startStopId: draft.startStopId }),
     };
     const { suggested } = draft;
     if (!suggested) return setup;
@@ -215,6 +219,7 @@ function suggestionBasis({
         "zone radius": String(parseRadius(draft.radiusMiles)),
         border: draft.boundary.join(),
         routes: [...draft.routeIds].sort().join(),
+        start: draft.startStopId ?? "",
     };
 }
 
@@ -299,7 +304,10 @@ export function reduceSetup(
             );
             return {
                 ...state,
-                draft: fromSetup(starter, draft.date),
+                draft: {
+                    ...fromSetup(starter, draft.date),
+                    startStopId: draft.startStopId,
+                },
                 replaced: lost.length > 0 ? { draft, lost } : null,
             };
         }
@@ -338,6 +346,8 @@ export function reduceSetup(
                     ),
                 },
             });
+        case "start":
+            return edit({ startStopId: action.id ?? undefined });
         case "suggest": {
             const routeIds = toggle(draft.routeIds, action.routeIds, true);
             return edit({

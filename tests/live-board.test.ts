@@ -331,6 +331,126 @@ describe("setup validation", () => {
     });
 });
 
+describe("start stop", () => {
+    const UNION = "33727";
+    const BOULDER = "10252";
+    const WEEKDAY_ONLY = "10287";
+
+    function published(stopId: string) {
+        const stop = catalog.stops.find(({ id }) => id === stopId);
+        if (!stop) throw new Error(`no stop ${stopId} in the feed`);
+        const { id, name, lat, lng, mode, direction } = stop;
+        return { id, name, lat, lng, mode, direction };
+    }
+
+    test.each([
+        ["on the board", UNION, {}, true],
+        ["excluded", UNION, { excludedStopIds: [UNION] }, false],
+        ["off the chosen routes", UNION, { routeIds: ["0"] }, false],
+        ["outside the border", BOULDER, {}, false],
+    ])(
+        "freezes a start %s without changing the game",
+        (_, startStopId, overrides, eligible) => {
+            const without = board(overrides);
+            const frozen = board({ ...overrides, startStopId });
+            expect(frozen.startStop).toEqual(published(startStopId));
+            expect(frozen.setup.startStopId).toBe(startStopId);
+            expect(frozen.stops).toEqual(without.stops);
+            expect(frozen.routes).toEqual(without.routes);
+            expect(frozen.stops.some(({ id }) => id === startStopId)).toBe(
+                eligible,
+            );
+            expect(parseBoard(JSON.parse(JSON.stringify(frozen)))).toEqual(
+                frozen,
+            );
+        },
+    );
+
+    test("refuses a start without service that day but still previews the game", () => {
+        expect(board({ startStopId: WEEKDAY_ONLY }).startStop?.id).toBe(
+            WEEKDAY_ONLY,
+        );
+        const saturday = setup({ date: "2026-12-26" });
+        const open = previewBoard(catalog, saturday);
+        for (const startStopId of [WEEKDAY_ONLY, "nope"]) {
+            const input = { ...saturday, startStopId };
+            const preview = previewBoard(catalog, input);
+            expect(preview.issues).toMatchObject([
+                { code: "unknownStop", path: "startStopId" },
+            ]);
+            expect(preview.stops).toEqual(open.stops);
+            expect(preview.fit).toEqual(open.fit);
+            expect(createBoard(catalog, input)).toEqual({
+                ok: false,
+                issues: preview.issues,
+            });
+        }
+    });
+
+    test("accepts only a stop id from the host", () => {
+        for (const startStopId of ["", null, published(UNION)]) {
+            expect(
+                createBoard(catalog, { ...setup(), startStopId }),
+            ).toMatchObject({
+                ok: false,
+                issues: [{ code: "invalidSetup", path: "startStopId" }],
+            });
+        }
+        const startStop = published(UNION);
+        expect(codes({ ...setup(), startStop })).toEqual(["invalidSetup"]);
+    });
+
+    test("rejects a frozen start that disagrees with the setup", () => {
+        const plain = board();
+        const frozen = board({ startStopId: UNION });
+        const { startStop } = frozen;
+        for (const tampered of [
+            { ...plain, startStop },
+            { ...plain, setup: frozen.setup },
+            { ...frozen, startStop: published(BOULDER) },
+        ]) {
+            expect(() => parseBoard(tampered)).toThrow(/start stop/);
+        }
+        for (const change of [{ routeIds: ["0"] }, { lat: 91 }, { name: "" }]) {
+            const changed = { ...startStop, ...change };
+            expect(() =>
+                parseBoard({ ...frozen, startStop: changed }),
+            ).toThrow();
+        }
+    });
+
+    test("reads and writes games without a start as before", () => {
+        expect(JSON.stringify(board())).not.toContain('"startStop');
+        const legacy = {
+            setup: {
+                feedVersion: "RTD-1",
+                size: "small",
+                date: "2026-12-21",
+                boundary: square,
+                routeIds: ["A"],
+                excludedStopIds: [],
+                hidingMinutes: 30,
+                radiusMiles: 0.25,
+            },
+            stops: [
+                {
+                    id: "1",
+                    name: "Main St",
+                    lat: 0.5,
+                    lng: 0.5,
+                    mode: "rail",
+                    routeIds: ["A"],
+                },
+            ],
+            routes: [
+                { id: "A", code: "A", name: "A Line", mode: "rail", color: "" },
+            ],
+            feedVersion: "RTD-1",
+        };
+        expect(parseBoard(legacy)).toStrictEqual(legacy);
+    });
+});
+
 describe("board", () => {
     test("freezes the resolved stops and routes", () => {
         const frozen = board();
