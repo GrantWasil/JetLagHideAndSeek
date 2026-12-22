@@ -1322,7 +1322,8 @@ test("draws a border along highways and keeps its curves for editing", async ({
 
     await page.getByRole("button", { name: "Edit border" }).click();
     await page.waitForTimeout(400);
-    await corners.nth(1).dispatchEvent("click");
+    if (hasTouch) await corners.nth(1).tap();
+    else await corners.nth(1).click();
     await expect(hint).toHaveText(
         "Point 2 selected, on I-25 and I-70. Border follows I-25 to point 1 and I-70 to point 3.",
     );
