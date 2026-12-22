@@ -321,7 +321,7 @@ function StopLayer({
 }
 
 /** Shows all of `bounds`, as large as the space beside the map's overlays allows. */
-function fitMap(map: L.Map, bounds: L.LatLngBounds) {
+function fitMap(map: L.Map, bounds: L.LatLngBounds, gap = FIT_GAP) {
     map.invalidateSize();
     const { x: width, y: height } = map.getSize();
     if (width === 0 || height === 0) return;
@@ -336,10 +336,10 @@ function fitMap(map: L.Map, bounds: L.LatLngBounds) {
         const box = cover.getBoundingClientRect();
         if (box.width === 0 || box.height === 0) continue;
         const strip: Box = {
-            left: box.right - frame.left + FIT_GAP,
-            top: box.bottom - frame.top + FIT_GAP,
-            right: frame.right - box.left + FIT_GAP,
-            bottom: frame.bottom - box.top + FIT_GAP,
+            left: box.right - frame.left + gap,
+            top: box.bottom - frame.top + gap,
+            right: frame.right - box.left + gap,
+            bottom: frame.bottom - box.top + gap,
         };
         const share: Box = {
             left: strip.left / width,
@@ -603,10 +603,10 @@ export function GameMap({
 
     const showWhole = useCallback(
         (target: L.Map) => {
-            fitMap(target, bounds);
+            fitMap(target, bounds, editingBorder ? FIT_EDGE : FIT_GAP);
             wholeShown.current = true;
         },
-        [bounds],
+        [bounds, editingBorder],
     );
 
     return (

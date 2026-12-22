@@ -1143,6 +1143,40 @@ test("keeps the map and every border control on a short, wide phone", async ({
     const map = await page.locator(".setup-map").boundingBox();
     expect(map?.height ?? 0).toBeGreaterThan(130);
     await shot(page, "edit-landscape");
+
+    await page.setViewportSize({ width: 568, height: 320 });
+    for (const name of ["Highways", "Major roads", "Manual"]) {
+        const choice = page.getByRole("radio", { name });
+        await expect(choice).toBeInViewport({ ratio: 1 });
+        await choice.check();
+    }
+    const panel = page.getByRole("complementary", { name: "Game setup" });
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+        0,
+    );
+    await expect(page.getByRole("button", { name: "Finish" })).toBeInViewport({
+        ratio: 1,
+    });
+    const dots = page.locator(".border-corner__dot, .border-mid__dot");
+    const covered = await dots.evaluateAll((dots) => {
+        const controls = Array.from(
+            document.querySelectorAll(
+                ".map-tools button, .leaflet-control-attribution",
+            ),
+            (el) => el.getBoundingClientRect(),
+        );
+        return dots.some((dot) => {
+            const box = dot.getBoundingClientRect();
+            return controls.some(
+                (control) =>
+                    box.right > control.left &&
+                    box.left < control.right &&
+                    box.bottom > control.top &&
+                    box.top < control.bottom,
+            );
+        });
+    });
+    expect(covered).toBe(false);
 });
 
 test("says what a size change replaces and can undo it", async ({ page }) => {

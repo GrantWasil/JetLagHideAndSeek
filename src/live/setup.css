@@ -79,6 +79,7 @@
 .setup[data-editing] .setup-panel {
     height: auto;
     min-height: 0;
+    overflow: auto;
 }
 
 @media (min-width: 900px), (min-width: 480px) and (max-height: 520px) {
@@ -1048,9 +1049,10 @@
 
 .border-bar__head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 12px;
+    gap: 0 10px;
 }
 
 .border-bar__head h2 {
@@ -1142,6 +1144,7 @@
 
 @media (max-width: 899px) {
     .border-bar {
+        gap: 6px;
         padding-top: 8px;
     }
 
@@ -1184,6 +1187,28 @@
         .border-bar__buttons .secondary,
         .border-bar__buttons .primary {
             font-size: 0.875rem;
+        }
+    }
+
+    @container (width < 280px) {
+        .snap-to {
+            display: block;
+        }
+
+        .snap-to__label {
+            display: block;
+            margin-bottom: 2px;
+        }
+
+        .border-bar__buttons,
+        .border-bar__tools,
+        .border-bar__actions {
+            gap: 4px;
+        }
+
+        .border-bar__buttons .secondary,
+        .border-bar__buttons .primary {
+            min-width: 44px;
         }
     }
 }
