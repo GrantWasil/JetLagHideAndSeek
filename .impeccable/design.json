@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-21T20:53:58+00:00",
+  "generatedAt": "2026-12-22T18:19:32+00:00",
   "title": "Design System: Denver Hide & Seek live",
   "extensions": {
     "scope": {
@@ -87,22 +87,6 @@
           "#7faefe",
           "#b8d2fe",
           "#e6efff"
-        ]
-      },
-      "primary-blocked": {
-        "role": "primary",
-        "displayName": "Blocked Blue",
-        "canonical": "#7d9bd0",
-        "oklch": "oklch(68.7% 0.086 261.5)",
-        "tonalRamp": [
-          "#010921",
-          "#122548",
-          "#2c4470",
-          "#4a6697",
-          "#6d89bd",
-          "#93afe0",
-          "#b9d2fe",
-          "#e6effe"
         ]
       },
       "primary-tint": {
@@ -439,6 +423,10 @@
         "displayName": "Button",
         "purpose": "Buttons, tabs, and chips."
       },
+      "button-strong": {
+        "displayName": "Button strong",
+        "purpose": "Primary buttons and the selected tab."
+      },
       "secondary": {
         "displayName": "Secondary",
         "purpose": "Banners, muted notes, and compact buttons."
@@ -469,7 +457,7 @@
       {
         "name": "drawer-lift",
         "value": "0 -6px 18px rgb(31 47 63 / 0.12)",
-        "purpose": "Top edge of the phone panel. Removed at 900px."
+        "purpose": "Top edge of the panel under the map. Removed when the panel sits beside the map."
       },
       {
         "name": "card-lift",
@@ -479,22 +467,17 @@
       {
         "name": "raised-selection",
         "value": "0 1px 3px rgb(31 47 63 / 0.18)",
-        "purpose": "The checked size segment and a selected plan chip."
+        "purpose": "The --raised property. Primary buttons, the checked segment, and the selected question type."
       },
       {
         "name": "ink-ring",
         "value": "0 0 0 1px #1f2f3f",
-        "purpose": "Selected plan chips, a pressed trial outcome, and the exchange shown on the map."
+        "purpose": "A pressed trial outcome and the exchange shown on the map."
       },
       {
         "name": "blue-ring",
         "value": "0 0 0 1px #1d5fd6",
         "purpose": "The active pin and the hider's checked answer option. Pressed stop rows use an inset 2px ring."
-      },
-      {
-        "name": "focus-halo",
-        "value": "0 0 0 3px rgb(29 95 214 / 0.2)",
-        "purpose": "Focus on play search and unit fields, with a blue border."
       },
       {
         "name": "focus-outline",
@@ -511,7 +494,7 @@
       {
         "name": "press",
         "value": "120ms ease-out",
-        "purpose": "Button background, border, and shadow changes. Border handle scale on drag."
+        "purpose": "Button background, border, and shadow changes. Primary and secondary buttons scale to 0.98 while pressed, except with reduced motion. Border handle scale on drag."
       },
       {
         "name": "panel",
@@ -552,8 +535,8 @@
       },
       {
         "name": "border-tools",
-        "value": "max-width: 380px",
-        "purpose": "Tighter border tool buttons."
+        "value": "container width < 480px, below 900px",
+        "purpose": "Border editor buttons drop their icons and share one row."
       },
       {
         "name": "narrow",
@@ -567,8 +550,13 @@
       },
       {
         "name": "short",
-        "value": "max-height: 520px",
+        "value": "max-width: 479px and max-height: 520px",
         "purpose": "The play panel takes 60dvh."
+      },
+      {
+        "name": "side-panel-landscape",
+        "value": "min-width: 480px and max-height: 520px",
+        "purpose": "The panel moves to the right of the map at 46vw, from 280px to 360px."
       },
       {
         "name": "side-panel",
@@ -576,9 +564,14 @@
         "purpose": "The panel moves to the right of the map."
       },
       {
+        "name": "map-legend",
+        "value": "container height < 273px or width < 280px",
+        "purpose": "The setup legend hides."
+      },
+      {
         "name": "map-compact",
-        "value": "container height < 182px",
-        "purpose": "Map tools form a row and the legend hides."
+        "value": "container height < 182px or width < 250px",
+        "purpose": "Map tools form a row."
       },
       {
         "name": "map-card",
@@ -593,9 +586,10 @@
     ],
     "mapMarks": {
       "tileFilter": "saturate(0.28) contrast(0.83) brightness(1.1)",
-      "outsideVeil": "#1f2f3f at 18% fill",
-      "border": "solid #1f2f3f, 3px, 0.9 opacity",
-      "borderEditing": "dashed #1f2f3f, 2px, 0.5 opacity, dash 4 6",
+      "outsideVeil": "#1f2f3f at 32% fill",
+      "border": "solid #1f2f3f, 4px, on a solid #ffffff casing, 8px",
+      "borderEditing": "new border solid #1f2f3f, 3px, or #c62828 when not valid. Old border dashed #1f2f3f, 2px, 0.5 opacity, dash 4 6. Closing edge of a drawing dashed, 2px, dash 6 6",
+      "borderFit": "Whole border, 12px from the map edge and 8px from controls, or 12px from controls while editing. Refits on resize until the player moves the map.",
       "hiderZone": "solid #1d5fd6, 2px, 10% fill",
       "trialShapes": "#1f2f3f, 2px circles with 6% fill and 3px lines, dash 6 6 on the Plan tab only",
       "railStop": "#1f2f3f square, white 1.5px stroke",
@@ -604,7 +598,9 @@
       "outsideStop": "rgba(86, 100, 117, 0.3) dot at 40% size, hidden below zoom 12 in setup",
       "stopRadius": "4px to 7.5px by zoom",
       "selectedStop": "white halo at radius plus 4px with a 3px #1d5fd6 ring",
-      "point": "7px #1f2f3f dot, white 2.5px stroke. Fit labels above, below, right or left with 4px clearance. Hide a label if no side fits."
+      "point": "7px #1f2f3f dot, white 2.5px stroke. Fit labels above, below, right or left with 4px clearance. Hide a label if no side fits.",
+      "startStar": "34px #ffcc57 star with a #1f2f3f outline and a #ffffff edge, on a 3px #1f2f3f post beside its stop. 24px in a dashed #1f2f3f circle while tried in Suggest stops. 22px in lists.",
+      "inspectedLine": "The one selected line, in its RTD route color. Crosses mark its stops that are not in the game."
     }
   },
   "components": [
@@ -614,7 +610,7 @@
       "refersTo": "button-primary",
       "description": "The one full-width action in a panel footer, such as Create game or Send question.",
       "html": "<button type=\"button\" class=\"ds-btn-primary\">Create game</button>",
-      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; width: 100%; background: var(--primary, #1d5fd6); color: #ffffff; } .ds-btn-primary:hover { background: var(--primary-hover, #174fb5); } .ds-btn-primary:active { background: var(--primary-active, #12408f); } .ds-btn-primary:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 700 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; width: 100%; background: var(--primary, #1d5fd6); color: #ffffff; box-shadow: 0 1px 3px rgb(31 47 63 / 0.18); } .ds-btn-primary:hover { background: var(--primary-hover, #174fb5); } .ds-btn-primary:active { background: var(--primary-active, #12408f); } .ds-btn-primary:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
     },
     {
       "name": "Blocked Primary Action",
@@ -622,7 +618,7 @@
       "refersTo": "button-primary-blocked",
       "description": "A primary action that cannot run yet. The reason sits above the button.",
       "html": "<div class=\"ds-action\"><p class=\"ds-action-why\" id=\"ds-why\">You can send questions once seeking starts.</p><button type=\"button\" class=\"ds-btn-blocked\" aria-disabled=\"true\" aria-describedby=\"ds-why\">Send question</button></div>",
-      "css": ".ds-action { display: grid; gap: 6px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-action-why { margin: 0; color: var(--muted, #566475); font-size: 0.875rem; line-height: 1.4; } .ds-btn-blocked { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; width: 100%; background: var(--primary-blocked, #7d9bd0); color: #ffffff; } .ds-btn-blocked:hover, .ds-btn-blocked:active { background: var(--primary-blocked, #7d9bd0); } .ds-btn-blocked:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
+      "css": ".ds-action { display: grid; gap: 6px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-action-why { margin: 0; color: var(--muted, #566475); font-size: 0.875rem; line-height: 1.4; } .ds-btn-blocked { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 700 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; width: 100%; background: #e2e8ee; color: var(--muted, #566475); } .ds-btn-blocked:hover, .ds-btn-blocked:active { background: #e2e8ee; } .ds-btn-blocked:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
     },
     {
       "name": "Secondary Button",
@@ -636,25 +632,25 @@
       "name": "Map Tools",
       "kind": "button",
       "refersTo": "icon-button",
-      "description": "Zoom in, zoom out, and fit, stacked at the top right of the map with the Float shadow.",
-      "html": "<div class=\"ds-map-tools\"><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Zoom in\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg></button><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Zoom out\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/></svg></button><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Fit the game area\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polyline points=\"15 3 21 3 21 9\"/><polyline points=\"9 21 3 21 3 15\"/><line x1=\"21\" x2=\"14\" y1=\"3\" y2=\"10\"/><line x1=\"3\" x2=\"10\" y1=\"21\" y2=\"14\"/></svg></button></div>",
+      "description": "Zoom in, zoom out, and show the whole border, stacked at the top right of the map with the Float shadow.",
+      "html": "<div class=\"ds-map-tools\"><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Zoom in\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg></button><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Zoom out\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/></svg></button><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Show the whole border\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polyline points=\"15 3 21 3 21 9\"/><polyline points=\"9 21 3 21 3 15\"/><line x1=\"21\" x2=\"14\" y1=\"3\" y2=\"10\"/><line x1=\"3\" x2=\"10\" y1=\"21\" y2=\"14\"/></svg></button></div>",
       "css": ".ds-map-tools { display: inline-flex; flex-direction: column; gap: 8px; padding: 12px; background: #e8ebef; } .ds-icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; width: 44px; padding: 0; background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); border-color: var(--line, #d5dbe2); box-shadow: 0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12); } .ds-icon-btn:hover { background: #eef2f6; } .ds-icon-btn:active { background: #e2e8ee; } .ds-icon-btn:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
     },
     {
       "name": "Top Bar",
       "kind": "nav",
       "refersTo": "top-bar",
-      "description": "Team, role, round, a tabular clock, and the Team button on ink.",
+      "description": "Team, role, round, a tabular clock in Icon Sky, and the Team button on ink.",
       "html": "<header class=\"ds-top\"><div class=\"ds-top-who\"><h1>Team B · Seeking</h1><p>Round 1</p></div><div class=\"ds-top-clock\" role=\"timer\"><span class=\"ds-top-label\">Hiding ends in</span><span class=\"ds-top-time\">0:59</span></div><button type=\"button\" class=\"ds-top-team\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/></svg><span>Team</span></button></header>",
-      "css": ".ds-top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 6px 10px 6px 14px; background: var(--ink, #1f2f3f); color: #ffffff; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-top-who { min-width: 0; } .ds-top h1 { margin: 0; font: 700 1.0625rem/1.2 Poppins, system-ui, sans-serif; } .ds-top p { margin: 0; font-size: 0.8125rem; color: rgb(255 255 255 / 0.8); font-variant-numeric: tabular-nums; } .ds-top-clock { display: grid; justify-items: end; line-height: 1.1; } .ds-top-label { font-size: 0.75rem; color: rgb(255 255 255 / 0.8); white-space: nowrap; } .ds-top-time { font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; } .ds-top-team { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; padding: 0 12px; background: transparent; color: #ffffff; border-color: rgb(255 255 255 / 0.5); } .ds-top-team:hover { background: rgb(255 255 255 / 0.12); } .ds-top-team:active { background: rgb(255 255 255 / 0.2); } .ds-top-team:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }"
+      "css": ".ds-top { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 6px 10px 6px 14px; background: var(--ink, #1f2f3f); color: #ffffff; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-top-who { min-width: 0; } .ds-top h1 { margin: 0; font: 700 1.0625rem/1.2 Poppins, system-ui, sans-serif; } .ds-top p { margin: 0; font-size: 0.8125rem; color: rgb(255 255 255 / 0.8); font-variant-numeric: tabular-nums; } .ds-top-clock { display: grid; justify-items: end; line-height: 1.1; } .ds-top-label { font-size: 0.75rem; color: rgb(255 255 255 / 0.8); white-space: nowrap; } .ds-top-time { color: var(--sky, #66cdf7); font-size: 1.375rem; font-weight: 700; font-variant-numeric: tabular-nums; } .ds-top-team { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; padding: 0 12px; background: transparent; color: #ffffff; border-color: var(--sky, #66cdf7); } .ds-top-team:hover { background: rgb(102 205 247 / 0.14); } .ds-top-team:active { background: rgb(102 205 247 / 0.24); } .ds-top-team:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }"
     },
     {
       "name": "Panel Tabs",
       "kind": "nav",
       "refersTo": "panel-tab",
-      "description": "Equal-width panel tabs with a blue underline on the selected tab and a count pill.",
+      "description": "Equal-width panel tabs. The selected tab has a blue underline with a station dot, and counts sit in tint pills.",
       "html": "<div class=\"ds-tabs\" role=\"tablist\"><button type=\"button\" role=\"tab\" class=\"ds-tab\" aria-selected=\"false\">Game</button><button type=\"button\" role=\"tab\" class=\"ds-tab\" aria-selected=\"false\">Border</button><button type=\"button\" role=\"tab\" class=\"ds-tab\" aria-selected=\"true\">Routes <span class=\"ds-tab-count\">11</span></button><button type=\"button\" role=\"tab\" class=\"ds-tab\" aria-selected=\"false\">Stops</button></div>",
-      "css": ".ds-tabs { display: flex; border-bottom: 1px solid var(--line, #d5dbe2); background: var(--surface, #ffffff); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 6px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted, #566475); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; } .ds-tab:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; } .ds-tab[aria-selected='true'] { color: var(--ink, #1f2f3f); border-bottom-color: var(--primary, #1d5fd6); } .ds-tab-count { min-width: 22px; padding: 0 6px; border-radius: 999px; background: var(--paper, #f4f6f8); color: var(--ink, #1f2f3f); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }"
+      "css": ".ds-tabs { display: flex; border-bottom: 1px solid var(--line, #d5dbe2); background: var(--paper, #f4f6f8); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-tab { position: relative; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 5px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted, #566475); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; } .ds-tab:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: -3px; } .ds-tab[aria-selected='true'] { color: var(--primary-hover, #174fb5); border-bottom-color: var(--primary, #1d5fd6); font-weight: 700; } .ds-tab[aria-selected='true']::after { content: ''; position: absolute; right: 0; bottom: -8px; left: 0; box-sizing: border-box; width: 13px; height: 13px; margin: 0 auto; border: 3px solid var(--primary, #1d5fd6); border-radius: 50%; background: var(--surface, #ffffff); } .ds-tab-count { min-width: 22px; padding: 0 6px; border-radius: 999px; background: var(--primary-tint, #e7effd); color: var(--primary-hover, #174fb5); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }"
     },
     {
       "name": "Search Field",
@@ -668,9 +664,9 @@
       "name": "Plan Chips",
       "kind": "chip",
       "refersTo": "plan-chip",
-      "description": "Paper pills for question types and common distances. The selected chip gets an ink ring.",
+      "description": "White chips for common distances. The selected chip gets a blue border and Selection Tint. A selected question type fills Action Blue instead.",
       "html": "<div class=\"ds-chips\" role=\"group\" aria-label=\"Common distances\"><button type=\"button\" class=\"ds-chip\" aria-pressed=\"false\">0.5 mi</button><button type=\"button\" class=\"ds-chip\" aria-pressed=\"true\">1 mi</button><button type=\"button\" class=\"ds-chip\" aria-pressed=\"false\">3 mi</button></div>",
-      "css": ".ds-chips { display: flex; flex-wrap: wrap; gap: 6px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-chip { min-height: 40px; padding: 0 14px; border: 1px solid var(--line, #d5dbe2); border-radius: 999px; background: var(--paper, #f4f6f8); color: var(--muted, #566475); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; } .ds-chip:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; } .ds-chip[aria-pressed='true'] { border-color: var(--ink, #1f2f3f); background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); box-shadow: 0 0 0 1px var(--ink, #1f2f3f), 0 1px 3px rgb(31 47 63 / 0.18); }"
+      "css": ".ds-chips { display: flex; flex-wrap: wrap; gap: 6px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-chip { min-height: 44px; padding: 0 14px; border: 1px solid var(--line, #d5dbe2); border-radius: 999px; background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; } .ds-chip:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; } .ds-chip[aria-pressed='true'] { border-color: var(--primary, #1d5fd6); background: var(--primary-tint, #e7effd); color: var(--primary-active, #12408f); }"
     },
     {
       "name": "Trial Outcomes",
@@ -678,7 +674,7 @@
       "refersTo": "trial-outcome",
       "description": "Dashed buttons that preview each possible answer on this phone, with the zone count for each.",
       "html": "<div class=\"ds-outcomes\" role=\"group\" aria-label=\"Preview an answer\"><p class=\"ds-outcomes-label\">If they answer</p><div class=\"ds-outcomes-row\"><button type=\"button\" class=\"ds-outcome\" aria-pressed=\"true\"><span>Inside</span><span>9 zones</span></button><button type=\"button\" class=\"ds-outcome\" aria-pressed=\"false\"><span>Outside</span><span>24 zones</span></button></div><p class=\"ds-outcomes-note\">2 zones fit either answer.</p></div>",
-      "css": ".ds-outcomes { display: grid; gap: 6px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: var(--ink, #1f2f3f); } .ds-outcomes-label { margin: 0; color: var(--muted, #566475); font-size: 0.8125rem; font-weight: 600; } .ds-outcomes-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 6px; } .ds-outcome { display: grid; gap: 2px; min-height: 52px; padding: 6px 12px; border: 1.5px dashed var(--line, #d5dbe2); border-radius: var(--radius, 10px); background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); text-align: left; font: 400 1rem/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; } .ds-outcome span:first-child { font-weight: 600; } .ds-outcome span:last-child { color: var(--muted, #566475); font-size: 0.875rem; font-variant-numeric: tabular-nums; } .ds-outcome:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; } .ds-outcome[aria-pressed='true'] { border-color: var(--ink, #1f2f3f); background: #eef2f6; box-shadow: 0 0 0 1px var(--ink, #1f2f3f); } .ds-outcomes-note { margin: 0; color: var(--muted, #566475); font-size: 0.875rem; }"
+      "css": ".ds-outcomes { display: grid; gap: 6px; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: var(--ink, #1f2f3f); } .ds-outcomes-label { margin: 0; color: var(--muted, #566475); font-size: 0.8125rem; font-weight: 600; } .ds-outcomes-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 6px; } .ds-outcome { display: grid; gap: 2px; min-height: 52px; padding: 6px 12px; border: 1.5px dashed var(--muted, #566475); border-radius: var(--radius, 10px); background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); text-align: left; font: 400 1rem/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; } .ds-outcome span:first-child { font-weight: 600; } .ds-outcome span:last-child { color: var(--muted, #566475); font-size: 0.875rem; font-variant-numeric: tabular-nums; } .ds-outcome:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; } .ds-outcome[aria-pressed='true'] { border-color: var(--ink, #1f2f3f); background: #eef2f6; box-shadow: 0 0 0 1px var(--ink, #1f2f3f); } .ds-outcomes-note { margin: 0; color: var(--muted, #566475); font-size: 0.875rem; }"
     },
     {
       "name": "Confirmation Dialog",
@@ -686,12 +682,12 @@
       "refersTo": "dialog",
       "description": "The single alert dialog for every shared action. The title asks, the body says what both teams will see, and the confirm button repeats the action.",
       "html": "<div class=\"ds-dialog\" role=\"alertdialog\" aria-labelledby=\"ds-dialog-title\" aria-describedby=\"ds-dialog-body\"><h2 id=\"ds-dialog-title\">Swap roles?</h2><p id=\"ds-dialog-body\">Round 2 starts with Team B hiding and Team A seeking. Round 1's time and questions stay in History.</p><div class=\"ds-dialog-actions\"><button type=\"button\" class=\"ds-dialog-cancel\">Cancel</button><button type=\"button\" class=\"ds-dialog-confirm\">Swap roles</button></div></div>",
-      "css": ".ds-dialog { display: flex; flex-direction: column; gap: 14px; width: min(28rem, calc(100vw - 24px)); padding: 20px; background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); border-radius: 14px; box-shadow: 0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12); font: 400 1rem/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-dialog h2 { margin: 0; font: 700 1.1875rem/1.25 Poppins, system-ui, sans-serif; text-wrap: balance; } .ds-dialog p { margin: 0; white-space: pre-line; } .ds-dialog-actions { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 8px; } .ds-dialog-actions > button { flex: 1 1 8rem; } .ds-dialog-cancel { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); border-color: var(--line, #d5dbe2); } .ds-dialog-cancel:hover { background: #eef2f6; } .ds-dialog-cancel:active { background: #e2e8ee; } .ds-dialog-confirm { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; background: var(--primary, #1d5fd6); color: #ffffff; } .ds-dialog-confirm:hover { background: var(--primary-hover, #174fb5); } .ds-dialog-confirm:active { background: var(--primary-active, #12408f); } .ds-dialog-cancel:focus-visible, .ds-dialog-confirm:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
+      "css": ".ds-dialog { display: flex; flex-direction: column; gap: 14px; width: min(28rem, calc(100vw - 24px)); padding: 20px; background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); border-radius: 14px; box-shadow: 0 1px 2px rgb(31 47 63 / 0.1), 0 4px 14px rgb(31 47 63 / 0.12); font: 400 1rem/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; } .ds-dialog h2 { margin: 0; font: 700 1.1875rem/1.25 Poppins, system-ui, sans-serif; text-wrap: balance; } .ds-dialog p { margin: 0; white-space: pre-line; } .ds-dialog-actions { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: 8px; } .ds-dialog-actions > button { flex: 1 1 8rem; } .ds-dialog-cancel { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 600 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; background: var(--surface, #ffffff); color: var(--ink, #1f2f3f); border-color: var(--line, #d5dbe2); } .ds-dialog-cancel:hover { background: #eef2f6; } .ds-dialog-cancel:active { background: #e2e8ee; } .ds-dialog-confirm { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--radius, 10px); font: 700 1rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; background: var(--primary, #1d5fd6); color: #ffffff; box-shadow: 0 1px 3px rgb(31 47 63 / 0.18); } .ds-dialog-confirm:hover { background: var(--primary-hover, #174fb5); } .ds-dialog-confirm:active { background: var(--primary-active, #12408f); } .ds-dialog-cancel:focus-visible, .ds-dialog-confirm:focus-visible { outline: 3px solid var(--primary, #1d5fd6); outline-offset: 2px; }"
     }
   ],
   "narrative": {
     "northStar": "A transit map for two teams",
-    "overview": "This file covers the live game in `src/live`, served with the files in `public-live`. The standalone map in the rest of `src` keeps its own styles and saved games. Nothing here applies to it.\n\nThe live game is the Denver transit map a player checks between stops. Keep the map visible in setup and during play. A compact ink bar above it names the team, the role, and the time left. A white panel sits below the map on phones and to its right from 900px. When a player changes the game size, a route filter, a border point, or a trial question, the map redraws and the count at the top of the panel changes on the same screen.\n\nThe live game keeps the original map’s visual style. It uses ink navy chrome, white panels, one blue for actions, outlined Lucide icons, and Poppins Bold headings. OpenStreetMap streets sit muted under the game border and the stop marks. Rail stops are squares and bus stops are circles. A trial that exists only on one phone has a dashed ink outline and a word such as **Preview** or **with trials**. Anything both teams can see is drawn solid. The live map uses OpenStreetMap tiles with visible attribution.",
+    "overview": "This file covers the live game in `src/live`, served with the files in `public-live`. The standalone map in the rest of `src` keeps its own styles and saved games. Nothing here applies to it.\n\nThe live game is the Denver transit map a player checks between stops. Keep the map visible in setup and during play. A compact ink bar above it names the team, the role, and the time left. A white panel sits below the map on phones held upright. It moves to the right of the map on phones held sideways and from 900px. When a player changes the game size, a route filter, a border point, or a trial question, the map redraws and the count at the top of the panel changes on the same screen.\n\nThe live game keeps the original map’s visual style. It uses ink navy chrome, white panels, one blue for actions, outlined Lucide icons, and Poppins Bold headings. OpenStreetMap streets sit muted under the game border and the stop marks. Rail stops are squares and bus stops are circles. A trial that exists only on one phone has a dashed ink outline and a word such as **Preview** or **with trials**. Anything both teams can see is drawn solid. The live map uses OpenStreetMap tiles with visible attribution.",
     "keyCharacteristics": [
       "The map stays on screen through setup and play.",
       "An ink top bar holds the team, the role, and a tabular clock.",
@@ -703,12 +699,12 @@
     "rules": [
       {
         "name": "Action color",
-        "body": "Reserve solid blue fills for primary actions and selected controls. Status hues stay on text, outlines, and marks. RTD route colors appear only as small square swatches beside route codes.",
+        "body": "Reserve solid blue fills for primary actions and selected controls. Status hues stay on text, outlines, and marks. RTD route colors appear as small square swatches beside route codes and on the path of the one line a player is inspecting.",
         "section": "colors"
       },
       {
         "name": "Street contrast",
-        "body": "Street tiles render at `saturate(0.28) contrast(0.83) brightness(1.1)`. An ink veil at 18% covers everything outside the game border. Stop marks and the border always draw above both.",
+        "body": "Street tiles render at `saturate(0.28) contrast(0.83) brightness(1.1)`. An ink veil at 32% covers everything outside the game border. The border is ink on a white casing, so it stands out on pale streets and on the veil. Stop marks and the border always draw above both.",
         "section": "colors"
       },
       {
@@ -723,17 +719,22 @@
       },
       {
         "name": "Private previews",
-        "body": "A dashed ink outline means a trial that only this phone shows. The **Preview** badge, the **with trials** tag, trial outcome buttons, saved trial cards, and trial circles and lines all use it. The border is dashed only while the organizer edits it. Every other shared state is drawn solid.",
+        "body": "A dashed ink outline means a trial that only this phone shows. The **Preview** badge, the **with trials** tag, trial outcome buttons, saved trial cards, a trial start, and trial circles and lines all use it. Border lines are dashed only while the organizer edits. Every other shared state is drawn solid.",
         "section": "shapes"
       },
       {
         "name": "Transit symbols",
         "body": "Use shape as the first clue to the transit mode. Lists use the same 14px glyphs as the map, so a square is always rail.",
         "section": "shapes"
+      },
+      {
+        "name": "Line inspection",
+        "body": "Draw one selected line at a time, in its RTD route color. Crosses mark the stops on it that aren't in the game. Keep them distinct from excluded stops and from stops that answers ruled out. The start star stays visible over a cross. Only this phone shows the line, and a cross never limits where players can ride.",
+        "section": "shapes"
       }
     ],
     "dos": [
-      "**Do** keep the map on screen in setup and play. Use a 46dvh to 80dvh panel on phones and a 400px or 420px side panel from 900px.",
+      "**Do** keep the map on screen in setup and play. Use a 46dvh to 80dvh panel on phones held upright, a 280px to 360px side panel on phones held sideways, and a 400px or 420px side panel from 900px.",
       "**Do** put one full-width primary action in the panel footer. Show the reason above it while it is blocked.",
       "**Do** draw a trial that only this phone shows with a dashed ink outline and a word that names it.",
       "**Do** send every shared action through the confirmation dialog. Write the title as a question and repeat the action on the confirm button.",
@@ -746,7 +747,7 @@
     "donts": [
       "**Don't** dash an outline for state the other team can already see.",
       "**Don't** fill a button with a status color. Red stays on text, outlines, and marks.",
-      "**Don't** use Icon Sky or Icon Marigold outside the app icon.",
+      "**Don't** use Icon Sky outside the app icon and the ink bars, or Icon Marigold outside the app icon and the start star.",
       "**Don't** use the CARTO Voyager basemap. Use OpenStreetMap tiles.",
       "**Don't** set body text or numbers in Poppins. Only `h1`, `h2`, and `h3` use it.",
       "**Don't** open a second confirmation while one is open, or let a later action replace an earlier one without a dialog.",
@@ -756,6 +757,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "bb0cceb03e5d7931d26acf95cc36e1bf214660d6348ea4ec24a63b6c665c339d"
+    "digest": "8b9d4b3f69674caee7009726ba3fb6383553af095c5203b33982db51c2860001"
   }
 }
