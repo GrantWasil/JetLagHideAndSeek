@@ -105,14 +105,33 @@ describe("loadLine", () => {
                 ],
             ],
             stops: [
-                { id: "B1", name: "7th & Elm", lat: 39.71, lng: -105.01 },
-                { id: "B2", name: "7th & Oak", lat: 39.72, lng: -105.02 },
-                { id: "ST", name: "Lake Station", lat: 39.7, lng: -105 },
+                {
+                    id: "B1",
+                    name: "7th & Elm",
+                    lat: 39.71,
+                    lng: -105.01,
+                    pickupOnly: false,
+                },
+                {
+                    id: "B2",
+                    name: "7th & Oak",
+                    lat: 39.72,
+                    lng: -105.02,
+                    pickupOnly: true,
+                },
+                {
+                    id: "ST",
+                    name: "Lake Station",
+                    lat: 39.7,
+                    lng: -105,
+                    pickupOnly: true,
+                },
                 {
                     id: "G1",
                     name: "Lake Station Gate A",
                     lat: 39.7003,
                     lng: -105.0003,
+                    pickupOnly: true,
                 },
             ],
         });
@@ -357,7 +376,10 @@ describe("the published RTD lines", () => {
     test("includes a pickup-only gate that can't be a hiding stop", async () => {
         const gate = "34326";
         expect(rtd.stopIds.has(gate)).toBe(false);
-        expect(stopIds(await load("0", "2026-12-26"))).toContain(gate);
+        const line = await load("0", "2026-12-26");
+        expect(line.stops.find((stop) => stop.id === gate)?.pickupOnly).toBe(
+            true,
+        );
     });
 
     test.each([

@@ -16,6 +16,7 @@ export interface LineStop {
     name: string;
     lat: number;
     lng: number;
+    pickupOnly: boolean;
 }
 
 export interface TransitLine {
@@ -129,25 +130,27 @@ export async function loadLine({
     const activeSets = catalog.serviceSets.map((set) =>
         set.some((i) => active[i]),
     );
-    const catalogStops = catalog.stops.filter(({ links }) =>
-        links.some(
-            (link, i) =>
-                i % 3 === 0 && link === route && activeSets[links[i + 2]],
-        ),
-    );
-    return {
-        routeId,
-        paths: activePaths.map(([, path]) => path),
-        stops: [
-            ...catalogStops.map(({ id, name, lat, lng }) => ({
+    const stops: LineStop[] = [];
+    for (const { id, name, lat, lng, links } of catalog.stops) {
+        for (let i = 0; i < links.length; i += 3) {
+            if (links[i] !== route || !activeSets[links[i + 2]]) continue;
+            stops.push({
                 id,
                 name,
                 lat,
                 lng,
-            })),
-            ...pickupOnly
-                .filter(([, , , , ids]) => runs(ids))
-                .map(([id, name, lat, lng]) => ({ id, name, lat, lng })),
-        ],
+                pickupOnly: !activeSets[links[i + 1]],
+            });
+            break;
+        }
+    }
+    for (const [id, name, lat, lng, services] of pickupOnly) {
+        if (runs(services))
+            stops.push({ id, name, lat, lng, pickupOnly: true });
+    }
+    return {
+        routeId,
+        paths: activePaths.map(([, path]) => path),
+        stops,
     };
 }

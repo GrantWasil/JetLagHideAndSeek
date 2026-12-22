@@ -62,6 +62,15 @@ function LineDetails({
 }) {
     const { route, full, stops } = line;
     const groups = useMemo(() => byState(line), [line]);
+    const pickupOnly = useMemo(
+        () =>
+            new Set(
+                full?.stops
+                    .filter((stop) => stop.pickupOnly)
+                    .map((stop) => stop.id),
+            ),
+        [full],
+    );
     const inGame = groups.in.length + groups.ruledOut.length;
     const total = formatCount(stops.length);
     const key = KEY.filter(
@@ -150,6 +159,10 @@ function LineDetails({
                                                                 stop,
                                                                 false,
                                                             )}
+                                                            {pickupOnly.has(
+                                                                stop.id,
+                                                            ) &&
+                                                                ` · Pickup only on ${route.code}`}
                                                         </span>
                                                     </span>
                                                 </button>

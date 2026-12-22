@@ -774,7 +774,9 @@ test("a long bus line keeps its marks apart, its counts exact and every stop in 
     await expect(
         card.getByRole("list", { name: "In the game" }).getByRole("button"),
     ).toHaveCount(9);
-    await left.getByRole("button", { name: "Union Station Gate B14" }).click();
+    const gate = left.getByRole("button", { name: "Union Station Gate B14" });
+    await expect(gate).toContainText("Pickup only on 15");
+    await gate.click();
     await expect(card.locator(".stop-status")).toHaveText(
         "Riders can’t get off here",
     );
