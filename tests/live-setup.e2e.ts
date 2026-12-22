@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import type { Setup } from "@/live/board";
-import { createBoard, SMALL_BOUNDARY } from "@/live/board";
+import { createBoard, MEDIUM_BOUNDARY, SMALL_BOUNDARY } from "@/live/board";
 import { parseCatalog } from "@/live/transit";
 
 const catalog = parseCatalog(
@@ -115,6 +115,106 @@ async function excludedMarks(page: Page): Promise<number> {
             }
             return red;
         });
+}
+
+const PHONES = [
+    { width: 320, height: 568 },
+    { width: 360, height: 640 },
+    { width: 390, height: 664 },
+    { width: 568, height: 320 },
+    { width: 667, height: 331 },
+    { width: 750, height: 342 },
+    { width: 844, height: 390 },
+];
+
+function borderOnScreen(map: Element) {
+    const frame = map.getBoundingClientRect();
+    const covers = [
+        ...document.querySelectorAll(
+            ".map-tools .icon-button, .map-legend, .map-badge, .map-retry, .leaflet-control-attribution",
+        ),
+    ].map((cover) => ({
+        name:
+            cover.getAttribute("aria-label") ??
+            cover.textContent?.trim() ??
+            cover.className,
+        box: cover.getBoundingClientRect(),
+    }));
+    const [line] = [
+        ...map.querySelectorAll<SVGPathElement>(".leaflet-overlay-pane path"),
+    ]
+        .filter((path) => path.getAttribute("stroke") !== "none")
+        .sort((a, b) => b.getTotalLength() - a.getTotalLength());
+    const length = line?.getTotalLength() ?? 0;
+    if (!length) return { hidden: ["the whole border"], fills: 0 };
+    const toScreen = line.getScreenCTM()!;
+    const points = Array.from({ length: 401 }, (_, i) =>
+        line.getPointAtLength((length * i) / 400).matrixTransform(toScreen),
+    );
+    const within = ({ x, y }: DOMPoint, box: DOMRect) =>
+        x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    const hidden = covers
+        .filter(({ box }) => points.some((point) => within(point, box)))
+        .map(({ name }) => `under ${name}`);
+    if (!points.every((point) => within(point, frame)))
+        hidden.push("outside the map");
+    const xs = points.map(({ x }) => x);
+    const ys = points.map(({ y }) => y);
+    return {
+        hidden,
+        fills: Math.max(
+            (Math.max(...xs) - Math.min(...xs)) / frame.width,
+            (Math.max(...ys) - Math.min(...ys)) / frame.height,
+        ),
+    };
+}
+
+/** Waits for the map to stop moving, so a late animation cannot pass as a good fit. */
+async function expectWholeBorder(page: Page, fills = 0.7) {
+    const map = page.locator(".game-map");
+    let last = "";
+    let border = { hidden: ["not measured"], fills: 0 };
+    await expect
+        .poll(
+            async () => {
+                border = await map.evaluate(borderOnScreen);
+                const steady = JSON.stringify(border) === last;
+                last = JSON.stringify(border);
+                return steady;
+            },
+            { intervals: [350] },
+        )
+        .toBe(true);
+    expect(border.hidden).toEqual([]);
+    expect(border.fills).toBeGreaterThan(fills);
+}
+
+/** The middle of the map in world pixels, read from where a street tile is drawn. */
+async function streetView(page: Page) {
+    await page.waitForTimeout(700);
+    return page.locator(".game-map").evaluate((map) => {
+        const tile = map.querySelector<HTMLImageElement>(
+            "img.leaflet-tile-loaded",
+        )!;
+        const [z, x, y] = tile.src.match(/\d+/g)!.map(Number);
+        const at = tile.getBoundingClientRect();
+        const frame = map.getBoundingClientRect();
+        return {
+            zoom: z + Math.log2(at.width / 256),
+            x: x * at.width + frame.x + frame.width / 2 - at.x,
+            y: y * at.height + frame.y + frame.height / 2 - at.y,
+        };
+    });
+}
+
+async function expectSameView(
+    page: Page,
+    before: Awaited<ReturnType<typeof streetView>>,
+) {
+    const after = await streetView(page);
+    expect(after.zoom).toBeCloseTo(before.zoom, 3);
+    expect(Math.abs(after.x - before.x)).toBeLessThan(3);
+    expect(Math.abs(after.y - before.y)).toBeLessThan(3);
 }
 
 test("creates today's Medium preset, the same board for both teams", async ({
@@ -897,6 +997,224 @@ test("keeps the map useful and the primary action visible", async ({
     }
 });
 
+test("shows the whole border when the size changes during a zoom", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.getByRole("radio", { name: "Medium" }).check();
+    await expectWholeBorder(page);
+
+    await page.getByRole("button", { name: "Zoom out" }).click();
+    await page.getByRole("radio", { name: "Small" }).check();
+    await expectWholeBorder(page);
+});
+
+test("shows the whole border when a zoom and a size change share a frame", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+        document.querySelector<HTMLElement>('[aria-label="Zoom in"]')!.click();
+        document
+            .querySelector<HTMLElement>('input[type="radio"]:not(:checked)')!
+            .click();
+    });
+    await expect(page.getByRole("radio", { name: "Medium" })).toBeChecked();
+    await expectWholeBorder(page);
+});
+
+test("fits the whole border on phones held either way", async ({ page }) => {
+    await open(page);
+    for (const size of ["Small", "Medium"]) {
+        await page.getByRole("radio", { name: size }).check();
+        for (const viewport of PHONES) {
+            await test.step(`${size} at ${viewport.width}x${viewport.height}`, async () => {
+                await page.setViewportSize(viewport);
+                await expectWholeBorder(page);
+                const map = await page.locator(".setup-map").boundingBox();
+                expect(map?.height).toBeGreaterThan(viewport.height * 0.42);
+                await expect(
+                    page.getByRole("button", { name: "Create game" }),
+                ).toBeInViewport({ ratio: 1 });
+                const spill = await page.evaluate(
+                    () =>
+                        document.documentElement.scrollWidth -
+                        window.innerWidth,
+                );
+                expect(spill).toBe(0);
+                await shot(
+                    page,
+                    `${size}-${viewport.width}x${viewport.height}`,
+                );
+            });
+        }
+    }
+});
+
+test("shows the whole border after the map had no room", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("img.leaflet-tile-loaded").first()).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 300 });
+    await expect
+        .poll(
+            async () => (await page.locator(".game-map").boundingBox())?.height,
+        )
+        .toBeLessThan(1);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.setViewportSize({ width: 320, height: 420 });
+    await expectWholeBorder(page, 0.5);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expectWholeBorder(page);
+});
+
+test("keeps a view the player chose when the phone turns", async ({ page }) => {
+    await open(page);
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.waitForTimeout(500);
+    const turn = () => page.setViewportSize({ width: 750, height: 342 });
+    const turnBack = () => page.setViewportSize({ width: 390, height: 664 });
+    const full = page.getByRole("button", { name: "Show the whole border" });
+
+    const map = await center(page.locator(".game-map"));
+    await drag(page, map, { x: map.x + 60, y: map.y + 40 });
+    let view = await streetView(page);
+    await turn();
+    await expectSameView(page, view);
+    await full.click();
+    await expectWholeBorder(page);
+
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    view = await streetView(page);
+    await turnBack();
+    await expectSameView(page, view);
+    await full.click();
+    await expectWholeBorder(page);
+
+    await page.getByRole("tab", { name: /Stops/ }).click();
+    await page
+        .getByLabel("Search stops inside the border")
+        .fill("Union Station");
+    await page.locator(".stop-row__main").first().click();
+    view = await streetView(page);
+    expect(view.zoom).toBeCloseTo(15, 3);
+    await turn();
+    await expectSameView(page, view);
+    await page.getByRole("button", { name: "Close stop details" }).click();
+    await full.click();
+    await expectWholeBorder(page);
+});
+
+test("keeps the map still while a border point is being edited", async ({
+    page,
+}) => {
+    await open(page);
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.getByRole("tab", { name: "Border" }).click();
+    await page.getByRole("button", { name: "Edit border" }).click();
+    const corners = page.locator(".border-corner");
+    await expect(corners).toHaveCount(SMALL_BOUNDARY.length - 1);
+    const view = await streetView(page);
+    await page.setViewportSize({ width: 390, height: 630 });
+    await expectSameView(page, view);
+
+    await page.setViewportSize({ width: 750, height: 342 });
+    await page.waitForTimeout(400);
+    const map = await page.locator(".game-map").boundingBox();
+    if (!map) throw new Error("no map");
+    for (const corner of await corners.all()) {
+        const { x, y } = await center(corner);
+        expect(x).toBeGreaterThan(map.x);
+        expect(x).toBeLessThan(map.x + map.width);
+        expect(y).toBeGreaterThan(map.y);
+        expect(y).toBeLessThan(map.y + map.height);
+    }
+
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    const closer = await streetView(page);
+    await page.setViewportSize({ width: 390, height: 664 });
+    await expectSameView(page, closer);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Show the whole border" }).click();
+    await expectWholeBorder(page);
+});
+
+test("keeps the border on its streets while the map flies to a stop", async ({
+    page,
+}) => {
+    await open(page);
+    await page.waitForTimeout(500);
+    await page.getByRole("tab", { name: /Stops/ }).click();
+    await page
+        .getByLabel("Search stops inside the border")
+        .fill("Union Station");
+    const drift = page.evaluate(async (ring) => {
+        const line = [
+            ...document.querySelectorAll<SVGPathElement>(
+                ".leaflet-overlay-pane path",
+            ),
+        ].find((path) => path.getAttribute("stroke") !== "none")!;
+        const drawn = line.getAttribute("d");
+        const mercatorY = (lat: number) =>
+            (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2;
+        const lngs = ring.map(([lng]) => lng);
+        const lats = ring.map(([, lat]) => lat);
+        const east = (Math.min(...lngs) + Math.max(...lngs) + 360) / 720;
+        const south =
+            (mercatorY(Math.min(...lats)) + mercatorY(Math.max(...lats))) / 2;
+        const off: number[] = [];
+        let startWidth = 0;
+        for (let frame = 0; frame < 240; frame++) {
+            await new Promise(requestAnimationFrame);
+            if (line.getAttribute("d") !== drawn) break;
+            const tile = document.querySelector<HTMLImageElement>(
+                "img.leaflet-tile-loaded",
+            );
+            if (!tile) continue;
+            const [z, x, y] = tile.src.match(/\d+/g)!.map(Number);
+            const at = tile.getBoundingClientRect();
+            const world = at.width * 2 ** z;
+            startWidth ||= world;
+            if (world === startWidth) continue;
+            const box = line.getBoundingClientRect();
+            const error = Math.hypot(
+                at.x + east * world - x * at.width - box.x - box.width / 2,
+                at.y + south * world - y * at.width - box.y - box.height / 2,
+            );
+            off.push((error * startWidth) / world);
+        }
+        return { frames: off.length, worst: Math.max(...off) };
+    }, MEDIUM_BOUNDARY);
+    await page.locator(".stop-row__main").first().click();
+    const { frames, worst } = await drift;
+    expect(frames).toBeGreaterThan(3);
+    expect(worst).toBeLessThan(3);
+});
+
+test("keeps the last streets on screen until the next zoom loads", async ({
+    page,
+}) => {
+    await open(page);
+    await page.waitForTimeout(500);
+    const streets = page.locator("img.leaflet-tile-loaded");
+    await expect(streets.first()).toBeVisible();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("https://tile.openstreetmap.org/**", async (route) => {
+        await held;
+        await route.fulfill({ contentType: "image/png", body: TILE });
+    });
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.waitForTimeout(500);
+    expect(await streets.count()).toBeGreaterThan(0);
+    release();
+});
+
 test("shows the parent's busy and error states", async ({ page }) => {
     await open(
         page,
@@ -925,6 +1243,8 @@ test("recovers a missing street map without losing stop filters", async ({
     await expect(retry).toBeVisible();
     await page.getByRole("radio", { name: "Small" }).check();
     expect(await stopCount(page)).toBe(31);
+    await page.getByRole("button", { name: "Show the whole border" }).click();
+    await expectWholeBorder(page, 0.6);
     available = true;
     await retry.click();
     await expect(page.locator("img.leaflet-tile-loaded").first()).toBeVisible();
