@@ -1,6 +1,6 @@
 # Denver map data
 
-The live app uses a dated RTD schedule, Census boundaries and OpenStreetMap landmarks. It loads each file from the same origin as the app. Place lookups run on the player's phone. Pan and zoom still request [OpenStreetMap tiles](https://operations.osmfoundation.org/policies/tiles/) for the visible area. A sent question can include the reference points the seeker chooses.
+The live app uses a dated RTD schedule, Census boundaries, OpenStreetMap landmarks and Colorado Department of Transportation (CDOT) road lines. It loads each file from the same origin as the app. Place lookups run on the player's phone. Pan and zoom still request [OpenStreetMap tiles](https://operations.osmfoundation.org/policies/tiles/) for the visible area. A sent question can include the reference points the seeker chooses.
 
 ## Transit
 
@@ -20,7 +20,7 @@ python3 -I -B scripts/test_import_rtd.py
 pnpm exec vitest run tests/live-transit.test.ts tests/live-board.test.ts
 ```
 
-Check the selected routes, holiday service, station counts, both starter borders and the validity range against the new source before updating date-specific test expectations. Existing games keep their frozen board.
+Check the selected routes, holiday service, station counts, both starter borders and the validity range against the new source before updating date-specific test expectations. Existing games keep their frozen board. Import the [travel times](#travel-times) and [line paths](#line-paths) from the same ZIP, because the app rejects files that don't match the catalog.
 
 ## Travel times
 
@@ -54,6 +54,26 @@ pnpm exec vitest run tests/live-timetable.test.ts
 
 With `RTD_ZIP` set, the Python test rebuilds the files and compares them with the published ones. Update the reachable stop counts in `tests/live-timetable.test.ts` after you check the new schedule.
 
+## Line paths
+
+[`denver-lines.json`](../public-live/live/denver-lines.json) holds the scheduled paths of 131 RTD lines. It comes from the same ZIP as the stop catalog, so the same [RTD terms](#transit) apply. `loadLine` in [`lines.ts`](../src/live/lines.ts) downloads this one file on its first call and reuses it for every line. The request goes to the app's own origin and doesn't name the line, date or stop.
+
+- `loadLine` returns the paths and stops for services that run on the game's date, including holiday exceptions and the January 3 change. It fails if the line doesn't run that day.
+- Each distinct shape in the schedule stays a separate path, so directions, branches and short runs are never joined. The importer keeps each path within 3 m of RTD's shape, then rounds to five decimal places. The paths don't show detours or live vehicles.
+- The stop list has every stop where the line is scheduled to pick up or drop off that day, inside or outside the border. It isn't in travel order. The stop catalog omits 22 stops that never have a scheduled drop-off. This file adds them to their lines, but nobody can hide there.
+- The frozen board decides which stops are in the game. Answers then rule out stops on that board. A line stop that isn't on the board was never a hiding option, so don't count it as ruled out by a clue.
+- The game, the catalog and this file must have the same feed version. The catalog and this file must also have the same ZIP checksum. Otherwise `loadLine` fails without returning a path, and the next call downloads the file again. After a refresh, a game from an earlier feed version keeps its board but can't load line paths.
+
+To refresh, import the stop catalog first. Then run these commands with the same ZIP.
+
+```sh
+python3 -I scripts/import-lines.py "$RTD_ZIP" public-live/live/denver-transit.json public-live/live/denver-lines.json
+RTD_ZIP="$RTD_ZIP" python3 -I -B scripts/test_import_lines.py
+pnpm exec vitest run tests/live-lines.test.ts
+```
+
+The importer stops if the ZIP doesn't match the catalog or a trip has no usable shape. With `RTD_ZIP` set, the Python test rebuilds the file and compares it with the published one. Check the new schedule before you update the dates and counts in `tests/live-lines.test.ts`.
+
 ## Areas
 
 The [U.S. Census Bureau's TIGERweb](https://www.census.gov/data/developers/data-sets/TIGERweb-map-service.html) provides the [public domain county and incorporated place boundaries](../public-live/live/denver-areas.json). The file records the full queries, download date and SHA-256 digests. The Colorado slice includes 15 counties and 76 incorporated places that intersect the rectangle from 105.9°W, 39.15°N to 104.2°W, 40.4°N. Each feature uses multipolygons rounded to five decimal places and a bounding box.
@@ -75,3 +95,30 @@ pnpm exec vitest run tests/live-geography.test.ts
 ```
 
 Refresh between games. Current area and landmark lookups on each phone use the files from the deployed build. Compare counts, example locations, attribution and margins with the previous version before updating the tests.
+
+## Roads
+
+Road snapping is optional. [`roads.ts`](../src/live/setup/roads.ts) snaps a border point to lines from two CDOT datasets. It downloads only the highway file until the caller asks for major roads. Colorado's data portal lists both datasets as public domain and credits CDOT.
+
+| File                                                               | Source                                                                                                      | Contents                                                                         |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [`denver-highways.json`](../public-live/live/denver-highways.json) | [Highway Routes in Colorado](https://data.colorado.gov/Transportation/Highway-Routes-in-Colorado/pz4t-parz) | 77 lines for interstates, US and state highways, E-470 and the Northwest Parkway |
+| [`denver-roads.json`](../public-live/live/denver-roads.json)       | [Major Roads in Colorado](https://data.colorado.gov/Transportation/Major-Roads-in-Colorado/ah2h-6fx9)       | 1,399 lines for arterials and collectors, without highways or local roads        |
+
+Both downloads are from December 22, 2026. Each file records its source page, full query, attribution and the SHA-256 digest of the download.
+
+- The lines cover the rectangle from 105.64°W, 39.38°N to 104.56°W, 40.27°N and are cut at its edges. There is nothing to snap to outside it.
+- These are reference centerlines. I-25 has one line for both directions. The lines don't show pavement edges, lanes, live traffic directions or closures. The dataset metadata gives no horizontal accuracy.
+- The importer keeps each line within 5 m of CDOT's line, then rounds to six decimal places.
+- Street names are standardized, so `W ALAMEDA AVE` and `ALAMEDA AV` both become Alameda Ave. Segments with the same name join only where exactly two ends meet. A road with a gap or fork has several lines.
+- The game saves a border as points. A later road refresh doesn't move it.
+
+To refresh, download the query stored under `source.url` in each file. Put the URLs in single quotes in a shell, because they contain `$`. The current downloads have 292 highway routes and 17,992 road segments. If a download reaches the query's `$limit`, it may be incomplete. To use a different query, update `HIGHWAYS_URL` or `ROADS_URL` in the importer, which copies them into the files.
+
+```sh
+python3 -I scripts/import-roads.py "$CDOT_HIGHWAYS" "$CDOT_ROADS" public-live/live
+CDOT_HIGHWAYS="$CDOT_HIGHWAYS" CDOT_ROADS="$CDOT_ROADS" python3 -I -B scripts/test_import_roads.py
+pnpm exec vitest run tests/live-roads.test.ts
+```
+
+With both variables set, the Python test rebuilds the files, compares them with the published ones and checks the highway lines against CDOT's points.

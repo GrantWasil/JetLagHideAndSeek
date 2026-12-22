@@ -12,6 +12,8 @@ pnpm run typecheck
 pnpm exec vitest run
 python3 -I -B scripts/test_import_rtd.py
 python3 -I -B scripts/test_import_timetable.py
+python3 -I -B scripts/test_import_lines.py
+python3 -I -B scripts/test_import_roads.py
 pnpm exec playwright install chromium webkit
 pnpm run test:live:setup
 pnpm run test:live:play
@@ -20,7 +22,7 @@ pnpm run test:live:game
 pnpm run dev:live
 ```
 
-Set `RTD_ZIP` to the local schedule archive to check that the published [timetable files](denver-geography.md#travel-times) rebuild byte for byte. Without the archive, the Python timetable tests use small example schedules and skip the rebuild check.
+The Python tests use small example files. To also check that the published files rebuild byte for byte, set `RTD_ZIP` to the schedule archive for the [timetable files](denver-geography.md#travel-times) and [line paths](denver-geography.md#line-paths). Set `CDOT_HIGHWAYS` and `CDOT_ROADS` to the two downloads for the [road files](denver-geography.md#roads). Without these variables, the tests skip the rebuild checks.
 
 The setup and play suites use test pages with map tiles replaced. The play suite can advance the clock and simulate the other team. The API checks run the Worker with a temporary database and include a real minute of hiding time.
 
