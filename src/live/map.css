@@ -51,7 +51,7 @@
     box-shadow: var(--shadow);
 }
 
-@container (height < 182px) {
+@container (height < 182px) or (width < 250px) {
     .map-tools {
         flex-direction: row;
         top: 6px;
@@ -78,6 +78,12 @@
     background: var(--surface);
     font-size: 0.875rem;
     font-weight: 600;
+}
+
+@container (width < 240px) {
+    .map-badge {
+        top: 58px;
+    }
 }
 
 .leaflet-tooltip.map-label {

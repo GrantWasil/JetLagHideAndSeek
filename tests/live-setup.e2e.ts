@@ -126,6 +126,8 @@ const PHONES = [
     { width: 320, height: 568 },
     { width: 360, height: 640 },
     { width: 390, height: 664 },
+    { width: 480, height: 320 },
+    { width: 540, height: 328 },
     { width: 568, height: 320 },
     { width: 667, height: 331 },
     { width: 750, height: 342 },
@@ -197,6 +199,7 @@ async function expectWholeBorder(page: Page, fills = 0.7) {
 /** The middle of the map in world pixels, read from where a street tile is drawn. */
 async function streetView(page: Page) {
     await page.waitForTimeout(700);
+    await expect(page.locator(".leaflet-pan-anim")).toHaveCount(0);
     return page.locator(".game-map").evaluate((map) => {
         const tile = map.querySelector<HTMLImageElement>(
             "img.leaflet-tile-loaded",
