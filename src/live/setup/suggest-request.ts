@@ -5,6 +5,7 @@ import {
     type SetupState,
     SIZE_LABEL,
     stopsInside,
+    suggestionChanges,
 } from "@/live/setup/draft";
 import type { Start, Suggestion } from "@/live/setup/suggest";
 import type { SuggestReply, SuggestRequest } from "@/live/setup/suggest-worker";
@@ -33,6 +34,19 @@ export function suggestForm(size: Size): SuggestForm {
         startId: null,
         time: "10:00",
         chosenRoutesOnly: false,
+    };
+}
+
+export function reopenForm(form: SuggestForm, state: SetupState): SuggestForm {
+    const { size, startStopId } = state.draft;
+    const current = form.size === size ? form : suggestForm(size);
+    return {
+        ...current,
+        start: startStopId ? "fixed" : "varied",
+        startId: startStopId ?? null,
+        chosenRoutesOnly:
+            current.chosenRoutesOnly ||
+            suggestionChanges(state).includes("routes"),
     };
 }
 

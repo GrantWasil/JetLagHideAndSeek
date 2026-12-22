@@ -28,7 +28,7 @@ export interface Suggested {
     stopIds: ReadonlySet<string>;
     addedIds: ReadonlySet<string>;
     madeFor: Record<Basis, string>;
-    before: Pick<Draft, "routeIds" | "excludedStopIds">;
+    before: Pick<Draft, "routeIds" | "excludedStopIds" | "startStopId">;
 }
 
 const BASES = [
@@ -74,6 +74,7 @@ export interface SuggestAction {
     type: "suggest";
     stopIds: readonly string[];
     routeIds: readonly string[];
+    startStopId?: string;
 }
 
 export function denverToday(timeZone: string, now = new Date()): string {
@@ -346,22 +347,34 @@ export function reduceSetup(
                     ),
                 },
             });
-        case "start":
-            return edit({ startStopId: action.id ?? undefined });
+        case "start": {
+            const startStopId = action.id ?? undefined;
+            const { suggested } = draft;
+            return edit({
+                startStopId,
+                suggested: suggested && {
+                    ...suggested,
+                    before: { ...suggested.before, startStopId },
+                },
+            });
+        }
         case "suggest": {
             const routeIds = toggle(draft.routeIds, action.routeIds, true);
+            const startStopId = action.startStopId ?? draft.startStopId;
             return edit({
                 routeIds,
+                startStopId,
                 suggested: {
                     stopIds: new Set(action.stopIds),
                     addedIds: draft.suggested?.addedIds ?? new Set(),
                     madeFor: suggestionBasis({
                         ...state,
-                        draft: { ...draft, routeIds },
+                        draft: { ...draft, routeIds, startStopId },
                     }),
                     before: draft.suggested?.before ?? {
                         routeIds: draft.routeIds,
                         excludedStopIds: draft.excludedStopIds,
+                        startStopId: draft.startStopId,
                     },
                 },
             });

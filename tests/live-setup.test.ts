@@ -32,6 +32,7 @@ import {
 } from "@/live/setup/draft";
 import {
     planSuggestion,
+    reopenForm,
     type SuggestForm,
     suggestForm,
 } from "@/live/setup/suggest-request";
@@ -601,6 +602,68 @@ describe("suggested stops", () => {
         }
         const undone = then(state, { type: "undoSuggestion" });
         expect(finalSetup(catalog, undone)?.startStopId).toBe(UNION);
+    });
+
+    test("using stops from one start makes it the game's start", () => {
+        const used = run({ type: "start", id: UNION }, suggest, {
+            ...suggest,
+            startStopId: WEEKDAY_ONLY,
+        });
+        expect(finalSetup(catalog, used)?.startStopId).toBe(WEEKDAY_ONLY);
+        expect(suggestionChanges(used)).toEqual([]);
+
+        const varied = then(used, suggest);
+        expect(finalSetup(catalog, varied)?.startStopId).toBe(WEEKDAY_ONLY);
+        expect(suggestionChanges(varied)).toEqual([]);
+    });
+
+    test("undo restores the start the host chose last", () => {
+        const fixed = { ...suggest, startStopId: WEEKDAY_ONLY };
+        const undo: SetupAction = { type: "undoSuggestion" };
+        const startAfter = (...actions: SetupAction[]) =>
+            finalSetup(catalog, run(...actions, undo))?.startStopId;
+        expect(startAfter(fixed)).toBeUndefined();
+        expect(startAfter({ type: "start", id: UNION }, fixed)).toBe(UNION);
+        expect(startAfter(fixed, { type: "start", id: UNION })).toBe(UNION);
+        expect(startAfter(suggest, { type: "start", id: UNION }, fixed)).toBe(
+            UNION,
+        );
+        expect(
+            startAfter({ type: "start", id: UNION }, fixed, {
+                type: "start",
+                id: null,
+            }),
+        ).toBeUndefined();
+    });
+
+    test("the planner opens on the game's start and drops an old search", () => {
+        const typed: SuggestForm = {
+            ...suggestForm("medium"),
+            start: "fixed",
+            startId: WEEKDAY_ONLY,
+            time: "13:05",
+            limit: "200",
+        };
+        const chosen = run({ type: "start", id: UNION });
+        expect(reopenForm(typed, chosen)).toEqual({
+            ...typed,
+            startId: UNION,
+        });
+        expect(reopenForm({ ...typed, start: "varied" }, chosen).start).toBe(
+            "fixed",
+        );
+        const cleared = then(chosen, { type: "start", id: null });
+        expect(reopenForm(typed, cleared)).toEqual({
+            ...typed,
+            start: "varied",
+            startId: null,
+        });
+        const small = then(chosen, { type: "size", size: "small" });
+        expect(reopenForm(typed, small)).toMatchObject({
+            size: "small",
+            limit: "100",
+            startId: UNION,
+        });
     });
 
     test("a start without service leaves the suggested stops in place", () => {
