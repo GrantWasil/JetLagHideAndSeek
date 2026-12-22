@@ -25,6 +25,7 @@ REQUIRED_COLUMNS = {
     "stop_times.txt": ("trip_id", "stop_id"),
     "calendar.txt": ("service_id", *WEEKDAYS, "start_date", "end_date"),
     "calendar_dates.txt": ("service_id", "date", "exception_type"),
+    "shapes.txt": ("shape_id", "shape_pt_lat", "shape_pt_lon", "shape_pt_sequence"),
 }
 SCHEDULED = {"", "0"}
 STOP_TIME_TYPES = {"", "0", "1", "2", "3"}
