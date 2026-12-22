@@ -443,11 +443,13 @@ export function SetupScreen({
         return { tone: "success", text: `Within the ${sizeLabel} guide` };
     })();
 
+    const total = formatCount(fit?.counts.total ?? 0);
+    const unit = fit?.counts.total === 1 ? "stop" : "stops";
+    const area = formatArea(fit?.areaSqMi ?? 0);
     const summary = (
         <div className="summary" aria-live="polite">
             <p className="summary__count num">
-                <strong>{formatCount(fit?.counts.total ?? 0)}</strong> stops ·{" "}
-                <strong>{formatArea(fit?.areaSqMi ?? 0)}</strong> sq mi
+                <strong>{total}</strong> {unit} · <strong>{area}</strong> sq mi
             </p>
             <p className="summary__detail num">
                 {formatCount(fit?.counts.rail ?? 0)} rail ·{" "}
@@ -473,7 +475,7 @@ export function SetupScreen({
     );
 
     const editStats = editedRing
-        ? `${formatCount(preview.fit?.counts.total ?? 0)} stops · ${formatArea(preview.fit?.areaSqMi ?? 0)} sq mi`
+        ? `${total} ${unit} · ${area} sq mi`
         : edited?.problem === "crossing"
           ? "Border crosses itself"
           : edited?.problem === "tooMany"
