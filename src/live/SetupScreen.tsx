@@ -22,14 +22,13 @@ import {
 import { GameMap, type LatLng, useMapFocus } from "@/live/GameMap";
 import { borderStops } from "@/live/geography";
 import {
-    closeRing,
     type Editor,
     type EditorAction,
     type EditorMode,
     editorReducer,
     finishRing,
-    isClosable,
     startEditor,
+    traceBorder,
 } from "@/live/setup/border";
 import { BorderBar, BorderHandles } from "@/live/setup/BorderEditor";
 import { BorderTab } from "@/live/setup/BorderTab";
@@ -187,13 +186,8 @@ export function SetupScreen({
         [catalog, state.lastValidDate],
     );
     const liveCorners = useDeferredValue(editor?.corners);
-    const editedRing = useMemo(
-        () =>
-            liveCorners && isClosable(liveCorners)
-                ? closeRing(liveCorners)
-                : null,
-        [liveCorners],
-    );
+    const edited = liveCorners && traceBorder(liveCorners);
+    const editedRing = edited?.problem === null ? edited.ring : null;
     const ring = editedRing ?? draft.boundary;
     const preview = useMemo(
         () => previewBoard(catalog, previewSetup(catalog, shown, ring)),
@@ -469,7 +463,11 @@ export function SetupScreen({
 
     const editStats = editedRing
         ? `${formatCount(preview.fit?.counts.total ?? 0)} stops · ${formatArea(preview.fit?.areaSqMi ?? 0)} sq mi`
-        : "Add at least 3 points";
+        : edited?.problem === "crossing"
+          ? "Border crosses itself"
+          : edited?.problem === "tooMany"
+            ? "Too many road bends"
+            : "Add at least 3 points";
 
     const mapClick = !editor
         ? () => setSelectedId(undefined)

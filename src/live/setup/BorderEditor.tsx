@@ -14,15 +14,18 @@ import type { Point } from "@/live/board";
 import {
     type Editor,
     type EditorAction,
-    isClosable,
     type Note,
+    traceBorder,
 } from "@/live/setup/border";
+import { middleOf } from "@/live/setup/corner";
 
 const INK = "#1f2f3f";
 const PRIMARY = "#1d5fd6";
 const DANGER = "#c62828";
 
 type Dispatch = (action: EditorAction) => void;
+
+const toLatLng = ([lng, lat]: Point): L.LatLngTuple => [lat, lng];
 
 const icons = new Map<string, L.DivIcon>();
 
@@ -47,16 +50,16 @@ const midIcon = L.divIcon({
     html: '<span class="border-mid__dot"></span><span class="sr-only">Add a point here</span>',
 });
 
-function Corner({
+function CornerHandle({
     index,
-    corner,
+    at,
     count,
     draw,
     dispatch,
     finish,
 }: {
     index: number;
-    corner: Point;
+    at: Point;
     count: number;
     draw: boolean;
     dispatch: Dispatch;
@@ -79,7 +82,7 @@ function Corner({
     );
     return (
         <Marker
-            position={[corner[1], corner[0]]}
+            position={toLatLng(at)}
             icon={cornerIcon(index, count, draw && index === 0)}
             draggable={!draw}
             autoPan
@@ -132,7 +135,7 @@ export function BorderHandles({
                 ArrowDown: [0, step],
             }[event.key];
             if (delta) {
-                const [lng, lat] = current.current.corners[index];
+                const [lng, lat] = current.current.corners[index].at;
                 const to = map.containerPointToLatLng(
                     map
                         .latLngToContainerPoint([lat, lng])
@@ -153,18 +156,20 @@ export function BorderHandles({
 
     const { corners, mode, selected } = editor;
     const draw = mode === "draw";
-    const latLngs = corners.map(([lng, lat]) => [lat, lng] as L.LatLngTuple);
-    const color = draw || isClosable(corners) ? INK : DANGER;
+    const { legs, problem } = traceBorder(corners);
+    const lines = legs.map((leg) => leg.map(toLatLng));
+    const closing = lines[lines.length - 1];
+    const color = problem === null || corners.length < 3 ? INK : DANGER;
     const mids = draw
         ? []
-        : corners.flatMap((a, i) => {
-              const b = corners[(i + 1) % corners.length];
-              const length = map
-                  .project([a[1], a[0]], zoom)
-                  .distanceTo(map.project([b[1], b[0]], zoom));
-              return length < 64
-                  ? []
-                  : [{ i, lat: (a[1] + b[1]) / 2, lng: (a[0] + b[0]) / 2 }];
+        : corners.flatMap((corner, i) => {
+              const line = lines[i].map((at) => map.project(at, zoom));
+              const length = line
+                  .slice(1)
+                  .reduce((sum, at, k) => sum + line[k].distanceTo(at), 0);
+              if (length < 64) return [];
+              const next = corners[(i + 1) % corners.length];
+              return [{ i, at: middleOf(corner, next).at }];
           });
     const chosen = selected === null ? undefined : corners[selected];
 
@@ -173,15 +178,16 @@ export function BorderHandles({
             {draw ? (
                 <>
                     <Polyline
-                        positions={latLngs}
-                        pathOptions={{ color, weight: 3, interactive: false }}
+                        positions={lines.slice(0, -1)}
+                        pathOptions={{
+                            color: INK,
+                            weight: 3,
+                            interactive: false,
+                        }}
                     />
                     {corners.length >= 2 ? (
                         <Polyline
-                            positions={[
-                                latLngs[latLngs.length - 1],
-                                latLngs[0],
-                            ]}
+                            positions={closing}
                             pathOptions={{
                                 color,
                                 weight: 2,
@@ -194,7 +200,7 @@ export function BorderHandles({
                 </>
             ) : (
                 <Polygon
-                    positions={latLngs}
+                    positions={lines.flat()}
                     pathOptions={{
                         color,
                         weight: 3,
@@ -204,10 +210,10 @@ export function BorderHandles({
                     }}
                 />
             )}
-            {mids.map(({ i, lat, lng }) => (
+            {mids.map(({ i, at }) => (
                 <Marker
                     key={`mid${i}/${corners.length}`}
-                    position={[lat, lng]}
+                    position={toLatLng(at)}
                     icon={midIcon}
                     eventHandlers={{
                         click: () => dispatch({ type: "insert", after: i }),
@@ -216,7 +222,7 @@ export function BorderHandles({
             ))}
             {chosen ? (
                 <CircleMarker
-                    center={[chosen[1], chosen[0]]}
+                    center={toLatLng(chosen.at)}
                     radius={16}
                     pathOptions={{
                         color: PRIMARY,
@@ -227,10 +233,10 @@ export function BorderHandles({
                 />
             ) : null}
             {corners.map((corner, index) => (
-                <Corner
+                <CornerHandle
                     key={index}
                     index={index}
-                    corner={corner}
+                    at={corner.at}
                     count={corners.length}
                     draw={draw}
                     dispatch={dispatch}
@@ -248,6 +254,8 @@ const NOTES: Record<Note, string> = {
     movedBack: "Moved the point back: the border can't cross itself.",
     removeCrosses: "Removing that point would make edges cross.",
     tooFew: "A border needs at least 3 points.",
+    tooMany:
+        "That follows too many road bends for one border. Try a shorter stretch or Manual.",
     duplicate: "There is already a point there.",
 };
 
@@ -286,9 +294,7 @@ export function BorderBar({
     const draw = editor.mode === "draw";
     const heading = useRef<HTMLHeadingElement>(null);
     useEffect(() => heading.current?.focus(), []);
-    const canFinish = draw
-        ? editor.corners.length >= 3
-        : isClosable(editor.corners);
+    const canFinish = traceBorder(editor.corners).problem === null;
 
     return (
         <section className="border-bar" aria-labelledby="border-bar-title">

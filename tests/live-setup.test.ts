@@ -13,10 +13,10 @@ import {
     starterSetup,
 } from "@/live/board";
 import {
-    closeRing,
     editorReducer,
     finishRing,
     startEditor,
+    traceBorder,
 } from "@/live/setup/border";
 import {
     denverToday,
@@ -717,10 +717,12 @@ describe("border editor", () => {
             index: 0,
             to: [-104.9, 39.725],
         });
-        expect(ringProblem(closeRing(editor.corners))).toBe("selfIntersecting");
+        expect(ringProblem(traceBorder(editor.corners).ring)).toBe(
+            "selfIntersecting",
+        );
         editor = editorReducer(editor, { type: "drop" });
         expect(editor.note).toBe("movedBack");
-        expect(closeRing(editor.corners)).toEqual(square);
+        expect(traceBorder(editor.corners).ring).toEqual(square);
         expect(editor.history).toEqual([]);
 
         editor = editorReducer(editor, {
@@ -729,16 +731,16 @@ describe("border editor", () => {
             to: [-105.01, 39.69],
         });
         editor = editorReducer(editor, { type: "drop" });
-        expect(editor.corners[0]).toEqual([-105.01, 39.69]);
+        expect(editor.corners[0].at).toEqual([-105.01, 39.69]);
         editor = editorReducer(editor, { type: "undo" });
-        expect(closeRing(editor.corners)).toEqual(square);
+        expect(traceBorder(editor.corners).ring).toEqual(square);
     });
 
     test("adds and removes corners without leaving an invalid border", () => {
         let editor = startEditor("edit", square);
         editor = editorReducer(editor, { type: "insert", after: 0 });
         expect(editor.corners).toHaveLength(5);
-        expect(editor.corners[1]).toEqual([-104.975, 39.7]);
+        expect(editor.corners[1].at).toEqual([-104.975, 39.7]);
         expect(editor.selected).toBe(1);
         editor = editorReducer(editor, {
             type: "move",
@@ -746,14 +748,14 @@ describe("border editor", () => {
             to: [-104.975, 39.8],
         });
         expect(editor.note).toBe("crossing");
-        expect(editor.corners[1]).toEqual([-104.975, 39.7]);
+        expect(editor.corners[1].at).toEqual([-104.975, 39.7]);
         for (const index of [4, 1]) {
             editor = editorReducer(editor, { type: "remove", index });
         }
         expect(editor.corners).toHaveLength(3);
         editor = editorReducer(editor, { type: "remove", index: 0 });
         expect(editor.note).toBe("tooFew");
-        expect(finishRing(editor)).toEqual(closeRing(editor.corners));
+        expect(finishRing(editor)).toEqual(traceBorder(editor.corners).ring);
         editor = editorReducer(editor, { type: "reset", ring: SMALL_BOUNDARY });
         expect(finishRing(editor)).toEqual(SMALL_BOUNDARY);
     });
