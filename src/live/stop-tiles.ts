@@ -6,9 +6,7 @@ export const INK = "#1f2f3f";
 export const PRIMARY = "#1d5fd6";
 const DANGER = "#c62828";
 
-/** Gray stops only clutter the setup map below this zoom. */
 export const DIM_ZOOM = 12;
-/** Pixels between crosses. Closer ones wait for the player to zoom in. */
 const CROSS_GAP = 14;
 
 export type Look = "dim" | "out" | "ruledOut" | "excluded" | "bus" | "rail";
@@ -88,7 +86,6 @@ function drawStop(
     }
 }
 
-/** Draws thousands of stops on map tiles and finds the one under a tap. */
 export class StopTiles extends L.GridLayer {
     private placed: Placed[] = [];
     private stops: readonly TransitStop[] = [];
@@ -169,7 +166,6 @@ export class StopTiles extends L.GridLayer {
         return canvas;
     }
 
-    /** The crosses too close to another stop to tell apart at a zoom. */
     private crowdedAt(zoom: number): ReadonlySet<TransitStop> {
         const known = this.crowded.get(zoom);
         if (known) return known;

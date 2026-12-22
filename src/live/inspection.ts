@@ -10,12 +10,10 @@ import {
 import { loadLine, type TransitLine } from "@/live/lines";
 import type { Catalog, TransitRoute, TransitStop } from "@/live/transit";
 
-/** What a stop means in this game. Only "in" is a place to hide. */
 export type StopState = "in" | "ruledOut" | "excluded" | "out";
 
 export interface MapLine {
     route: TransitRoute;
-    /** RTD's paths and stops for the date, once they have loaded. */
     full?: TransitLine;
     stops: readonly TransitStop[];
     stateOf: (id: string) => StopState;
@@ -26,7 +24,6 @@ export interface Inspected {
     routeId?: string;
 }
 
-/** Shows a stop's only line, or keeps the line on the map if this stop is on it too. */
 export function inspectStop(
     current: Inspected | undefined,
     stop: TransitStop,
@@ -76,10 +73,6 @@ function useLine(query: {
 
 export type Inspection = ReturnType<typeof useInspection>;
 
-/**
- * The stop and the line one player is looking at. It stays on this phone and
- * closes when `scope` changes, so it never carries over to another task.
- */
 export function useInspection({
     feedVersion,
     date,

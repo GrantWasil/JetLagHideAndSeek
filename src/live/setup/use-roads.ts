@@ -10,7 +10,6 @@ export interface RoadsLoad {
     retry: () => void;
 }
 
-/** Downloads the roads a snap mode needs while `active`. A late answer for another mode is ignored. */
 export function useRoads(mode: SnapMode, active: boolean): RoadsLoad {
     const [answer, setAnswer] = useState<{
         mode: SnapMode;

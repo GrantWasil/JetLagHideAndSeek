@@ -28,7 +28,6 @@ beforeEach(async () => {
 
 const LAT = 39.7;
 const METERS = 111_195.08;
-/** A point `east` and `north` meters from 39.7, -105. */
 const spot = (east: number, north: number): Point => [
     Number(
         (-105 + east / (METERS * Math.cos((LAT * Math.PI) / 180))).toFixed(6),
@@ -226,7 +225,6 @@ describe("roadPath", () => {
 });
 
 describe("Denver roads", () => {
-    /** Meters from the straight edge to the farthest bend. */
     function bulge(from: Point, to: Point, points: Point[]): number {
         const scale = Math.cos((LAT * Math.PI) / 180);
         const [dx, dy] = [(to[0] - from[0]) * scale, to[1] - from[1]];

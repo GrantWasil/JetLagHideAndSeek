@@ -13,12 +13,9 @@ import {
 
 /** Some mapped roads stop this short of the road they join. */
 const JUNCTION_METERS = 15;
-/** Where to split a road edge. On a switchback, half of the road can count as too long a detour. */
 const MIDDLES = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
-/** Share of an arrow-key step that a snapped point must keep. */
 const MIN_STEP = 0.25;
 
-/** A border point and the roads it sits on: none when placed by hand, several at a junction. */
 export interface Corner {
     at: Point;
     roads: readonly RoadSnap[];
@@ -33,7 +30,6 @@ function byHand(at: Point): Corner {
     return { at: roundPoint(at), roads: [] };
 }
 
-/** The road two corners share. The shortest way wins when they share several. */
 export function sharedRoad(from: Corner, to: Corner): RoadPath | null {
     let shortest: RoadPath | null = null;
     for (const start of from.roads) {
@@ -46,7 +42,6 @@ export function sharedRoad(from: Corner, to: Corner): RoadPath | null {
     return shortest;
 }
 
-/** The border line from one corner to the next, both ends included. */
 export function legBetween(from: Corner, to: Corner): Point[] {
     return [from.at, ...(sharedRoad(from, to)?.bends ?? []), to.at];
 }
@@ -61,7 +56,6 @@ function pointAlong(line: readonly Point[], meters: number): Point {
     return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
 }
 
-/** A new corner halfway along the line between two others. It keeps their road, so the line keeps its shape. */
 export function middleOf(from: Corner, to: Corner): Corner {
     const path = sharedRoad(from, to);
     if (!path)
@@ -110,7 +104,6 @@ function crossings(one: Road, other: Road): Point[] {
     return found;
 }
 
-/** Corners within reach of `at` where `road` crosses another road, or where one of the two ends at the other. */
 function junctionsOn(road: Road, { roads, zoom }: Magnet, at: Point): Corner[] {
     const reach = magnetMeters(at[1], zoom);
     const near = roads.filter(
@@ -152,7 +145,6 @@ function sameLine(
     return other.meters <= magnetMeters(at[1], zoom) ? other : snap;
 }
 
-/** Places to snap a point to, best first: a junction on the nearest road, then the road itself. */
 function snapsNear(
     magnet: Magnet,
     at: Point,
@@ -176,11 +168,6 @@ function snapsNear(
     return junction ? [junction, onRoad] : [onRoad];
 }
 
-/**
- * Places a corner at `to`, or on the road or junction within a fingertip.
- * `beside` holds the corners next to it. An arrow key passes `from`, so that
- * the magnet cannot pull back a step that leads off the road.
- */
 export function placeCorner(
     magnet: Magnet | null,
     to: Point,

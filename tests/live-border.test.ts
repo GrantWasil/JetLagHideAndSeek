@@ -23,7 +23,6 @@ import { loadRoads, type Road } from "@/live/setup/roads";
 
 const METERS = 111_195.08;
 const EAST = METERS * Math.cos((39.7 * Math.PI) / 180);
-/** A point `east` and `north` meters from 39.7, -105. */
 const spot = (east: number, north: number): Point => [
     Number((-105 + east / EAST).toFixed(6)),
     Number((39.7 + north / METERS).toFixed(6)),
@@ -35,7 +34,6 @@ const road = (name: string, ...points: [number, number][]): Road => ({
 const apart = (a: Point, b: Point) =>
     Math.hypot((a[0] - b[0]) * EAST, (a[1] - b[1]) * METERS);
 
-/** On zoom 15 a fingertip reaches about 51 meters, and an arrow key moves a point about 29. */
 const near = (...roads: Road[]): Magnet => ({ roads, zoom: 15 });
 
 function run(
@@ -68,9 +66,7 @@ function finish(editor: Editor): Ring {
     return ring;
 }
 
-/** Runs east with a hump to the north. */
 const hump = road("Hump", [0, 0], [1000, 0], [1500, 600], [2000, 0], [3000, 0]);
-/** Leaves the hump road southward at 2,500 meters. */
 const spur = road("Spur", [2500, 0], [2600, -1000], [2500, -2000]);
 
 describe("snapping a border point", () => {

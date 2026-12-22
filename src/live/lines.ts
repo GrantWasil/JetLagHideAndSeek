@@ -86,10 +86,6 @@ function sharedFile<T>(path: string, parse: (raw: unknown) => T) {
 const linesFile = sharedFile(LINES_PATH, (raw) => linesSchema.parse(raw));
 const catalogFile = sharedFile(CATALOG_PATH, parseCatalog);
 
-/**
- * Every path and stop that a line serves on a date. Some of these stops only
- * let riders board, so the list can include stops where nobody can hide.
- */
 export async function loadLine({
     feedVersion,
     date,

@@ -55,7 +55,6 @@ def decode(file):
 
 
 def build(highways=(HIGHWAY,), roads=(("MAIN ST", [A, B]),)):
-    """Run the command on small sources and read back the lines it publishes."""
     with tempfile.TemporaryDirectory() as name:
         folder = pathlib.Path(name)
         (folder / "h.json").write_text(json.dumps(collection("route", highways)))

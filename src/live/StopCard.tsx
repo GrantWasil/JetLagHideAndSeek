@@ -166,10 +166,6 @@ function LineDetails({
     );
 }
 
-/**
- * One stop and its lines, docked where the panel's own content was. That
- * content stays mounted, so closing the card brings it back as it was.
- */
 export function StopCard({
     stop,
     inspection,

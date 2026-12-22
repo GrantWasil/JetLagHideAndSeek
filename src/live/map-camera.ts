@@ -11,18 +11,15 @@ const SIDES = ["top", "bottom", "right", "left"] as const;
 export interface FocusRequest {
     lat: number;
     lng: number;
-    /** Only brings the place into view when it is off the map. */
     keepZoom?: boolean;
 }
 
 interface View {
     center: L.LatLngLiteral;
     zoom: number;
-    /** What the view was fitted to, so a resized map can fit it again. */
     fits?: L.LatLngBounds;
 }
 
-/** Shows all of `bounds`, as large as the space beside the map's overlays allows. */
 function fitMap(map: L.Map, bounds: L.LatLngBounds, gap: number) {
     map.invalidateSize();
     const { x: width, y: height } = map.getSize();
@@ -63,14 +60,8 @@ function fitMap(map: L.Map, bounds: L.LatLngBounds, gap: number) {
     });
 }
 
-/**
- * Moves the map for the app and gives way to the player. Once the player pans
- * or zooms, a late line, a closed line or a turned phone leaves the map alone.
- */
 export class MapCamera {
-    /** What the app last showed. The player's own move clears it. */
     private shown?: View;
-    /** What closing the line returns to. The player's own move clears it. */
     private back?: View & { size: L.Point };
     private moving = false;
 
@@ -128,7 +119,6 @@ export class MapCamera {
         this.move(() => this.map.flyTo(center, zoom, { duration: 0.5 }));
     }
 
-    /** While editing, keep the points under the player's fingers unless the phone turns. */
     resize(editingBorder: boolean) {
         const width = this.map.getSize().x;
         this.map.invalidateSize();

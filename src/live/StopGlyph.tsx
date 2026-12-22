@@ -3,7 +3,6 @@ import "./stop-card.css";
 import type { StopState } from "@/live/inspection";
 import type { Mode } from "@/live/transit";
 
-/** The mark the map draws for a stop, next to its name or its count. */
 export function StopGlyph({
     mode,
     state = "in",

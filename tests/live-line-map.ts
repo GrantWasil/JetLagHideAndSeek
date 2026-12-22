@@ -30,7 +30,6 @@ export const W = {
     golden: place("34241"),
 };
 
-/** Where a place is drawn, read from the street tile under it. */
 export async function spotOf(page: Page, { lat, lng }: Place) {
     return page.locator(".game-map").evaluate(
         (map, [lat, lng]) => {
@@ -57,7 +56,6 @@ export async function spotOf(page: Page, { lat, lng }: Place) {
     );
 }
 
-/** Taps a place once the map has stopped moving under it. */
 export async function tapPlace(page: Page, touch: boolean, place: Place) {
     // Leaflet reads two taps within 200 ms as one double tap.
     await page.waitForTimeout(250);
@@ -77,7 +75,6 @@ export async function tapPlace(page: Page, touch: boolean, place: Place) {
     else await page.mouse.click(x, y);
 }
 
-/** What the line layer draws at a place, read from the pixels of the mark. */
 export async function markAt(page: Page, place: Place) {
     const spot = await spotOf(page, place);
     return page.evaluate(({ x, y }) => {
@@ -148,7 +145,6 @@ function lineBox(map: Element) {
     };
 }
 
-/** Waits until the map is still and shows the whole line clear of the controls. */
 export async function expectWholeLine(page: Page) {
     let last = "";
     let line = { drawn: false, hidden: 0, fills: 0 };

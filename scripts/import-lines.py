@@ -46,7 +46,6 @@ def catalog_links(catalog):
 
 
 def simplify(points):
-    """Drop points that lie within TOLERANCE_METERS of the path through the points kept."""
     east = METERS_PER_DEGREE * math.cos(math.radians(points[0][0]))
     flat = [(lat * METERS_PER_DEGREE, lng * east) for lat, lng in points]
     keep = {0, len(points) - 1}
@@ -70,7 +69,6 @@ def simplify(points):
 
 
 def compact(points):
-    """Flatten a path to its first latitude and longitude, then the change to each next point."""
     steps = []
     previous = (0, 0)
     for lat, lng in simplify(points):

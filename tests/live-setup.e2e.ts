@@ -106,7 +106,6 @@ async function findStops(page: Page) {
     ).toBeVisible({ timeout: 45_000 });
 }
 
-/** Search zooms in on a station with several lines. */
 const railStation = (page: Page) =>
     page.locator(".stop-row__main", { hasText: "Rail" }).first();
 
@@ -190,7 +189,6 @@ function borderOnScreen(map: Element) {
     };
 }
 
-/** Waits for the map to stop moving, so a late animation cannot pass as a good fit. */
 async function expectWholeBorder(page: Page, fills = 0.7) {
     const map = page.locator(".game-map");
     let last = "";
@@ -210,7 +208,6 @@ async function expectWholeBorder(page: Page, fills = 0.7) {
     expect(border.fills).toBeGreaterThan(fills);
 }
 
-/** The middle of the map in world pixels, read from where a street tile is drawn. */
 async function streetView(page: Page) {
     await page.waitForTimeout(700);
     await expect(page.locator(".leaflet-pan-anim")).toHaveCount(0);
@@ -587,7 +584,6 @@ async function starterSmall(page: Page) {
     await expectWholeBorder(page);
 }
 
-/** Holds the line file until the test lets it go. */
 async function holdLines(page: Page) {
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -1230,14 +1226,12 @@ test("draws a new border and refuses crossing edges", async ({
 });
 
 const ROAD_FILES = "**/live/denver-{highways,roads}.json";
-/** On I-25 at Broadway, beside its junction with I-70, on I-70 at Wadsworth, and off any highway. */
 const HIGHWAY_BORDER: Point[] = [
     [-104.988, 39.701],
     [-104.9886, 39.7803],
     [-105.0824, 39.7851],
     [-105.095, 39.71],
 ];
-/** On two major roads, away from every highway. */
 const MONACO: Point = [-104.913, 39.73];
 
 function mercator([lng, lat]: Point) {
@@ -1247,7 +1241,6 @@ function mercator([lng, lat]: Point) {
     };
 }
 
-/** Edits the Small border and returns where each coordinate lies on the screen. */
 async function editSmall(page: Page) {
     await page.getByRole("radio", { name: "Small" }).check();
     await page.getByRole("tab", { name: "Border" }).click();
@@ -1268,7 +1261,6 @@ async function editSmall(page: Page) {
     };
 }
 
-/** Starts a new border by hand over the Small one and returns a way to tap coordinates. */
 async function drawOverSmall(page: Page, touch: boolean) {
     const locate = await editSmall(page);
     await page.getByRole("radio", { name: "Manual" }).check();
@@ -1330,7 +1322,6 @@ test("draws a border along highways and keeps its curves for editing", async ({
 
     await page.getByRole("button", { name: "Edit border" }).click();
     await page.waitForTimeout(400);
-    // The zoom buttons cover this corner on the shortest screen.
     await corners.nth(1).dispatchEvent("click");
     await expect(hint).toHaveText(
         "Point 2 selected, on I-25 and I-70. Border follows I-25 to point 1 and I-70 to point 3.",

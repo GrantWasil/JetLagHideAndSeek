@@ -8,9 +8,7 @@ import {
 } from "@/live/setup/corner";
 import { project } from "@/live/setup/roads";
 
-/** Rounding draws one road twice a hair apart. A line this close to itself counts as touching. */
 const TOUCH_METERS = 0.5;
-/** More than `TOUCH_METERS` in degrees, to skip distant points cheaply. */
 const TOUCH_DEGREES = 1e-5;
 
 export type EditorMode = "edit" | "draw";
@@ -47,7 +45,6 @@ export type EditorAction =
     | { type: "undo" };
 
 export interface Trace {
-    /** The line from each corner to the next, both ends included. The last leg closes the border. */
     legs: Point[][];
     ring: Ring;
     problem: "tooFew" | "tooMany" | "crossing" | null;
@@ -82,7 +79,6 @@ function onEdge(p: Point, a: Point, b: Point): boolean {
     );
 }
 
-/** Whether a line crosses, touches or doubles back on itself. A ring ends at its first point. */
 function meetsItself(line: readonly Point[]): boolean {
     const edges = line.length - 1;
     const count = samePoint(line[0], line[edges]) ? edges : edges + 1;
@@ -100,7 +96,6 @@ function meetsItself(line: readonly Point[]): boolean {
 
 const traces = new WeakMap<Corners, Trace>();
 
-/** The exact line the corners draw. The map, the preview and the finished border all use it. */
 export function traceBorder(corners: Corners): Trace {
     let trace = traces.get(corners);
     if (!trace) {
@@ -137,7 +132,6 @@ function appendProblem(corners: Corners): Note | null {
     return meetsItself(line) ? "crossing" : null;
 }
 
-/** The corners behind each finished ring, so that editing it again keeps its road edges. */
 const finished = new WeakMap<Ring, Corners>();
 
 export function borderPointCount(ring: Ring): number {
@@ -173,7 +167,6 @@ function commit(editor: Editor, corners: Corners, selected: number | null) {
     };
 }
 
-/** Commits the new corners, or keeps the old ones and says why. */
 function attempt(
     editor: Editor,
     corners: Corners,
@@ -195,7 +188,6 @@ function replaceAt(
     return corners.map((corner, i) => (i === index ? place(beside) : corner));
 }
 
-/** New and moved points snap to the magnet's roads. Without a magnet they stay where they are put. */
 export function editorReducer(
     editor: Editor,
     action: EditorAction,

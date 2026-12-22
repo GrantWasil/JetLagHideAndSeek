@@ -59,7 +59,6 @@ export interface GameMapProps {
     start?: StartPin;
     circles?: (LatLng & { miles: number })[];
     lines?: LatLng[][];
-    /** A transit line one player looks at. Its taps never reach `onStop`. */
     line?: MapLine;
     onLineStop?: (stop: TransitStop) => void;
     preview?: boolean;
@@ -84,7 +83,6 @@ const POINT_STROKE = 2.5;
 const POINT_REACH = POINT_RADIUS + POINT_STROKE / 2;
 const LABEL_OFFSET = 8;
 const LEAFLET_TOOLTIP_ARROW = 6;
-/** Leaves room for the ring around a selected stop at the end of a line. */
 const LINE_MARGIN = 0.03;
 const LABEL_OBSTACLES = `${MAP_CONTROLS}, .start-pin__star`;
 
@@ -233,7 +231,6 @@ function ViewKeeper({
     return null;
 }
 
-/** The dark and white edges keep any route color readable over streets. */
 function LinePath({ route, full }: Required<Pick<MapLine, "route" | "full">>) {
     const strokes = [
         { color: "#ffffff", weight: 9 },

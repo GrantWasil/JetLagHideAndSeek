@@ -4,15 +4,11 @@ import type { Point } from "@/live/board";
 
 const LOAD_TIMEOUT_MS = 15_000;
 const METERS_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
-/** Ground size of one CSS pixel at the equator on zoom 0 of the web map. */
 const EQUATOR_METERS_PER_PIXEL = 40_075_016.686 / 256;
 const MAGNET_PIXELS = 14;
 const MAX_MAGNET_METERS = 500;
-/** Roads that share an endpoint are equally far from a tap, give or take rounding error. */
 const TIE_METERS = 0.01;
-/** A bend this close to a border point or to the straight edge adds nothing to the border. */
 const NEGLIGIBLE_METERS = 1;
-/** Longest way around to follow, in straight-line distances. CO 74 through Bear Creek Canyon needs 3.4. */
 const MAX_DETOUR = 4;
 
 export type RoadMode = "highways" | "roads";
@@ -25,13 +21,11 @@ export interface Road {
 export interface RoadSnap {
     road: Road;
     at: Point;
-    /** Index of the last vertex passed on `road.points`, plus the fraction of the way to the next one. */
     position: number;
 }
 
 export interface RoadPath {
     road: Road;
-    /** The road's vertices between the two ends, in travel order. None along a straight stretch. */
     bends: Point[];
     meters: number;
 }
@@ -96,7 +90,6 @@ async function fetchRoads(kind: RoadMode): Promise<readonly Road[]> {
 
 const loads = new Map<RoadMode, Promise<readonly Road[]>>();
 
-/** Loads each file once. "roads" starts with the same highway objects that "highways" returns. */
 export function loadRoads(mode: RoadMode): Promise<readonly Road[]> {
     let load = loads.get(mode);
     if (!load) {
@@ -120,7 +113,6 @@ export function metersBetween(a: Point, b: Point): number {
     );
 }
 
-/** The point nearest to `at` on the line from `a` to `b`, `t` of the way along. */
 export function project(at: Point, a: Point, b: Point) {
     const north = METERS_PER_DEGREE;
     const east = north * Math.cos((at[1] * Math.PI) / 180);
@@ -142,7 +134,6 @@ export function magnetMeters(lat: number, zoom: number): number {
     return Math.min(MAX_MAGNET_METERS, MAGNET_PIXELS * metersPerPixel);
 }
 
-/** The point on `road` nearest to `at`. */
 export function nearestOn(
     road: Road,
     at: Point,
@@ -166,7 +157,6 @@ export function nearestOn(
     return nearest;
 }
 
-/** Finds the closest road within a fingertip of `at`. The first road listed wins a tie. */
 export function snapToRoad(
     roads: readonly Road[],
     at: Point,
@@ -183,10 +173,6 @@ export function snapToRoad(
     return snap;
 }
 
-/**
- * Follows the road between two snapped points. Returns null on different
- * roads or where the road takes a long way around.
- */
 export function roadPath(from: RoadSnap, to: RoadSnap): RoadPath | null {
     if (from.road !== to.road) return null;
     const { road } = from;

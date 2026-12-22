@@ -69,7 +69,6 @@ def word_case(match):
 
 
 def street_name(source):
-    """Name a street alike on both sides of a city limit: W ALAMEDA AVE and ALAMEDA AV are one road."""
     name = " ".join(source.upper().split())
     if not name:
         fail("a road has no name")
@@ -105,7 +104,6 @@ def read_links(path, field, label):
 
 
 def join_links(links):
-    """Chain links that share a name, but only through a point where exactly two of their ends meet."""
     ends = defaultdict(list)
     for index, (name, line) in enumerate(links):
         ends[name, line[0]].append(index)
@@ -135,7 +133,6 @@ def join_links(links):
 
 
 def inside_span(a, b):
-    """Return the part of a segment that lies inside BOUNDS, as two fractions of its length."""
     west, south, east, north = BOUNDS
     enter, leave = 0.0, 1.0
     for start, end, low, high in ((a[0], b[0], west, east), (a[1], b[1], south, north)):
@@ -150,7 +147,6 @@ def inside_span(a, b):
 
 
 def clip_line(line):
-    """Cut a line at BOUNDS. Each stretch inside becomes its own line."""
     pieces = []
     connected = False
     for a, b in zip(line, line[1:]):
@@ -176,7 +172,6 @@ def meters_from_segment(point, a, b):
 
 
 def simplify(line):
-    """Drop points that lie within SIMPLIFY_METERS of the line without them (Douglas-Peucker)."""
     kept = {0, len(line) - 1}
     spans = [(0, len(line) - 1)]
     while spans:

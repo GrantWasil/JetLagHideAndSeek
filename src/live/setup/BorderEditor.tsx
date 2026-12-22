@@ -268,7 +268,6 @@ const SNAP_LABEL: Record<SnapMode, string> = {
     manual: "Manual",
 };
 
-/** Names the road under a point and the neighboring points that the border reaches along it. */
 function onRoads(corners: Corners, index: number, others: number[]): string {
     const names = corners[index].roads.map(({ road }) => road.name);
     const followed = others.flatMap((other) => {
