@@ -154,6 +154,12 @@ export function ringContains(ring: readonly Point[], point: Point): boolean {
     let inside = false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
         const [a, b] = [ring[i], ring[j]];
+        if (
+            (a[1] > point[1] && b[1] > point[1]) ||
+            (a[1] < point[1] && b[1] < point[1])
+        ) {
+            continue;
+        }
         if (onEdge(point, a, b)) return true;
         if (
             a[1] > point[1] !== b[1] > point[1] &&
