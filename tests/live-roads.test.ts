@@ -82,6 +82,29 @@ describe("loadRoads", () => {
         expect(requests).toEqual([HIGHWAYS, ROADS, ROADS]);
     });
 
+    test("gives up on a stalled download, then recovers", async () => {
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        const limits: number[] = [];
+        vi.spyOn(AbortSignal, "timeout").mockImplementation((limit) => {
+            limits.push(limit);
+            return timeout(5);
+        });
+        vi.stubGlobal(
+            "fetch",
+            (_: string, { signal }: RequestInit) =>
+                new Promise((_, reject) =>
+                    signal?.addEventListener("abort", () =>
+                        reject(signal.reason),
+                    ),
+                ),
+        );
+        await expect(roadsModule.loadRoads("highways")).rejects.toThrow();
+        expect(limits).toEqual([15_000]);
+        vi.stubGlobal("fetch", async (url: string) => respond(url));
+        expect(await roadsModule.loadRoads("highways")).not.toHaveLength(0);
+        vi.restoreAllMocks();
+    });
+
     test.each([
         ["the other file", { kind: "roads" }],
         ["another format", { schema: 2 }],

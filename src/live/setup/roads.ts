@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import type { Point } from "@/live/board";
-import { roundPoint } from "@/live/setup/border";
 
+const LOAD_TIMEOUT_MS = 15_000;
 const METERS_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
 /** Ground size of one CSS pixel at the equator on zoom 0 of the web map. */
 const EQUATOR_METERS_PER_PIXEL = 40_075_016.686 / 256;
@@ -27,6 +27,17 @@ export interface RoadSnap {
     at: Point;
     /** Index of the last vertex passed on `road.points`, plus the fraction of the way to the next one. */
     position: number;
+}
+
+export interface RoadPath {
+    road: Road;
+    /** The road's vertices between the two ends, in travel order. None along a straight stretch. */
+    bends: Point[];
+    meters: number;
+}
+
+export function roundPoint([lng, lat]: Point): Point {
+    return [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6];
 }
 
 const fileSchema = z.object({
@@ -70,7 +81,9 @@ function decodePath(
 
 async function fetchRoads(kind: RoadMode): Promise<readonly Road[]> {
     const url = `/live/denver-${kind}.json`;
-    const response = await fetch(url);
+    const response = await fetch(url, {
+        signal: AbortSignal.timeout(LOAD_TIMEOUT_MS),
+    });
     if (!response.ok)
         throw new Error(`Could not load ${url} (${response.status})`);
     const file = fileSchema.parse(await response.json());
@@ -99,7 +112,7 @@ export function loadRoads(mode: RoadMode): Promise<readonly Road[]> {
     return load;
 }
 
-function metersBetween(a: Point, b: Point): number {
+export function metersBetween(a: Point, b: Point): number {
     const middle = (((a[1] + b[1]) / 2) * Math.PI) / 180;
     return (
         METERS_PER_DEGREE *
@@ -108,7 +121,7 @@ function metersBetween(a: Point, b: Point): number {
 }
 
 /** The point nearest to `at` on the line from `a` to `b`, `t` of the way along. */
-function project(at: Point, a: Point, b: Point) {
+export function project(at: Point, a: Point, b: Point) {
     const north = METERS_PER_DEGREE;
     const east = north * Math.cos((at[1] * Math.PI) / 180);
     const ax = (a[0] - at[0]) * east;
@@ -122,11 +135,35 @@ function project(at: Point, a: Point, b: Point) {
     return { t, meters: Math.hypot(ax + t * dx, ay + t * dy) };
 }
 
-function magnetMeters(lat: number, zoom: number): number {
+export function magnetMeters(lat: number, zoom: number): number {
     const metersPerPixel =
         (EQUATOR_METERS_PER_PIXEL * Math.cos((lat * Math.PI) / 180)) /
         2 ** zoom;
     return Math.min(MAX_MAGNET_METERS, MAGNET_PIXELS * metersPerPixel);
+}
+
+/** The point on `road` nearest to `at`. */
+export function nearestOn(
+    road: Road,
+    at: Point,
+): RoadSnap & { meters: number } {
+    let nearest = { road, at: road.points[0], position: 0, meters: Infinity };
+    for (let i = 0; i < road.points.length - 1; i++) {
+        const a = road.points[i];
+        const b = road.points[i + 1];
+        const { t, meters } = project(at, a, b);
+        if (meters > nearest.meters - TIE_METERS) continue;
+        nearest = {
+            road,
+            at: roundPoint([
+                a[0] + t * (b[0] - a[0]),
+                a[1] + t * (b[1] - a[1]),
+            ]),
+            position: i + t,
+            meters,
+        };
+    }
+    return nearest;
 }
 
 /** Finds the closest road within a fingertip of `at`. The first road listed wins a tie. */
@@ -135,38 +172,27 @@ export function snapToRoad(
     at: Point,
     zoom: number,
 ): RoadSnap | null {
-    let nearest = magnetMeters(at[1], zoom);
+    let reach = magnetMeters(at[1], zoom);
     let snap: RoadSnap | null = null;
     for (const road of roads) {
-        for (let i = 0; i < road.points.length - 1; i++) {
-            const a = road.points[i];
-            const b = road.points[i + 1];
-            const { t, meters } = project(at, a, b);
-            if (meters > nearest - TIE_METERS) continue;
-            nearest = meters;
-            snap = {
-                road,
-                at: roundPoint([
-                    a[0] + t * (b[0] - a[0]),
-                    a[1] + t * (b[1] - a[1]),
-                ]),
-                position: i + t,
-            };
-        }
+        const { meters, ...found } = nearestOn(road, at);
+        if (meters > reach - TIE_METERS) continue;
+        reach = meters;
+        snap = found;
     }
     return snap;
 }
 
 /**
- * Lists the road's vertices between two snapped points, in travel order.
- * Returns none when a straight edge serves better: on different roads, along
- * a straight stretch, or where the road takes a long way around.
+ * Follows the road between two snapped points. Returns null on different
+ * roads or where the road takes a long way around.
  */
-export function roadBends(from: RoadSnap, to: RoadSnap): Point[] {
-    if (from.road !== to.road) return [];
+export function roadPath(from: RoadSnap, to: RoadSnap): RoadPath | null {
+    if (from.road !== to.road) return null;
+    const { road } = from;
     const [first, last] =
         from.position <= to.position ? [from, to] : [to, from];
-    const bends = from.road.points
+    const bends = road.points
         .slice(Math.floor(first.position) + 1, Math.ceil(last.position))
         .filter(
             (bend) =>
@@ -174,13 +200,18 @@ export function roadBends(from: RoadSnap, to: RoadSnap): Point[] {
                 metersBetween(bend, last.at) > NEGLIGIBLE_METERS,
         );
     const path = [first.at, ...bends, last.at];
-    const length = path
+    const meters = path
         .slice(1)
         .reduce((sum, point, i) => sum + metersBetween(path[i], point), 0);
+    if (meters > MAX_DETOUR * metersBetween(first.at, last.at)) return null;
     const straight = bends.every(
         (bend) => project(bend, first.at, last.at).meters <= NEGLIGIBLE_METERS,
     );
-    if (straight || length > MAX_DETOUR * metersBetween(first.at, last.at))
-        return [];
-    return first === from ? bends : bends.reverse();
+    if (straight) return { road, bends: [], meters };
+    return { road, bends: first === from ? bends : bends.reverse(), meters };
+}
+
+/** The bends of `roadPath`, or none where a straight edge serves better. */
+export function roadBends(from: RoadSnap, to: RoadSnap): Point[] {
+    return roadPath(from, to)?.bends ?? [];
 }
