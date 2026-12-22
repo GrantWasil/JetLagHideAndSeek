@@ -595,8 +595,13 @@ async function holdLines(page: Page) {
 }
 
 async function dragMap(page: Page, by: { x: number; y: number }) {
+    const before = await streetView(page);
     const from = await center(page.locator(".game-map"));
     await drag(page, from, { x: from.x + by.x, y: from.y + by.y });
+    const moved = await streetView(page);
+    expect(Math.abs(before.x - moved.x - by.x)).toBeLessThan(15);
+    expect(Math.abs(before.y - moved.y - by.y)).toBeLessThan(15);
+    return moved;
 }
 
 async function previewSmall(page: Page) {
@@ -809,8 +814,7 @@ test("a line that fails to load can be tried again, and a slow one leaves a move
     const release = await holdLines(page);
     await card.getByRole("button", { name: "Try again" }).click();
     await expect(card).toContainText("Loading the whole W Line…");
-    await dragMap(page, { x: 60, y: -40 });
-    const moved = await streetView(page);
+    const moved = await dragMap(page, { x: 60, y: -40 });
     release();
     await expect(card).toContainText("12 of 15 stops in the game");
     await expect(linePath(page).first()).toBeAttached();
@@ -2151,9 +2155,7 @@ test("keeps a view the player chose when the phone turns", async ({ page }) => {
     const turnBack = () => page.setViewportSize({ width: 390, height: 664 });
     const full = page.getByRole("button", { name: "Show the whole border" });
 
-    const map = await center(page.locator(".game-map"));
-    await drag(page, map, { x: map.x + 60, y: map.y + 40 });
-    let view = await streetView(page);
+    let view = await dragMap(page, { x: 60, y: 40 });
     await turn();
     await expectSameView(page, view);
     await full.click();
