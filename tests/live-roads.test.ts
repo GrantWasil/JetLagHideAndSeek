@@ -52,10 +52,9 @@ function snap(roads: readonly Road[], at: Point, zoom = 15): RoadSnap {
 }
 
 function bends(roads: readonly Road[], from: Point, to: Point, zoom = 15) {
-    return roadsModule.roadBends(
-        snap(roads, from, zoom),
-        snap(roads, to, zoom),
-    );
+    const a = snap(roads, from, zoom);
+    const b = snap(roads, to, zoom);
+    return roadsModule.roadPath(a, b)?.bends ?? [];
 }
 
 describe("loadRoads", () => {
@@ -161,7 +160,7 @@ describe("snapToRoad", () => {
     });
 });
 
-describe("roadBends", () => {
+describe("roadPath", () => {
     const zigzag = road("Zigzag", [0, 0], [300, 0], [600, 200], [900, 200]);
 
     test("lists the vertices between two points in travel order", () => {
@@ -205,11 +204,11 @@ describe("roadBends", () => {
         ]);
         const twin: Road = { ...zigzag };
         expect(
-            roadsModule.roadBends(
+            roadsModule.roadPath(
                 snap([zigzag], spot(100, 0)),
                 snap([twin], spot(800, 200)),
             ),
-        ).toEqual([]);
+        ).toBeNull();
     });
 
     test("takes a straight edge instead of nearly circling a loop", () => {
@@ -252,9 +251,11 @@ describe("Denver roads", () => {
         const from = snap(highways, BROADWAY_EXIT, 14);
         const to = snap(highways, SIXTH_AVENUE_EXIT, 14);
         expect([from.road.name, to.road.name]).toEqual(["I-25", "I-25"]);
-        const curve = roadsModule.roadBends(from, to);
+        const curve = roadsModule.roadPath(from, to)?.bends ?? [];
         expect(bulge(from.at, to.at, curve)).toBeGreaterThan(250);
-        expect(roadsModule.roadBends(to, from)).toEqual([...curve].reverse());
+        expect(roadsModule.roadPath(to, from)?.bends).toEqual(
+            [...curve].reverse(),
+        );
     });
 
     test("Speer Boulevard follows Cherry Creek, and only with major roads on", async () => {
@@ -268,9 +269,8 @@ describe("Denver roads", () => {
             "Speer Blvd",
             "Speer Blvd",
         ]);
-        expect(bulge(a.at, b.at, roadsModule.roadBends(a, b))).toBeGreaterThan(
-            150,
-        );
+        const curve = roadsModule.roadPath(a, b)?.bends ?? [];
+        expect(bulge(a.at, b.at, curve)).toBeGreaterThan(150);
     });
 
     test("Colorado Boulevard stays one straight edge", async () => {
@@ -279,7 +279,7 @@ describe("Denver roads", () => {
         expect(from.road.name).toBe("CO 2");
         const to = snap(highways, [-104.9405, 39.745], 14);
         expect(to.road).toBe(from.road);
-        expect(roadsModule.roadBends(from, to)).toEqual([]);
+        expect(roadsModule.roadPath(from, to)?.bends).toEqual([]);
     });
 
     test("a border around the metro on four highways is valid and fits the point limit", async () => {
@@ -294,7 +294,9 @@ describe("Denver roads", () => {
         for (const [name, start, end] of legs) {
             const highway = highways.filter((each) => each.name === name);
             const [from, to] = [snap(highway, start), snap(highway, end)];
-            const leg = [from.at, ...roadsModule.roadBends(from, to), to.at];
+            const path = roadsModule.roadPath(from, to);
+            if (!path) throw new Error(`Missing stretch of ${name}`);
+            const leg = [from.at, ...path.bends, to.at];
             expect(leg.length).toBeGreaterThan(20);
             const last = corners.at(-1);
             if (last && apart(last, from.at) < 1) leg.shift();

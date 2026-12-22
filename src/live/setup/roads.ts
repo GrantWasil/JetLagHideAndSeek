@@ -210,8 +210,3 @@ export function roadPath(from: RoadSnap, to: RoadSnap): RoadPath | null {
     if (straight) return { road, bends: [], meters };
     return { road, bends: first === from ? bends : bends.reverse(), meters };
 }
-
-/** The bends of `roadPath`, or none where a straight edge serves better. */
-export function roadBends(from: RoadSnap, to: RoadSnap): Point[] {
-    return roadPath(from, to)?.bends ?? [];
-}
