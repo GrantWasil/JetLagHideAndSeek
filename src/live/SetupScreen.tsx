@@ -21,6 +21,7 @@ import {
 } from "@/live/board";
 import { GameMap, type LatLng, useMapFocus } from "@/live/GameMap";
 import { borderStops } from "@/live/geography";
+import { type StopState, useInspection } from "@/live/inspection";
 import {
     type Editor,
     type EditorAction,
@@ -57,8 +58,7 @@ import { RoutePicker } from "@/live/setup/RoutePicker";
 import { StartField } from "@/live/setup/StartField";
 import {
     describe,
-    StopCard,
-    StopGlyph,
+    SetupStopCard,
     StopPicker,
     type StopStatus,
 } from "@/live/setup/StopPicker";
@@ -73,6 +73,7 @@ import {
     SuggestStatus,
 } from "@/live/setup/SuggestPanel";
 import { type SnapMode, useRoads } from "@/live/setup/use-roads";
+import { StopGlyph } from "@/live/StopGlyph";
 import { type Catalog, serviceDay, type TransitStop } from "@/live/transit";
 
 export interface SetupScreenProps {
@@ -122,14 +123,7 @@ function Legend() {
                 Bus
             </li>
             <li>
-                <svg
-                    className="stop-glyph"
-                    viewBox="0 0 12 12"
-                    aria-hidden="true"
-                >
-                    <circle cx="6" cy="6" r="4.5" className="is-excluded" />
-                    <path d="M3.5 8.5l5-5" className="is-excluded" />
-                </svg>
+                <StopGlyph mode="bus" state="excluded" />
                 Excluded
             </li>
             <li>
@@ -172,7 +166,6 @@ export function SetupScreen({
     const { draft } = shown;
     const [tab, setTab] = useState<Tab>("game");
     const [expanded, setExpanded] = useState(false);
-    const [selectedId, setSelectedId] = useState<string>();
     const [focusRequest, focusOn] = useMapFocus();
     const [editor, setEditor] = useState<Editor | null>(null);
     const [snapTo, setSnapTo] = useState<SnapMode>("highways");
@@ -280,24 +273,51 @@ export function SetupScreen({
         [preview.stops, ring, radius],
     );
 
+    const stateOf = useCallback(
+        (id: string): StopState => {
+            if (possibleIds.has(id)) return "in";
+            return draft.excludedStopIds.has(id) ? "excluded" : "out";
+        },
+        [possibleIds, draft.excludedStopIds],
+    );
     const statusOf = useCallback(
         (stop: TransitStop): StopStatus => {
-            if (possibleIds.has(stop.id)) return "in";
-            if (draft.excludedStopIds.has(stop.id)) return "excluded";
+            const state = stateOf(stop.id);
+            if (state === "in" || state === "excluded") return state;
+            if (!stopById.has(stop.id)) return "pickupOnly";
             if (filteredIds.has(stop.id)) return "filtered";
             return insideIds.has(stop.id) ? "offRoute" : "outside";
         },
-        [possibleIds, filteredIds, insideIds, draft.excludedStopIds],
+        [stateOf, stopById, filteredIds, insideIds],
     );
     const exclude = useCallback(
         (ids: string[], excluded: boolean) =>
             dispatch({ type: "stops", ids, excluded }),
         [],
     );
-    const selected = selectedId ? stopById.get(selectedId) : undefined;
+    const inspection = useInspection({
+        feedVersion: catalog.feedVersion,
+        date: state.lastValidDate,
+        catalog,
+        stopById,
+        routeById: catalog.routeById,
+        stateOf,
+        scope: editor ? "border" : suggesting ? "suggest" : tab,
+    });
+    const { stop: inspected, line } = inspection;
+
+    function inspect(stop: TransitStop, zoomIn?: boolean) {
+        inspection.inspect(stop);
+        setExpanded(false);
+        focusOn({ ...stop, keepZoom: !zoomIn });
+    }
+
+    function focusControl(id: string) {
+        inspection.close();
+        requestAnimationFrame(() => document.getElementById(id)?.focus());
+    }
 
     function startBorder(mode: EditorMode) {
-        setSelectedId(undefined);
         setExpanded(false);
         setEditor(startEditor(mode, draft.boundary));
     }
@@ -343,26 +363,18 @@ export function SetupScreen({
         if (field) return showField(field);
         setForm(reopenForm(form, state));
         setTab("stops");
-        setSelectedId(undefined);
         setSuggesting({ status: "idle" });
     }
 
     function closeSuggest() {
         setSuggesting(null);
-        setSelectedId(undefined);
-        focusSuggest();
+        focusControl("setup-suggest");
     }
 
     function undoSuggest() {
         dispatch({ type: "undoSuggestion" });
         setForm({ ...form, chosenRoutesOnly: false });
-        focusSuggest();
-    }
-
-    function focusSuggest() {
-        requestAnimationFrame(() =>
-            document.getElementById("setup-suggest")?.focus(),
-        );
+        focusControl("setup-suggest");
     }
 
     function editForm(next: SuggestForm) {
@@ -371,21 +383,16 @@ export function SetupScreen({
     }
 
     function runSuggest(run: SuggestRun) {
+        inspection.close();
         setSuggesting(run);
         if (run.status === "ready") setExpanded(false);
     }
 
-    function chooseStart(id: string) {
-        setSelectedId(undefined);
-        if (suggesting) editForm({ ...form, start: "fixed", startId: id });
-        else dispatch({ type: "start", id });
-        requestAnimationFrame(() =>
-            document
-                .getElementById(
-                    suggesting ? "suggest-start" : `setup-tab-${tab}`,
-                )
-                ?.focus(),
-        );
+    function chooseStart(stop: TransitStop) {
+        if (suggesting) editForm({ ...form, start: "fixed", startId: stop.id });
+        else dispatch({ type: "start", id: stop.id });
+        focusControl(suggesting ? "suggest-start" : `setup-tab-${tab}`);
+        focusOn({ ...stop, keepZoom: true });
     }
 
     function clearStart() {
@@ -394,16 +401,12 @@ export function SetupScreen({
 
     function findStart() {
         setTab("stops");
-        requestAnimationFrame(() =>
-            document.getElementById("setup-stop-search")?.focus(),
-        );
+        focusControl("setup-stop-search");
     }
 
     function showField(field: Field | "start") {
         setTab("game");
-        requestAnimationFrame(() =>
-            document.getElementById(`setup-${field}`)?.focus(),
-        );
+        focusControl(`setup-${field}`);
     }
 
     function create() {
@@ -413,6 +416,7 @@ export function SetupScreen({
         if (!setup) {
             if (startBlocks) return showField("start");
             setTab("routes");
+            inspection.close();
             return;
         }
         onCreate(setup);
@@ -482,8 +486,30 @@ export function SetupScreen({
             ? "Too many road bends"
             : "Add at least 3 points";
 
+    const stopCard = inspected ? (
+        <SetupStopCard
+            stop={inspected}
+            inspection={inspection}
+            routeById={catalog.routeById}
+            status={statusOf(inspected)}
+            start={
+                inspected.id !== mapStart?.id
+                    ? undefined
+                    : mapStart.trial
+                      ? "trial"
+                      : "game"
+            }
+            onPick={inspect}
+            onExclude={suggesting ? undefined : exclude}
+            onStart={() => chooseStart(inspected)}
+            onClearStart={suggesting ? undefined : clearStart}
+        />
+    ) : null;
+
     const mapClick = !editor
-        ? () => setSelectedId(undefined)
+        ? line
+            ? undefined
+            : inspection.close
         : editor.mode === "draw"
           ? (point: LatLng) =>
                 editBorder({ type: "append", at: [point.lng, point.lat] })
@@ -494,6 +520,7 @@ export function SetupScreen({
             className="setup"
             data-editing={editor ? "" : undefined}
             data-expanded={expanded ? "" : undefined}
+            data-inspecting={inspected ? "" : undefined}
         >
             <header className="setup-top">
                 <div className="setup-title">
@@ -522,10 +549,12 @@ export function SetupScreen({
                         stops={day.stops}
                         possibleIds={possibleIds}
                         excludedIds={excludedIds}
-                        selectedId={editor ? undefined : selectedId}
+                        selectedId={inspected?.id}
                         radiusMiles={radius}
-                        onStop={(stop) => setSelectedId(stop.id)}
+                        onStop={inspect}
                         onPoint={mapClick}
+                        line={line}
+                        onLineStop={inspect}
                         focusRequest={focusRequest}
                         editingBorder={editing}
                         start={mapStart}
@@ -545,25 +574,7 @@ export function SetupScreen({
                             ? `${gameStart.name} is the start for both teams.`
                             : null}
                     </p>
-                    {editor || previewing ? null : <Legend />}
-                    {selected && !editor ? (
-                        <StopCard
-                            stop={selected}
-                            status={statusOf(selected)}
-                            start={
-                                selected.id !== mapStart?.id
-                                    ? undefined
-                                    : mapStart.trial
-                                      ? "trial"
-                                      : "game"
-                            }
-                            routeById={catalog.routeById}
-                            onExclude={suggesting ? undefined : exclude}
-                            onStart={() => chooseStart(selected.id)}
-                            onClearStart={suggesting ? undefined : clearStart}
-                            onClose={() => setSelectedId(undefined)}
-                        />
-                    ) : null}
+                    {editor || previewing || line ? null : <Legend />}
                 </div>
                 <aside className="setup-panel" aria-label="Game setup">
                     {editor ? (
@@ -604,7 +615,9 @@ export function SetupScreen({
                             run={suggesting}
                             summary={summary}
                             toggle={panelToggle}
+                            stopCard={stopCard}
                             onForm={editForm}
+                            onField={focusControl}
                             onRun={runSuggest}
                             onApply={(action: SuggestAction) => {
                                 dispatch(action);
@@ -632,7 +645,10 @@ export function SetupScreen({
                                             aria-selected={tab === item.id}
                                             aria-controls="setup-tabpanel"
                                             tabIndex={tab === item.id ? 0 : -1}
-                                            onClick={() => setTab(item.id)}
+                                            onClick={() => {
+                                                setTab(item.id);
+                                                inspection.close();
+                                            }}
                                             onKeyDown={onTabKey}
                                         >
                                             {item.label}
@@ -652,6 +668,7 @@ export function SetupScreen({
                                     ))}
                                 </div>
                             </div>
+                            {stopCard}
                             <div
                                 key={tab}
                                 className="panel-scroll"
@@ -686,7 +703,6 @@ export function SetupScreen({
                                             onFind={findStart}
                                             onShow={() => {
                                                 if (!gameStart) return;
-                                                setSelectedId(undefined);
                                                 focusOn(gameStart);
                                                 setExpanded(false);
                                             }}
@@ -759,11 +775,12 @@ export function SetupScreen({
                                         routeById={catalog.routeById}
                                         suggested={draft.suggested !== null}
                                         onExclude={exclude}
-                                        onShow={(stop) => {
-                                            setSelectedId(stop.id);
-                                            focusOn(stop);
-                                            setExpanded(false);
-                                        }}
+                                        onShow={(stop) =>
+                                            inspect(
+                                                stop,
+                                                stop.routeIds.length > 1,
+                                            )
+                                        }
                                     >
                                         <SuggestStatus
                                             state={state}
@@ -814,7 +831,7 @@ export function SetupScreen({
                                             className="foot-link"
                                             onClick={() => {
                                                 setTab("stops");
-                                                focusSuggest();
+                                                focusControl("setup-suggest");
                                             }}
                                         >
                                             Review

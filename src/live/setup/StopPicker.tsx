@@ -1,16 +1,20 @@
-import { Search, X } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { Search } from "lucide-react";
+import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
 
+import { HEADING } from "@/live/play/stops";
 import { formatCount, searchStops } from "@/live/setup/draft";
 import { StartStar } from "@/live/StartStar";
-import type { Direction, TransitRoute, TransitStop } from "@/live/transit";
+import { StopCard } from "@/live/StopCard";
+import { StopGlyph } from "@/live/StopGlyph";
+import type { TransitRoute, TransitStop } from "@/live/transit";
 
 export type StopStatus =
     | "in"
     | "excluded"
     | "filtered"
     | "offRoute"
-    | "outside";
+    | "outside"
+    | "pickupOnly";
 
 const STATUS_TEXT: Record<StopStatus, string> = {
     in: "In the game",
@@ -18,6 +22,7 @@ const STATUS_TEXT: Record<StopStatus, string> = {
     filtered: "Not a suggested stop",
     offRoute: "Not on a chosen route",
     outside: "Outside the border",
+    pickupOnly: "Riders can’t get off here",
 };
 
 const ACTION: Partial<Record<StopStatus, string>> = {
@@ -25,35 +30,6 @@ const ACTION: Partial<Record<StopStatus, string>> = {
     excluded: "Restore",
     filtered: "Add",
 };
-
-const HEADING: Record<Direction, string> = {
-    N: "Northbound",
-    S: "Southbound",
-    E: "Eastbound",
-    W: "Westbound",
-    NE: "Northeast-bound",
-    NW: "Northwest-bound",
-    SE: "Southeast-bound",
-    SW: "Southwest-bound",
-};
-
-export function StopGlyph({ mode }: { mode: TransitStop["mode"] }) {
-    return (
-        <svg className="stop-glyph" viewBox="0 0 12 12" aria-hidden="true">
-            {mode === "rail" ? (
-                <rect
-                    x="1.5"
-                    y="1.5"
-                    width="9"
-                    height="9"
-                    className="is-rail"
-                />
-            ) : (
-                <circle cx="6" cy="6" r="4.75" className="is-bus" />
-            )}
-        </svg>
-    );
-}
 
 export function describe(
     stop: TransitStop,
@@ -102,39 +78,40 @@ const START_TEXT = {
     trial: "Trial start",
 };
 
-export function StopCard({
+export function SetupStopCard({
     stop,
     status,
     start,
-    routeById,
     onExclude,
     onStart,
     onClearStart,
-    onClose,
-}: {
-    stop: TransitStop;
+    ...card
+}: Omit<ComponentProps<typeof StopCard>, "status" | "children"> & {
     status: StopStatus;
     start?: keyof typeof START_TEXT;
-    routeById: ReadonlyMap<string, TransitRoute>;
     onExclude?: (ids: string[], excluded: boolean) => void;
     onStart: () => void;
     onClearStart?: () => void;
-    onClose: () => void;
 }) {
-    const startAction = start ? onClearStart : onStart;
+    const startAction =
+        status === "pickupOnly" ? undefined : start ? onClearStart : onStart;
     return (
-        <section className="stop-card" aria-label={`Stop: ${stop.name}`}>
-            <StopGlyph mode={stop.mode} />
-            <div className="stop-card__text">
-                <h2>{stop.name}</h2>
-                <p>{describe(stop, routeById)}</p>
-                <p className={`stop-status is-${status}`}>
-                    {STATUS_TEXT[status]}
-                </p>
-                {start ? (
-                    <p className="stop-status is-start">{START_TEXT[start]}</p>
-                ) : null}
-            </div>
+        <StopCard
+            {...card}
+            stop={stop}
+            status={
+                <>
+                    <p className={`stop-status is-${status}`}>
+                        {STATUS_TEXT[status]}
+                    </p>
+                    {start ? (
+                        <p className="stop-status is-start">
+                            {START_TEXT[start]}
+                        </p>
+                    ) : null}
+                </>
+            }
+        >
             <div className="stop-card__actions">
                 {startAction ? (
                     <button
@@ -148,15 +125,7 @@ export function StopCard({
                 ) : null}
                 <StopAction stop={stop} status={status} onExclude={onExclude} />
             </div>
-            <button
-                type="button"
-                className="icon-button"
-                aria-label="Close stop details"
-                onClick={onClose}
-            >
-                <X aria-hidden size={18} />
-            </button>
-        </section>
+        </StopCard>
     );
 }
 

@@ -18,7 +18,7 @@ import {
     suggestionChanges,
 } from "@/live/setup/draft";
 import { sentenceList } from "@/live/setup/GameTab";
-import { describe, StopGlyph } from "@/live/setup/StopPicker";
+import { describe } from "@/live/setup/StopPicker";
 import type { Sample, Start, Suggestion } from "@/live/setup/suggest";
 import {
     findStops,
@@ -26,6 +26,7 @@ import {
     type SuggestForm,
 } from "@/live/setup/suggest-request";
 import { StartStar } from "@/live/StartStar";
+import { StopGlyph } from "@/live/StopGlyph";
 import type { Catalog, DayStop, TransitRoute } from "@/live/transit";
 
 export type SuggestRun =
@@ -255,7 +256,9 @@ export function SuggestPanel({
     run,
     summary,
     toggle,
+    stopCard,
     onForm,
+    onField,
     onRun,
     onApply,
     onCancel,
@@ -267,7 +270,9 @@ export function SuggestPanel({
     run: SuggestRun;
     summary: ReactNode;
     toggle: ReactNode;
+    stopCard: ReactNode;
     onForm: (form: SuggestForm) => void;
+    onField: (id: string) => void;
     onRun: (run: SuggestRun) => void;
     onApply: (action: SuggestAction) => void;
     onCancel: () => void;
@@ -307,10 +312,7 @@ export function SuggestPanel({
     const change = (edit: Partial<SuggestForm>) => onForm({ ...form, ...edit });
 
     async function find() {
-        if (!plan.ok) {
-            document.getElementById(`suggest-${plan.field}`)?.focus();
-            return;
-        }
+        if (!plan.ok) return onField(`suggest-${plan.field}`);
         const { request, routeIds, kept } = plan;
         const { start } = request.input;
         const controller = new AbortController();
@@ -385,6 +387,7 @@ export function SuggestPanel({
                 </div>
                 {toggle}
             </div>
+            {stopCard}
             <div className="panel-scroll" ref={scroller}>
                 <div className="game-tab">
                     {ready ? (

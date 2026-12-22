@@ -13,6 +13,14 @@ import {
 import { formatArea } from "@/live/setup/draft";
 import { parseCatalog, serviceDay } from "@/live/transit";
 
+import {
+    expectWholeLine,
+    linePath,
+    markAt,
+    tapPlace,
+    W,
+} from "./live-line-map";
+
 const catalog = parseCatalog(
     JSON.parse(
         readFileSync(
@@ -97,6 +105,10 @@ async function findStops(page: Page) {
         page.getByRole("button", { name: "Use these stops" }),
     ).toBeVisible({ timeout: 45_000 });
 }
+
+/** Search zooms in on a station with several lines. */
+const railStation = (page: Page) =>
+    page.locator(".stop-row__main", { hasText: "Rail" }).first();
 
 async function applySuggestion(page: Page) {
     await page.getByRole("button", { name: "Suggest stops" }).click();
@@ -517,7 +529,7 @@ test("selecting the same stop again brings it back into focus", async ({
     await page
         .getByLabel("Search stops inside the border")
         .fill("Union Station");
-    const stop = page.locator(".stop-row__main").first();
+    const stop = railStation(page);
     const close = page.getByRole("button", { name: "Close stop details" });
     const full = page.getByRole("button", { name: "Show the whole border" });
     const streetTiles = page.locator('img.leaflet-tile-loaded[src*="/15/"]');
@@ -560,6 +572,354 @@ async function sideScroll(page: Page): Promise<number[]> {
         ].map((box) => box.scrollWidth - box.clientWidth),
     );
 }
+
+const chip = (page: Page, name: string) =>
+    stopCard(page).getByRole("button", { name, exact: true });
+const closeStop = (page: Page) =>
+    page.getByRole("button", { name: "Close stop details" });
+
+async function starterSmall(page: Page) {
+    await page.getByLabel("Game date").fill("2026-12-26");
+    await page.getByRole("radio", { name: "Small" }).check();
+    await expect(page.locator(".summary__count")).toContainText("31 stops");
+    await expectWholeBorder(page);
+}
+
+/** Holds the line file until the test lets it go. */
+async function holdLines(page: Page) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/live/denver-lines.json", async (route) => {
+        await held;
+        await route.continue();
+    });
+    return release;
+}
+
+async function dragMap(page: Page, by: { x: number; y: number }) {
+    const from = await center(page.locator(".game-map"));
+    await drag(page, from, { x: from.x + by.x, y: from.y + by.y });
+}
+
+async function previewSmall(page: Page) {
+    await page.getByLabel("Game date").fill("2026-12-26");
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+    await findStops(page);
+}
+
+test("one tap on a suggested stop shows the whole W and crosses out what the game leaves out", async ({
+    page,
+    hasTouch,
+}) => {
+    const outside = await open(page);
+    const asked: string[] = [];
+    page.on("request", (request) => {
+        if (request.url().includes("/live/denver-lines"))
+            asked.push(new URL(request.url()).pathname);
+    });
+    await previewSmall(page);
+    const total = await stopCount(page);
+    const before = await streetView(page);
+    await expect(linePath(page)).toHaveCount(0);
+    expect(asked).toEqual([]);
+
+    await tapPlace(page, hasTouch, W.lakewood);
+    const card = stopCard(page);
+    await expect(card.getByRole("heading")).toHaveText(
+        "Lakewood-Wadsworth Station",
+    );
+    await expect(chip(page, "W Line")).toHaveAttribute("aria-pressed", "true");
+    await expect(card).toContainText("12 of 15 stops in the game");
+    await expect(card).toContainText("3 left out");
+    await expectWholeLine(page);
+    expect(await markAt(page, W.garrison)).toBe("stop");
+    for (const place of [W.federalCenter, W.redRocks, W.golden])
+        expect(await markAt(page, place)).toBe("cross");
+    await expect(page.locator(".map-badge")).toHaveText("Preview");
+    await expect(card.getByRole("button", { name: /Exclude|Add/ })).toHaveCount(
+        0,
+    );
+    await expect(
+        card.getByRole("button", { name: "Use as start" }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(closeStop(page)).toBeInViewport({ ratio: 1 });
+    await shot(page, "line-w");
+
+    const whole = await streetView(page);
+    await tapPlace(page, hasTouch, W.golden);
+    await expect(card.getByRole("heading")).toHaveText(
+        "Jefferson CO Government-Golden Station",
+    );
+    await expect(card.locator(".stop-status")).toHaveText("Outside the border");
+    await expectSameView(page, whole);
+    await card.getByText("See all 15 stops").click();
+    const left = card.getByRole("list", { name: "Left out" });
+    await expect(left.getByRole("button")).toHaveText([
+        /^Federal Center Station/,
+        /^Jefferson CO Government-Golden Station/,
+        /^Red Rocks College Station/,
+    ]);
+    await left.getByRole("button").first().click();
+    await expect(card.getByRole("heading").first()).toHaveText(
+        "Federal Center Station",
+    );
+    await shot(page, "line-list");
+    expect(await stopCount(page)).toBe(total);
+
+    await closeStop(page).click();
+    await expect(card).toHaveCount(0);
+    await expect(linePath(page)).toHaveCount(0);
+    expect(await markAt(page, W.golden)).toBe("nothing");
+    await expectSameView(page, before);
+    await expect(
+        page.getByRole("region", { name: "Suggested stops" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Use these stops" }).click();
+    expect(await stopCount(page)).toBe(total);
+    await page.getByRole("button", { name: "Create game" }).click();
+    const [setup] = await created(page);
+    const result = createBoard(catalog, setup);
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect(result.board.stops).toHaveLength(total);
+    expect(asked).toEqual(["/live/denver-lines.json"]);
+    expect(outside).toEqual([]);
+});
+
+test("a hub offers its lines by name, keeps the chosen one along the way and hands the search back", async ({
+    page,
+    hasTouch,
+    browserName,
+}) => {
+    await open(page);
+    await starterSmall(page);
+    await openStop(page, "Union Station", "Rail");
+    const card = stopCard(page);
+    const search = page.getByLabel("Search stops inside the border");
+    await expect(
+        card
+            .getByRole("group", { name: "Lines at this stop" })
+            .locator("button"),
+    ).toHaveCount(7);
+    await expect(linePath(page)).toHaveCount(0);
+    const near = await streetView(page);
+    expect(near.zoom).toBeGreaterThan(14.9);
+
+    await chip(page, "W Line").click();
+    await expect(card).toContainText("12 of 15 stops in the game");
+    await expect(card.getByText("3 left out")).toBeInViewport({ ratio: 1 });
+    await expectWholeLine(page);
+    const whole = await streetView(page);
+    await tapPlace(page, hasTouch, W.knox);
+    await expect(card.getByRole("heading")).toHaveText("Knox Station");
+    await expectSameView(page, whole);
+    await tapPlace(page, hasTouch, W.union);
+    await expect(card.getByRole("heading")).toHaveText("Union Station");
+    await expect(chip(page, "W Line")).toHaveAttribute("aria-pressed", "true");
+    await expectSameView(page, whole);
+    await shot(page, "line-hub");
+
+    await chip(page, "E Line").click();
+    await expect(chip(page, "W Line")).toHaveAttribute("aria-pressed", "false");
+    await expect(chip(page, "E Line")).toHaveAttribute("aria-pressed", "true");
+    await expect(card).not.toContainText("12 of 15");
+    await expectWholeLine(page);
+    await chip(page, "E Line").click();
+    await expect(linePath(page)).toHaveCount(0);
+    await expectSameView(page, near);
+
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await expect(search).toHaveValue("Union Station");
+    // Safari never focuses a tapped button.
+    if (browserName !== "webkit") await expect(railStation(page)).toBeFocused();
+    await expectSameView(page, near);
+});
+
+test("a long bus line keeps its marks apart, its counts exact and every stop in the list", async ({
+    page,
+}) => {
+    await open(page);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await previewSmall(page);
+    await page.getByRole("button", { name: "Use these stops" }).click();
+    await page.getByRole("tab", { name: "Game" }).click();
+    const only15 = serviceDay(catalog, "2026-12-26").stops.filter(
+        (stop) => stop.routeIds.join() === "15",
+    );
+    await openStop(page, only15[0].name, "15");
+    const card = stopCard(page);
+    await expect(chip(page, "Route 15")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await expect(card).toContainText("9 of 128 stops in the game");
+    await expect(card).toContainText("119 left out");
+    await expectWholeLine(page);
+    await shot(page, "line-dense");
+
+    const marks = async () => {
+        const seen = [];
+        for (const stop of only15) seen.push(await markAt(page, stop));
+        return seen.filter((mark) => mark === "cross").length;
+    };
+    const crowded = await marks();
+    expect(crowded).toBeLessThan(only15.length / 2);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await streetView(page);
+
+    await card.getByText("See all 128 stops").click();
+    const left = card.getByRole("list", { name: "Left out" });
+    await expect(left.getByRole("button")).toHaveCount(119);
+    await expect(
+        card.getByRole("list", { name: "In the game" }).getByRole("button"),
+    ).toHaveCount(9);
+    await left.getByRole("button", { name: "Union Station Gate B14" }).click();
+    await expect(card.locator(".stop-status")).toHaveText(
+        "Riders can’t get off here",
+    );
+    await expect(
+        card.getByRole("button", { name: /Use as start|Exclude|Add/ }),
+    ).toHaveCount(0);
+    expect(
+        await card.evaluate((box) => box.scrollWidth - box.clientWidth),
+    ).toBe(0);
+});
+
+test("a line that fails to load can be tried again, and a slow one leaves a moved map alone", async ({
+    page,
+}) => {
+    await open(page);
+    await starterSmall(page);
+    await page.route("**/live/denver-lines.json", (route) => route.abort());
+    await openStop(page, "Lakewood-Wadsworth");
+    const card = stopCard(page);
+    await expect(card).toContainText("Couldn’t load the whole W Line.");
+    await expect(card).toContainText("12 stops are in the game.");
+    await expect(
+        card.getByRole("button", { name: "Use as start" }),
+    ).toBeEnabled();
+    await expect(linePath(page)).toHaveCount(0);
+    expect(await markAt(page, W.garrison)).toBe("stop");
+    await shot(page, "line-failed");
+
+    await page.unroute("**/live/denver-lines.json");
+    const release = await holdLines(page);
+    await card.getByRole("button", { name: "Try again" }).click();
+    await expect(card).toContainText("Loading the whole W Line…");
+    await dragMap(page, { x: 60, y: -40 });
+    const moved = await streetView(page);
+    release();
+    await expect(card).toContainText("12 of 15 stops in the game");
+    await expect(linePath(page).first()).toBeAttached();
+    await expectSameView(page, moved);
+
+    await page.getByRole("button", { name: "Show the whole border" }).click();
+    await expectWholeBorder(page);
+    const border = await streetView(page);
+    await closeStop(page).click();
+    await expectSameView(page, border);
+});
+
+test("only the line still open is drawn, and a turned phone keeps it whole", async ({
+    page,
+    isMobile,
+}) => {
+    await open(page);
+    await starterSmall(page);
+    const release = await holdLines(page);
+    await openStop(page, "Lakewood-Wadsworth");
+    await expect(stopCard(page)).toContainText("Loading the whole W Line…");
+    await page.keyboard.press("Escape");
+    await expect(stopCard(page)).toHaveCount(0);
+    await openStop(page, "Union Station", "Rail");
+    await chip(page, "W Line").click();
+    await chip(page, "E Line").click();
+    release();
+    await expect(chip(page, "E Line")).toHaveAttribute("aria-pressed", "true");
+    await expectWholeLine(page);
+    await expect(stopCard(page)).not.toContainText("12 of 15");
+    await expect(linePath(page)).toHaveCount(3);
+    await expect(linePath(page).last()).toHaveAttribute(
+        "stroke",
+        `#${catalog.routeById.get("101E")?.color}`,
+    );
+
+    if (!isMobile) return;
+    const { width, height } = page.viewportSize()!;
+    await page.setViewportSize({ width: Math.max(height, 667), height: 331 });
+    await expectWholeLine(page);
+    await shot(page, "line-turned");
+    await page.setViewportSize({ width, height });
+    await expectWholeLine(page);
+});
+
+test("excluding a stop and choosing a start from the card show on the line", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await starterSmall(page);
+    const before = await streetView(page);
+    await tapPlace(page, hasTouch, W.lakewood);
+    const card = stopCard(page);
+    await expectWholeLine(page);
+    const whole = await streetView(page);
+    await card.getByRole("button", { name: /^Exclude/ }).click();
+    await expect(card).toContainText("11 of 15 stops in the game");
+    await expect(card).toContainText("1 excluded");
+    await expect(card).toContainText("3 left out");
+    await tapPlace(page, hasTouch, W.garrison);
+    expect(await markAt(page, W.lakewood)).toBe("hollow");
+    await expectSameView(page, whole);
+
+    await tapPlace(page, hasTouch, W.golden);
+    await expect(card.locator(".stop-status")).toHaveText("Outside the border");
+    await card.getByRole("button", { name: "Use as start" }).click();
+    await expect(card).toHaveCount(0);
+    const golden = star(page, "Jefferson CO Government-Golden Station");
+    await expect(golden).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Show the whole border" }).click();
+    await expectSameView(page, before);
+    await tapPlace(page, hasTouch, W.garrison);
+    await expectWholeLine(page);
+    await expect(golden).toBeInViewport({ ratio: 1 });
+    expect(await markAt(page, W.golden)).toBe("cross");
+    await shot(page, "line-start");
+});
+
+test("Escape closes a stop before the planner, which keeps what was typed", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await starterSmall(page);
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+    const limit = page.getByRole("textbox", { name: "Stop limit" });
+    await limit.fill("60");
+    await page.getByLabel("Only use my selected routes").check();
+    const scroll = () =>
+        page.locator(".panel-scroll").evaluate((box) => box.scrollTop);
+    const scrolled = await scroll();
+    await tapPlace(page, hasTouch, W.lakewood);
+    await expect(stopCard(page)).toContainText("12 of 15 stops in the game");
+    await page.keyboard.press("Escape");
+    await expect(stopCard(page)).toHaveCount(0);
+    await expect(limit).toHaveValue("60");
+    await expect(page.getByLabel("Only use my selected routes")).toBeChecked();
+    expect(await scroll()).toBe(scrolled);
+
+    await limit.fill("");
+    await tapPlace(page, hasTouch, W.lakewood);
+    await page.getByRole("button", { name: "Find stops" }).click();
+    await expect(limit).toBeFocused();
+    await page.getByRole("heading", { name: "Suggest stops" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(
+        page.getByRole("button", { name: "Suggest stops" }),
+    ).toBeFocused();
+});
 
 test("chooses a start outside the border by keyboard, finds it again and clears it", async ({
     page,
@@ -1769,7 +2129,7 @@ test("keeps a view the player chose when the phone turns", async ({ page }) => {
     await page
         .getByLabel("Search stops inside the border")
         .fill("Union Station");
-    await page.locator(".stop-row__main").first().click();
+    await railStation(page).click();
     view = await streetView(page);
     expect(view.zoom).toBeCloseTo(15, 3);
     await turn();
@@ -1860,7 +2220,7 @@ test("keeps the border on its streets while the map flies to a stop", async ({
         }
         return { frames: off.length, worst: Math.max(...off) };
     }, MEDIUM_BOUNDARY);
-    await page.locator(".stop-row__main").first().click();
+    await railStation(page).click();
     const { frames, worst } = await drift;
     expect(frames).toBeGreaterThan(3);
     expect(worst).toBeLessThan(3);
