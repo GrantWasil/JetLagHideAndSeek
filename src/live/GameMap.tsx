@@ -454,6 +454,7 @@ export function GameMap({
                 ref={setMap}
                 bounds={bounds}
                 fadeAnimation={false}
+                inertiaMaxSpeed={650}
                 zoomAnimation={false}
                 zoomControl={false}
                 zoomSnap={0}
