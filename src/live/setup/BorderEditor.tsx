@@ -12,12 +12,15 @@ import {
 
 import type { Point } from "@/live/board";
 import {
+    type Corners,
     type Editor,
     type EditorAction,
     type Note,
     traceBorder,
 } from "@/live/setup/border";
-import { middleOf } from "@/live/setup/corner";
+import { middleOf, sharedRoad } from "@/live/setup/corner";
+import { sentenceList } from "@/live/setup/GameTab";
+import type { RoadsLoad, SnapMode } from "@/live/setup/use-roads";
 
 const INK = "#1f2f3f";
 const PRIMARY = "#1d5fd6";
@@ -259,25 +262,88 @@ const NOTES: Record<Note, string> = {
     duplicate: "There is already a point there.",
 };
 
+const SNAP_LABEL: Record<SnapMode, string> = {
+    highways: "Highways",
+    roads: "Major roads",
+    manual: "Manual",
+};
+
+/** Names the road under a point and the neighboring points that the border reaches along it. */
+function onRoads(corners: Corners, index: number, others: number[]): string {
+    const names = corners[index].roads.map(({ road }) => road.name);
+    const followed = others.flatMap((other) => {
+        const path = sharedRoad(corners[index], corners[other]);
+        return path ? [`${path.road.name} to point ${other + 1}`] : [];
+    });
+    return `on ${sentenceList([...new Set(names)])}.${
+        followed.length ? ` Border follows ${sentenceList(followed)}.` : ""
+    }`;
+}
+
 function hint(editor: Editor): string {
     if (editor.note) return NOTES[editor.note];
-    if (editor.mode === "draw") {
-        const n = editor.corners.length;
+    const { corners, mode, selected } = editor;
+    const n = corners.length;
+    if (mode === "draw") {
         if (n === 0)
             return "Tap the map to place the first point, or move the map and use Add point.";
-        if (n < 3) return `Add ${3 - n} more point${n === 2 ? "" : "s"}.`;
-        return "Add more points, or tap the first point to finish.";
+        const snapped = corners[n - 1].roads.length
+            ? `Point ${n} is ${onRoads(corners, n - 1, n > 1 ? [n - 2] : [])} `
+            : "";
+        if (n < 3)
+            return `${snapped}Add ${3 - n} more point${n === 2 ? "" : "s"}.`;
+        return snapped
+            ? `${snapped}Tap the first point to finish.`
+            : "Add more points, or tap the first point to finish.";
     }
-    if (editor.selected !== null) {
-        return `Point ${editor.selected + 1} selected. Drag it, move it with arrow keys, or remove it.`;
-    }
-    return "Drag a point to move it. Tap a + on an edge to add a point.";
+    if (selected === null)
+        return "Drag a point to move it. Tap a + on an edge to add a point.";
+    if (corners[selected]?.roads.length)
+        return `Point ${selected + 1} selected, ${onRoads(corners, selected, [
+            (selected + n - 1) % n,
+            (selected + 1) % n,
+        ])}`;
+    return `Point ${selected + 1} selected. Drag it, move it with arrow keys, or remove it.`;
+}
+
+function SnapControl({
+    mode,
+    onMode,
+}: {
+    mode: SnapMode;
+    onMode: (mode: SnapMode) => void;
+}) {
+    return (
+        <fieldset className="snap-to">
+            <legend className="sr-only">Snap to</legend>
+            <span className="snap-to__label" aria-hidden>
+                Snap to
+            </span>
+            <div className="segmented">
+                {(["highways", "roads", "manual"] as const).map((option) => (
+                    <label key={option}>
+                        <input
+                            type="radio"
+                            name="border-snap"
+                            value={option}
+                            checked={mode === option}
+                            onChange={() => onMode(option)}
+                        />
+                        <span>{SNAP_LABEL[option]}</span>
+                    </label>
+                ))}
+            </div>
+        </fieldset>
+    );
 }
 
 export function BorderBar({
     editor,
     dispatch,
     stats,
+    snapTo,
+    roads,
+    onSnapTo,
     onAddCenter,
     onReset,
     onCancel,
@@ -286,6 +352,9 @@ export function BorderBar({
     editor: Editor;
     dispatch: Dispatch;
     stats: string;
+    snapTo: SnapMode;
+    roads: RoadsLoad;
+    onSnapTo: (mode: SnapMode) => void;
     onAddCenter: () => void;
     onReset: () => void;
     onCancel: () => void;
@@ -294,6 +363,7 @@ export function BorderBar({
     const draw = editor.mode === "draw";
     const heading = useRef<HTMLHeadingElement>(null);
     useEffect(() => heading.current?.focus(), []);
+    const roadKind = SNAP_LABEL[snapTo].toLowerCase();
     const canFinish = traceBorder(editor.corners).problem === null;
 
     return (
@@ -308,69 +378,92 @@ export function BorderBar({
                 className={`border-bar__hint${editor.note ? " is-problem" : ""}`}
                 aria-live="polite"
             >
-                {hint(editor)}
-            </p>
-            <div className="border-bar__tools">
-                <button
-                    type="button"
-                    className="secondary"
-                    disabled={editor.history.length === 0}
-                    onClick={() => dispatch({ type: "undo" })}
-                >
-                    <Undo2 aria-hidden size={18} />
-                    Undo
-                </button>
-                {draw ? (
-                    <button
-                        type="button"
-                        className="secondary"
-                        onClick={onAddCenter}
-                    >
-                        <Crosshair aria-hidden size={18} />
-                        Add point
-                    </button>
+                {editor.note || roads.status === "ready" ? (
+                    hint(editor)
+                ) : roads.status === "loading" ? (
+                    `Loading ${roadKind}. Until then, points stay where you put them.`
                 ) : (
                     <>
+                        Couldn&apos;t load {roadKind}. Points stay where you put
+                        them.{" "}
                         <button
                             type="button"
-                            className="secondary"
-                            disabled={editor.selected === null}
-                            onClick={() =>
-                                editor.selected !== null &&
-                                dispatch({
-                                    type: "remove",
-                                    index: editor.selected,
-                                })
-                            }
+                            className="foot-link"
+                            onClick={roads.retry}
                         >
-                            <Trash2 aria-hidden size={18} />
-                            Remove<span className="sr-only"> point</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="secondary"
-                            onClick={onReset}
-                        >
-                            <RotateCcw aria-hidden size={18} />
-                            Reset
+                            Try again
                         </button>
                     </>
                 )}
-            </div>
-            <div className="border-bar__actions">
-                <button type="button" className="secondary" onClick={onCancel}>
-                    <X aria-hidden size={18} />
-                    Cancel
-                </button>
-                <button
-                    type="button"
-                    className="primary"
-                    data-blocked={canFinish ? undefined : ""}
-                    onClick={onFinish}
-                >
-                    <Check aria-hidden size={18} />
-                    Finish
-                </button>
+            </p>
+            <SnapControl mode={snapTo} onMode={onSnapTo} />
+            <div className="border-bar__buttons">
+                <div className="border-bar__tools">
+                    <button
+                        type="button"
+                        className="secondary"
+                        disabled={editor.history.length === 0}
+                        onClick={() => dispatch({ type: "undo" })}
+                    >
+                        <Undo2 aria-hidden size={18} />
+                        Undo
+                    </button>
+                    {draw ? (
+                        <button
+                            type="button"
+                            className="secondary"
+                            onClick={onAddCenter}
+                        >
+                            <Crosshair aria-hidden size={18} />
+                            Add point
+                        </button>
+                    ) : (
+                        <>
+                            <button
+                                type="button"
+                                className="secondary"
+                                disabled={editor.selected === null}
+                                onClick={() =>
+                                    editor.selected !== null &&
+                                    dispatch({
+                                        type: "remove",
+                                        index: editor.selected,
+                                    })
+                                }
+                            >
+                                <Trash2 aria-hidden size={18} />
+                                Remove<span className="sr-only"> point</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="secondary"
+                                onClick={onReset}
+                            >
+                                <RotateCcw aria-hidden size={18} />
+                                Reset
+                            </button>
+                        </>
+                    )}
+                </div>
+                <div className="border-bar__actions">
+                    <button
+                        type="button"
+                        className="secondary"
+                        onClick={onCancel}
+                    >
+                        <X aria-hidden size={18} />
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        className="primary"
+                        data-blocked={canFinish ? undefined : ""}
+                        onClick={onFinish}
+                    >
+                        <Check aria-hidden size={18} />
+                        Finish
+                    </button>
+                </div>
             </div>
         </section>
     );

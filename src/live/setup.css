@@ -1040,6 +1040,7 @@
 }
 
 .border-bar {
+    container-type: inline-size;
     display: grid;
     gap: 8px;
     padding: 12px 16px calc(10px + env(safe-area-inset-bottom));
@@ -1076,6 +1077,55 @@
     font-weight: 600;
 }
 
+.border-bar__hint .foot-link {
+    padding-inline: 0;
+}
+
+.snap-to {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.snap-to__label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.snap-to .segmented {
+    flex: 1;
+    grid-template-columns: auto auto auto;
+}
+
+.snap-to .segmented span {
+    padding: 0 6px;
+    font-size: 0.875rem;
+    white-space: nowrap;
+}
+
+.border-bar__buttons {
+    display: flex;
+    gap: 8px;
+}
+
+.border-bar__tools {
+    flex: 3;
+}
+
+.border-bar__actions {
+    flex: 2;
+}
+
+@media (min-width: 900px) {
+    .border-bar__buttons {
+        flex-direction: column;
+    }
+}
+
 .border-bar__tools,
 .border-bar__actions,
 .foot-actions {
@@ -1090,10 +1140,51 @@
     padding: 0 10px;
 }
 
-@media (max-width: 380px) {
-    .border-bar__tools .secondary {
-        gap: 4px;
-        font-size: 0.9375rem;
+@media (max-width: 899px) {
+    .border-bar {
+        padding-top: 8px;
+    }
+
+    @container (width >= 600px) {
+        .border-bar__hint {
+            min-height: 1.4em;
+        }
+    }
+
+    @container (width < 480px) {
+        .border-bar__buttons,
+        .border-bar__tools,
+        .border-bar__actions {
+            gap: 6px;
+        }
+
+        .border-bar__tools,
+        .border-bar__actions,
+        .border-bar__buttons .secondary,
+        .border-bar__buttons .primary {
+            flex: auto;
+            padding: 0;
+        }
+
+        .border-bar__buttons svg {
+            display: none;
+        }
+    }
+
+    @container (width < 340px) {
+        .snap-to {
+            gap: 6px;
+        }
+
+        .snap-to .segmented span {
+            padding: 0 4px;
+            font-size: 0.8125rem;
+        }
+
+        .border-bar__buttons .secondary,
+        .border-bar__buttons .primary {
+            font-size: 0.875rem;
+        }
     }
 }
 

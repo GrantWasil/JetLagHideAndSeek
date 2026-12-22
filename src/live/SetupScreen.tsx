@@ -72,6 +72,7 @@ import {
     type SuggestRun,
     SuggestStatus,
 } from "@/live/setup/SuggestPanel";
+import { type SnapMode, useRoads } from "@/live/setup/use-roads";
 import { type Catalog, serviceDay, type TransitStop } from "@/live/transit";
 
 export interface SetupScreenProps {
@@ -174,12 +175,22 @@ export function SetupScreen({
     const [selectedId, setSelectedId] = useState<string>();
     const [focusRequest, focusOn] = useMapFocus();
     const [editor, setEditor] = useState<Editor | null>(null);
-    const editBorder = useCallback(
-        (action: EditorAction) =>
-            setEditor((current) => current && editorReducer(current, action)),
-        [],
-    );
+    const [snapTo, setSnapTo] = useState<SnapMode>("highways");
+    const roadsLoad = useRoads(snapTo, editor !== null);
+    const { roads } = roadsLoad;
     const mapRef = useRef<L.Map | null>(null);
+    const editBorder = useCallback(
+        (action: EditorAction) => {
+            const magnet =
+                roads && mapRef.current
+                    ? { roads, zoom: mapRef.current.getZoom() }
+                    : null;
+            setEditor(
+                (current) => current && editorReducer(current, action, magnet),
+            );
+        },
+        [roads],
+    );
 
     const day = useMemo(
         () => serviceDay(catalog, state.lastValidDate),
@@ -558,6 +569,9 @@ export function SetupScreen({
                             editor={editor}
                             dispatch={editBorder}
                             stats={editStats}
+                            snapTo={snapTo}
+                            roads={roadsLoad}
+                            onSnapTo={setSnapTo}
                             onAddCenter={() => {
                                 const center = mapRef.current?.getCenter();
                                 if (center)

@@ -2,13 +2,15 @@ import { readFileSync } from "node:fs";
 
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import type { Setup } from "@/live/board";
+import type { Point, Setup } from "@/live/board";
 import {
     createBoard,
     MEDIUM_BOUNDARY,
+    ringAreaSqMi,
     SMALL_BOUNDARY,
     starterSetup,
 } from "@/live/board";
+import { formatArea } from "@/live/setup/draft";
 import { parseCatalog, serviceDay } from "@/live/transit";
 
 const catalog = parseCatalog(
@@ -842,6 +844,7 @@ test("draws a new border and refuses crossing edges", async ({
     await expect(page.locator(".border-bar__hint")).toContainText(
         "first point",
     );
+    await page.getByRole("radio", { name: "Manual" }).check();
     await page.waitForTimeout(400);
     const c = await center(page.locator(".game-map"));
     const corners = [
@@ -865,6 +868,278 @@ test("draws a new border and refuses crossing edges", async ({
     const [setup] = await created(page);
     expect(setup.boundary).toHaveLength(5);
     expect(createBoard(catalog, setup).ok).toBe(true);
+});
+
+const ROAD_FILES = "**/live/denver-{highways,roads}.json";
+/** On I-25 at Broadway, beside its junction with I-70, on I-70 at Wadsworth, and off any highway. */
+const HIGHWAY_BORDER: Point[] = [
+    [-104.988, 39.701],
+    [-104.9886, 39.7803],
+    [-105.0824, 39.7851],
+    [-105.095, 39.71],
+];
+/** On two major roads, away from every highway. */
+const MONACO: Point = [-104.913, 39.73];
+
+function mercator([lng, lat]: Point) {
+    return {
+        x: lng / 360,
+        y: -Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI),
+    };
+}
+
+/** Edits the Small border and returns where each coordinate lies on the screen. */
+async function editSmall(page: Page) {
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.getByRole("tab", { name: "Border" }).click();
+    await page.getByRole("button", { name: "Edit border" }).click();
+    await page.waitForTimeout(400);
+    const corners = page.locator(".border-corner");
+    const [west, east] = [1, 5];
+    const a = await center(corners.nth(west));
+    const b = await center(corners.nth(east));
+    const [from, to] = [west, east].map((i) => mercator(SMALL_BOUNDARY[i]));
+    const scale = (b.x - a.x) / (to.x - from.x);
+    return (at: Point) => {
+        const { x, y } = mercator(at);
+        return {
+            x: a.x + (x - from.x) * scale,
+            y: a.y + (y - from.y) * scale,
+        };
+    };
+}
+
+/** Starts a new border by hand over the Small one and returns a way to tap coordinates. */
+async function drawOverSmall(page: Page, touch: boolean) {
+    const locate = await editSmall(page);
+    await page.getByRole("radio", { name: "Manual" }).check();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Draw border" }).click();
+    await page.waitForTimeout(400);
+    return async (at: Point) => {
+        const { x, y } = locate(at);
+        await tap(page, touch, x, y);
+    };
+}
+
+test("draws a border along highways and keeps its curves for editing", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    const tapAt = await drawOverSmall(page, hasTouch);
+    await page.getByRole("radio", { name: "Highways" }).check();
+    const hint = page.locator(".border-bar__hint");
+    await expect(hint).toContainText("first point");
+    const [start, junction, west, outside] = HIGHWAY_BORDER;
+    await tapAt(start);
+    await expect(hint).toHaveText("Point 1 is on I-25. Add 2 more points.");
+    await tapAt(junction);
+    await expect(hint).toHaveText(
+        "Point 2 is on I-25 and I-70. Border follows I-25 to point 1. Add 1 more point.",
+    );
+    await tapAt(west);
+    await expect(hint).toContainText("Border follows I-70 to point 2.");
+    await tapAt(outside);
+    const corners = page.locator(".border-corner");
+    await expect(corners).toHaveCount(4);
+    const stats = page.locator(".border-bar__stats");
+    await expect(stats).toContainText("sq mi");
+    const preview = await stats.textContent();
+    await shot(page, "draw-highways");
+
+    await page.getByRole("button", { name: "Finish" }).click();
+    await expect(page.locator(".summary__count")).toHaveText(preview ?? "");
+    await page.getByRole("button", { name: "Create game" }).click();
+    const [setup] = await created(page);
+    expect(setup.boundary.length).toBeGreaterThan(80);
+    const result = createBoard(catalog, setup);
+    if (!result.ok) throw new Error("the drawn border was refused");
+    expect(preview).toBe(
+        `${result.board.stops.length} stops · ${formatArea(ringAreaSqMi(setup.boundary))} sq mi`,
+    );
+
+    await page.getByRole("button", { name: "Edit border" }).click();
+    await expect(corners).toHaveCount(4);
+    await expect(stats).toHaveText(preview ?? "");
+    await page.getByRole("button", { name: "Finish" }).click();
+    await page.getByRole("button", { name: "Create game" }).click();
+    expect((await created(page))[1].boundary).toEqual(setup.boundary);
+
+    await page.getByRole("button", { name: "Edit border" }).click();
+    await page.waitForTimeout(400);
+    // The zoom buttons cover this corner on the shortest screen.
+    await corners.nth(1).dispatchEvent("click");
+    await expect(hint).toHaveText(
+        "Point 2 selected, on I-25 and I-70. Border follows I-25 to point 1 and I-70 to point 3.",
+    );
+    await page.getByRole("radio", { name: "Manual" }).check();
+    await corners.nth(1).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(hint).toContainText("Point 2 selected. Drag it");
+    await expect(stats).not.toHaveText(preview ?? "");
+    await shot(page, "edit-detached");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(stats).toHaveText(preview ?? "");
+    await page.locator(".border-mid").first().click();
+    await expect(corners).toHaveCount(5);
+    await expect(hint).toContainText("selected, on I-");
+    await expect(stats).toHaveText(preview ?? "");
+});
+
+test("a dragged point sticks to a highway before it is dropped", async ({
+    page,
+}) => {
+    await open(page);
+    const locate = await editSmall(page);
+    const hint = page.locator(".border-bar__hint");
+    await expect(hint).toContainText("Drag a point");
+    const corner = page.locator(".border-corner").first();
+    const start = await center(corner);
+    const road = locate([-104.987394, 39.701441]);
+    const away = locate(MONACO);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(away.x, away.y, { steps: 8 });
+    await expect(hint).toHaveText(/Point 1 selected\. Drag it/);
+    await page.mouse.move(road.x + 2, road.y, { steps: 8 });
+    await expect(hint).toHaveText("Point 1 selected, on I-25.");
+    const held = await center(corner);
+    await page.mouse.up();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeEnabled();
+    const dropped = await center(corner);
+    expect(Math.hypot(dropped.x - held.x, dropped.y - held.y)).toBeLessThan(1);
+    await page.getByRole("button", { name: "Finish" }).click();
+    await page.getByRole("button", { name: "Create game" }).click();
+    const [{ boundary }] = await created(page);
+    expect(boundary.slice(1, -1)).toEqual(SMALL_BOUNDARY.slice(1, -1));
+    expect(boundary[0]).not.toEqual(SMALL_BOUNDARY[0]);
+});
+
+test("snaps to the chosen roads and downloads them only when needed", async ({
+    page,
+    hasTouch,
+}) => {
+    const downloads: string[] = [];
+    page.on("request", (request) => {
+        const file = /denver-(highways|roads)/.exec(request.url())?.[1];
+        if (file) downloads.push(file);
+    });
+    await open(page);
+    expect(downloads).toEqual([]);
+    const tapAt = await drawOverSmall(page, hasTouch);
+    const hint = page.locator(".border-bar__hint");
+    const undo = page.getByRole("button", { name: "Undo" });
+    await tapAt(HIGHWAY_BORDER[0]);
+    await expect(hint).toHaveText("Add 2 more points.");
+    await undo.click();
+
+    await page.getByRole("radio", { name: "Highways" }).check();
+    await expect(hint).toContainText("first point");
+    expect(downloads).toEqual(["highways"]);
+    await tapAt(MONACO);
+    await expect(hint).toHaveText("Add 2 more points.");
+    await undo.click();
+
+    await page.getByRole("radio", { name: "Major roads" }).check();
+    await expect(hint).toContainText("first point");
+    expect(downloads).toEqual(["highways", "roads"]);
+    await tapAt(MONACO);
+    await expect(hint).toContainText("Point 1 is on ");
+    await undo.click();
+    await tapAt(HIGHWAY_BORDER[0]);
+    await expect(hint).toContainText("I-25");
+    await shot(page, "draw-major-roads");
+});
+
+test("slow roads never move a point or undo a newer choice", async ({
+    page,
+    hasTouch,
+}) => {
+    const held = new Map<string, () => void>();
+    await page.route(ROAD_FILES, async (route) => {
+        await new Promise<void>((release) =>
+            held.set(/highways|roads/.exec(route.request().url())![0], release),
+        );
+        await route.continue();
+    });
+    await open(page);
+    const tapAt = await drawOverSmall(page, hasTouch);
+    await page.getByRole("radio", { name: "Highways" }).check();
+    const hint = page.locator(".border-bar__hint");
+    await expect(hint).toHaveText(
+        "Loading highways. Until then, points stay where you put them.",
+    );
+    await shot(page, "roads-loading");
+    const corner = page.locator(".border-corner").first();
+    await tapAt(HIGHWAY_BORDER[0]);
+    const placed = await center(corner);
+    held.get("highways")?.();
+    await expect(hint).toHaveText("Add 2 more points.");
+    expect(await center(corner)).toEqual(placed);
+
+    await page.getByRole("radio", { name: "Major roads" }).check();
+    await expect(hint).toContainText("Loading major roads.");
+    await page.getByRole("radio", { name: "Highways" }).check();
+    await expect(hint).toHaveText("Add 2 more points.");
+    const arrived = page.waitForResponse("**/live/denver-roads.json");
+    held.get("roads")?.();
+    await (await arrived).finished();
+    await tapAt(MONACO);
+    await expect(hint).toHaveText("Add 1 more point.");
+    await tapAt(HIGHWAY_BORDER[1]);
+    await expect(hint).toContainText("Point 3 is on I-25 and I-70.");
+});
+
+test("says when roads fail to load, keeps working by hand and tries again", async ({
+    page,
+    hasTouch,
+}) => {
+    await page.route(ROAD_FILES, (route) => route.abort());
+    await open(page);
+    const tapAt = await drawOverSmall(page, hasTouch);
+    await page.getByRole("radio", { name: "Highways" }).check();
+    const failure = page.getByText(/Couldn't load highways/);
+    await expect(failure).toBeVisible();
+    await expect(page.getByRole("button", { name: "Finish" })).toBeInViewport({
+        ratio: 1,
+    });
+    await shot(page, "roads-failed");
+    const hint = page.locator(".border-bar__hint");
+    const map = page.locator(".setup-map");
+    const size = await map.boundingBox();
+    await tapAt(HIGHWAY_BORDER[0]);
+    await expect(page.locator(".border-corner")).toHaveCount(1);
+    await page.getByRole("radio", { name: "Manual" }).check();
+    await expect(hint).toHaveText("Add 2 more points.");
+    expect(await map.boundingBox()).toEqual(size);
+    await page.getByRole("radio", { name: "Highways" }).check();
+    await expect(failure).toBeVisible();
+    await page.unroute(ROAD_FILES);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(failure).toHaveCount(0);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await tapAt(HIGHWAY_BORDER[0]);
+    await expect(hint).toContainText("Point 1 is on I-25.");
+});
+
+test("keeps the map and every border control on a short, wide phone", async ({
+    page,
+    hasTouch,
+}) => {
+    test.skip(!hasTouch);
+    await page.setViewportSize({ width: 667, height: 375 });
+    await open(page);
+    await page.getByRole("tab", { name: "Border" }).click();
+    await page.getByRole("button", { name: "Edit border" }).click();
+    await expect(page.locator(".border-bar__hint")).toContainText("Drag a");
+    for (const name of ["Undo", "Remove point", "Reset", "Cancel", "Finish"])
+        await expect(page.getByRole("button", { name })).toBeInViewport({
+            ratio: 1,
+        });
+    const map = await page.locator(".setup-map").boundingBox();
+    expect(map?.height ?? 0).toBeGreaterThan(130);
+    await shot(page, "edit-landscape");
 });
 
 test("says what a size change replaces and can undo it", async ({ page }) => {
