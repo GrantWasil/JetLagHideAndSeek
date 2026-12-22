@@ -21,39 +21,24 @@ Use **Border** to draw or edit the outline, **Routes** to choose lines and **Sto
 
 The [RTD schedule](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs) includes [January 3 service changes](https://www.rtd-denver.com/service-changes/final-january-27-service-changes). A listed stop can have drop-offs only part of the day. Check [service alerts](https://www.rtd-denver.com/service-alerts) for closures and detours.
 
-**After you change the date,** check these three things.
-
-- Look at the stop count and **Routes**. Some lines don't run every day.
-- If your start has no service, choose another or clear it. You can't create the game until you do.
-- If suggested stops are out of date, tap **Review**, then **Suggest again**.
+**Changing the date?** Recheck the stop count and **Routes**. If your start has no service that day, change or clear it before creating the game. If suggestions are out of date, tap **Review**, then **Suggest again**.
 
 ## Use the map
 
 ### Choose a meeting stop
 
-1. Tap a station on the map, or find it by name in **Stops**.
-2. Tap **Use as start**. A gold star marks the stop. To move the star, do the same at another stop.
-3. To remove the star, tap **Clear** on **Game**.
+Tap a stop on the map or find it in **Stops**, then tap **Use as start**. A gold star marks where both teams will meet. Pick another stop to move it, or tap **Clear** on **Game** to remove it.
 
-Both teams see the star once you create the game. It shows only where everyone meets, never where the hiders are.
-
-Hiders can leave the star and hide at any stop in the game. The start itself can be outside the border or excluded, but then nobody can hide there.
+The start can be outside the border or excluded. Hiders can only lock a stop in the game. Their lock stays private and the star stays at the meeting point.
 
 ### Draw the border along roads
 
-On **Border**, tap **Edit border** to move points or **Draw border** to start over. Then choose what points **Snap to**.
+On **Border**, tap **Edit border** to move points or **Draw border** to start over. Points snap to **Highways** by default. Choose **Major roads** to include larger streets, or **Manual** to place a point exactly where you tap.
 
-- **Highways** is the default.
-- **Major roads** adds larger streets to the highways.
-- **Manual** leaves each point where you put it.
-
-When two neighboring points are on the same road, the border follows its curves between them.
-
-1. Zoom in to place points accurately. A point sticks only to a road close to your finger.
-2. Place points along the road. To turn onto another road, put a point where the two meet.
-3. Read the hint above **Snap to**. It names the road under your point and says where the border follows it.
-4. If a stretch comes out straight, add points along the road. **Undo** takes back one change at a time.
-5. Tap **Finish**.
+1. Zoom in and tap near a highway. Check the road name above **Snap to**. If you got the wrong one, tap **Undo** and try closer.
+2. Snap the next point to the same road to follow its curves. If a stretch comes out straight, add a point along it.
+3. To turn from I-25 onto I-70, place a point at the interchange. Look for both names, then tap farther along I-70.
+4. Tap **Finish**. You can reopen **Edit border** to move the corners.
 
 The roads are reference centerlines from the [Colorado Department of Transportation](https://data.colorado.gov/Transportation/Highway-Routes-in-Colorado/pz4t-parz). One line can stand for both directions, so it may not match the pavement on the map.
 
@@ -69,12 +54,14 @@ Only your phone shows the line. Looking at it doesn't change the game.
 
 ### Suggest hiding stops
 
-Tap **Suggest stops** on **Game** or **Stops**. If you set a start, **One start** is already chosen and filled in. You can leave the bus lines unchecked. By default, the planner considers all active RTD stops inside your border and skips any you excluded. To narrow the list, check **Only use my selected routes**. Players can always ride and transfer on any RTD line.
+Tap **Suggest stops** on **Game** or **Stops**. Your meeting point fills in **One start**. Try a different start and you'll see a dashed ring around its star. It becomes the meeting point only when you tap **Use these stops**.
+
+By default, the planner considers all active RTD stops inside your border and skips any you excluded. Check **Only use my selected routes** to narrow that list. Players can always ride and transfer on any RTD line.
 
 1. Choose **One start** if you know the starting stop and departure time in Denver. Choose **Different starts** if later rounds may start elsewhere. It checks up to 32 trips across the map from 9 a.m. to 5 p.m. and leaves your star in place.
 2. Start with a **Stop limit** of **100** for Small or **500** for Medium. Tap **Find stops**. The planner keeps reachable rail stations first and favors bus stops that add more hiding area.
 3. Check the preview. With **Different starts**, each stop needs to work for at least one sampled trip. Open the list of trips to see the starting places, departure times and counts, fewest first. If your start has few options, try **One start** with your actual departure time.
-4. Tap **Use these stops**. If you picked a new start here, the star moves too. You can still add or exclude stops, or **Suggest again** after a change. **Undo** restores your original routes and stops, and the star if the suggestion moved it. Both teams get the same list when you create the game.
+4. Tap **Use these stops**. You can still add or exclude stops, or **Suggest again** after a change. **Undo** restores the earlier routes, stops and start.
 
 The planner estimates walking and allows up to two transfers. It counts a stop when a vehicle can drop you there by the deadline. Check for delays and hard crossings.
 
