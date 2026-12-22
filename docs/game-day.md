@@ -78,10 +78,12 @@ The planner estimates walking and allows up to two transfers. It counts a stop w
 - **Plan.** Try answers privately. **Save trial** combines them. **Show confirmed map** hides them. Zones can straddle a dividing line and count toward both answers. After several trials, check overlapping zones carefully.
 - **Ask.** A seeker confirms one question at a time. For a photo, choose **Photo or text**, enter a question and check **Ask for a photo**. These questions leave the map unchanged.
 - **Answer.** Check or change a suggestion, add a note or attach a photo. Look for revealing signs and reflections. Confirm **Send answer**. Open the latest photo on **Play** and earlier ones in **History**. Use your physical game for costs and bonuses. Keep curses in texts.
-- **Finish.** Seekers confirm the catch. The time runs from the start of seeking until the server receives the catch. **Swap roles** keeps both links, previous results and the star. Return to the star for the next round, or agree on a closer station. The star won't move.
+- **Finish.** When the seekers reach the hiders, anyone on either team can tap **Found** and confirm. The time runs from the start of seeking until the server receives the catch. **Swap roles** keeps both links, previous results and the star. Return to the star for the next round, or agree on a closer station. The star won't move.
 
 ## Recovery and rules
 
-Game updates need a connection. If two teammates act together, the first valid change counts. Reconnect and check the latest state before retrying. Reopen the original invite to return. **Team → Leave on this phone** lets you start another game. Games and photos expire 21 days after creation.
+Game updates need a connection. If two teammates act together, the first valid change counts. Reconnect and check the latest state before retrying.
+
+Reopen the original invite to return. If an older tab stays on **Waiting for the game**, reload the app, then open the invite again. **Team → Leave on this phone** lets you start another game. Games and photos expire 21 days after creation.
 
 Check your edition before you play. The [publisher](https://store.nebula.tv/products/jet-lag-the-game-hide-and-seek-transit-game) offers multiple units. The edition of this [public rulebook copy](https://www.scribd.com/document/1096368575/HIDE-SEEK-OFFICIAL-RULEBOOK-pdf) is unverified. Community references give the [map ranges](https://jqchong.github.io/jet-lag/docs/setting_up_your_map/choosing_a_transit_system) and [hiding times](https://jqchong.github.io/jet-lag/docs/quick_start_guide/round_start). The app starts both sizes at [0.25 mi](https://jetlag.denull.ru/en/rules/). The [metric guide](https://jqchong.github.io/jet-lag/docs/quick_start_guide/hiding_zones) gives 0.5 km, about 0.31 mi. Set the radius and time everyone agrees on.
