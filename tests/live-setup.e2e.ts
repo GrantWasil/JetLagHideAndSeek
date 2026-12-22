@@ -89,7 +89,14 @@ async function drag(
 ) {
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
-    await page.mouse.move(to.x, to.y, { steps: 10 });
+    const steps = 10;
+    for (let i = 1; i <= steps; i++) {
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+        await page.mouse.move(
+            from.x + ((to.x - from.x) * i) / steps,
+            from.y + ((to.y - from.y) * i) / steps,
+        );
+    }
     await page.mouse.up();
 }
 
