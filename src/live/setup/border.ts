@@ -140,6 +140,10 @@ function appendProblem(corners: Corners): Note | null {
 /** The corners behind each finished ring, so that editing it again keeps its road edges. */
 const finished = new WeakMap<Ring, Corners>();
 
+export function borderPointCount(ring: Ring): number {
+    return finished.get(ring)?.length ?? ring.length - 1;
+}
+
 function cornersOf(ring: Ring): Corners {
     return ring.slice(0, -1).map(([lng, lat]) => ({
         at: [lng, lat],

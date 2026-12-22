@@ -949,6 +949,9 @@ test("draws a border along highways and keeps its curves for editing", async ({
     await shot(page, "draw-highways");
 
     await page.getByRole("button", { name: "Finish" }).click();
+    await expect(
+        page.getByText("4 points · Custom", { exact: true }),
+    ).toBeVisible();
     await expect(page.locator(".summary__count")).toHaveText(preview ?? "");
     await page.getByRole("button", { name: "Create game" }).click();
     const [setup] = await created(page);
