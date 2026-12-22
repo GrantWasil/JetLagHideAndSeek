@@ -1,0 +1,374 @@
+import { z } from "zod";
+
+export const MAX_COMMAND_BYTES = 8192;
+export const MAX_QUESTION_MILES = 50;
+export const MAX_TENTACLE_CHOICES = 12;
+export const MAX_QUESTIONS_PER_ROUND = 100;
+
+const CONTROL_CHARACTER = /\p{Cc}/u;
+const CONTROL_CHARACTER_EXCEPT_NEWLINE = /(?!\n)\p{Cc}/u;
+
+const label = (max: number) =>
+    z
+        .string()
+        .trim()
+        .min(1)
+        .max(max)
+        .refine((value) => !CONTROL_CHARACTER.test(value), {
+            message: "Control characters are not allowed",
+        });
+
+const text = (max: number) =>
+    z
+        .string()
+        .trim()
+        .min(1)
+        .max(max)
+        .refine((value) => !CONTROL_CHARACTER_EXCEPT_NEWLINE.test(value), {
+            message: "Control characters other than newlines are not allowed",
+        });
+
+const identifier = z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/, "Invalid identifier");
+
+const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+
+export const timestampSchema = count;
+export const teamIdSchema = z.enum(["a", "b"]);
+export const roleSchema = z.enum(["hider", "seeker"]);
+export const phaseSchema = z.enum(["lobby", "hiding", "seeking", "finished"]);
+export const stationIdSchema = identifier;
+export const nicknameSchema = label(24);
+
+export const coordinateSchema = z
+    .object({
+        lat: z.number().finite().min(-90).max(90),
+        lng: z.number().finite().min(-180).max(180),
+    })
+    .strict();
+
+export const namedPlaceSchema = coordinateSchema
+    .extend({ name: label(80) })
+    .strict();
+
+const milesSchema = z.number().finite().positive().max(MAX_QUESTION_MILES);
+
+export const landmarkCategorySchema = z.enum([
+    "cinema",
+    "consulate",
+    "golf_course",
+    "hospital",
+    "library",
+    "museum",
+    "park",
+    "peak",
+    "theme_park",
+    "zoo",
+]);
+export type LandmarkCategory = z.infer<typeof landmarkCategorySchema>;
+
+const nearestLandmark = z
+    .object({
+        type: z.literal("nearest-landmark"),
+        category: landmarkCategorySchema,
+    })
+    .strict();
+
+const nearestPlaceSubject = <T extends string>(type: T) =>
+    z
+        .object({
+            type: z.literal(type),
+            reference: namedPlaceSchema.optional(),
+        })
+        .strict();
+
+export const matchingSubjectSchema = z.discriminatedUnion("type", [
+    nearestLandmark,
+    z.object({ type: z.literal("municipality") }).strict(),
+    z.object({ type: z.literal("county") }).strict(),
+    z
+        .object({
+            type: z.literal("shared-route"),
+            referenceStopId: stationIdSchema,
+        })
+        .strict(),
+    z
+        .object({
+            type: z.literal("station-name-length"),
+            referenceStopId: stationIdSchema,
+        })
+        .strict(),
+    nearestPlaceSubject("nearest-rail-station"),
+    z
+        .object({
+            type: z.literal("route"),
+            routeId: identifier,
+            name: label(80).optional(),
+        })
+        .strict(),
+]);
+
+export const measuringSubjectSchema = z.discriminatedUnion("type", [
+    nearestLandmark,
+    nearestPlaceSubject("nearest-rail-station"),
+    nearestPlaceSubject("nearest-eligible-stop"),
+]);
+
+export const questionSchema = z
+    .discriminatedUnion("kind", [
+        z
+            .object({
+                kind: z.literal("radius"),
+                center: coordinateSchema,
+                miles: milesSchema,
+            })
+            .strict(),
+        z
+            .object({
+                kind: z.literal("thermometer"),
+                from: coordinateSchema,
+                to: coordinateSchema,
+            })
+            .strict(),
+        z
+            .object({
+                kind: z.literal("matching"),
+                at: coordinateSchema,
+                subject: matchingSubjectSchema,
+            })
+            .strict(),
+        z
+            .object({
+                kind: z.literal("measuring"),
+                at: coordinateSchema,
+                subject: measuringSubjectSchema,
+            })
+            .strict(),
+        z
+            .object({
+                kind: z.literal("tentacles"),
+                center: coordinateSchema,
+                miles: milesSchema,
+                choices: z
+                    .array(namedPlaceSchema)
+                    .min(1)
+                    .max(MAX_TENTACLE_CHOICES)
+                    .refine(
+                        (choices) =>
+                            new Set(choices.map((choice) => choice.name))
+                                .size === choices.length,
+                        { message: "Choice names must be unique" },
+                    ),
+            })
+            .strict(),
+        z
+            .object({
+                kind: z.literal("manual"),
+                text: text(500),
+                requestPhoto: z.boolean().optional(),
+            })
+            .strict(),
+    ])
+    .refine(
+        (q) =>
+            q.kind !== "thermometer" ||
+            q.from.lat !== q.to.lat ||
+            q.from.lng !== q.to.lng,
+        { message: "Choose two different points." },
+    );
+
+export type Question = z.infer<typeof questionSchema>;
+export type QuestionKind = Question["kind"];
+
+export const ANSWER_CODES = {
+    radius: ["inside", "outside"],
+    thermometer: ["hotter", "colder"],
+    matching: ["same", "different"],
+    measuring: ["closer", "farther"],
+    tentacles: ["outside"],
+    manual: [],
+} as const satisfies Record<QuestionKind, readonly string[]>;
+
+export const answerCodeSchema = z.enum([
+    "inside",
+    "outside",
+    "hotter",
+    "colder",
+    "same",
+    "different",
+    "closer",
+    "farther",
+    "shorter",
+    "longer",
+]);
+
+export type AnswerCode = z.infer<typeof answerCodeSchema>;
+
+export function answerCodes(question: Question): readonly AnswerCode[] {
+    if (
+        question.kind === "matching" &&
+        question.subject.type === "station-name-length"
+    ) {
+        return ["shorter", "same", "longer"];
+    }
+    return ANSWER_CODES[question.kind];
+}
+
+const note = text(280).optional();
+
+export const answerSchema = z.discriminatedUnion("type", [
+    z
+        .object({ type: z.literal("code"), code: answerCodeSchema, note })
+        .strict(),
+    z
+        .object({
+            type: z.literal("choice"),
+            index: z
+                .number()
+                .int()
+                .nonnegative()
+                .max(MAX_TENTACLE_CHOICES - 1),
+            note,
+        })
+        .strict(),
+    z.object({ type: z.literal("text"), text: text(500) }).strict(),
+    z.object({ type: z.literal("unable"), note }).strict(),
+]);
+
+export type Answer = z.infer<typeof answerSchema>;
+
+export function answerFits(question: Question, answer: Answer): boolean {
+    switch (answer.type) {
+        case "unable":
+            return true;
+        case "text":
+            return question.kind === "manual";
+        case "choice":
+            return (
+                question.kind === "tentacles" &&
+                answer.index < question.choices.length
+            );
+        case "code":
+            return answerCodes(question).includes(answer.code);
+    }
+}
+
+const envelope = {
+    id: z.string().uuid(),
+    expectedRevision: count,
+    by: nicknameSchema.optional(),
+};
+
+export const commandSchema = z.discriminatedUnion("type", [
+    z.object({ ...envelope, type: z.literal("start") }).strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("lock"),
+            stationId: stationIdSchema,
+        })
+        .strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("ask"),
+            question: questionSchema,
+        })
+        .strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("answer"),
+            questionSeq: count.min(1),
+            answer: answerSchema,
+        })
+        .strict(),
+    z.object({ ...envelope, type: z.literal("finish") }).strict(),
+    z.object({ ...envelope, type: z.literal("swap") }).strict(),
+]);
+
+export type Command = z.infer<typeof commandSchema>;
+export type CommandType = Command["type"];
+export type TeamId = z.infer<typeof teamIdSchema>;
+export type Role = z.infer<typeof roleSchema>;
+export type Phase = z.infer<typeof phaseSchema>;
+
+export const lockRecordSchema = z
+    .object({
+        stationId: stationIdSchema,
+        lockedAt: timestampSchema,
+        lockedBy: nicknameSchema.optional(),
+    })
+    .strict();
+
+export const replyRecordSchema = z
+    .object({
+        answer: answerSchema,
+        answeredAt: timestampSchema,
+        answeredBy: nicknameSchema.optional(),
+    })
+    .strict();
+
+export const exchangeRecordSchema = z
+    .object({
+        seq: count.min(1),
+        question: questionSchema,
+        askedAt: timestampSchema,
+        askedBy: nicknameSchema.optional(),
+        reply: replyRecordSchema.optional(),
+    })
+    .strict();
+
+export const finishedRoundSchema = z
+    .object({
+        roundNumber: count.min(1),
+        hidingTeam: teamIdSchema,
+        startedAt: timestampSchema,
+        deadline: timestampSchema,
+        seekingStartedAt: timestampSchema,
+        finishedAt: timestampSchema,
+        exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
+    })
+    .strict();
+
+export type LockRecord = z.infer<typeof lockRecordSchema>;
+export type ReplyRecord = z.infer<typeof replyRecordSchema>;
+export type ExchangeRecord = z.infer<typeof exchangeRecordSchema>;
+export type FinishedRound = z.infer<typeof finishedRoundSchema>;
+
+const viewShape = {
+    team: teamIdSchema,
+    revision: count,
+    serverNow: timestampSchema,
+    roundNumber: count.min(1),
+    hidingTeam: teamIdSchema,
+    phase: phaseSchema,
+    startedAt: timestampSchema.optional(),
+    deadline: timestampSchema.optional(),
+    seekingStartedAt: timestampSchema.optional(),
+    finishedAt: timestampSchema.optional(),
+    exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
+    history: z.array(finishedRoundSchema),
+};
+
+export const hiderViewSchema = z
+    .object({
+        ...viewShape,
+        role: z.literal("hider"),
+        lock: lockRecordSchema.optional(),
+    })
+    .strict();
+
+export const seekerViewSchema = z
+    .object({ ...viewShape, role: z.literal("seeker") })
+    .strict();
+
+export const teamViewSchema = z.discriminatedUnion("role", [
+    hiderViewSchema,
+    seekerViewSchema,
+]);
+
+export type HiderView = z.infer<typeof hiderViewSchema>;
+export type SeekerView = z.infer<typeof seekerViewSchema>;
+export type TeamView = z.infer<typeof teamViewSchema>;

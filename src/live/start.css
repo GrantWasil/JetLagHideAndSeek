@@ -1,0 +1,155 @@
+:root {
+    --start: #ffcc57;
+}
+
+.start-star {
+    flex: none;
+    display: block;
+    width: 22px;
+    height: 22px;
+    overflow: visible;
+}
+
+.start-star path {
+    stroke-linejoin: round;
+}
+
+.start-star__edge {
+    fill: #ffffff;
+    stroke: #ffffff;
+    stroke-width: 7;
+}
+
+.start-star__face {
+    fill: var(--start);
+    stroke: var(--ink);
+    stroke-width: 3;
+}
+
+.start-pin {
+    --x: 0;
+    --y: -1;
+    position: absolute;
+}
+
+.start-pin[data-star="right"] {
+    --x: 1;
+    --y: 0;
+}
+
+.start-pin[data-star="left"] {
+    --x: -1;
+    --y: 0;
+}
+
+.start-pin[data-star="bottom"] {
+    --y: 1;
+}
+
+.start-pin::before {
+    content: "";
+    position: absolute;
+    top: calc(var(--y) * 17px);
+    left: calc(var(--x) * 17px);
+    width: 3px;
+    height: 16px;
+    background: var(--ink);
+    box-shadow: 0 0 0 1.5px #ffffff;
+    transform: translate(-50%, -50%) rotate(calc(var(--x) * 90deg));
+}
+
+.start-pin__star,
+.start-pin__label {
+    position: absolute;
+    top: calc(var(--y) * 35px);
+    left: calc(var(--x) * 35px);
+}
+
+.start-pin__star {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    transform: translate(-50%, -50%);
+}
+
+.start-pin__star .start-star {
+    width: 34px;
+    height: 34px;
+}
+
+.start-pin__star[data-trial] {
+    border: 2px dashed var(--ink);
+    border-radius: 50%;
+    background: var(--surface);
+}
+
+.start-pin__star[data-trial] .start-star {
+    width: 24px;
+    height: 24px;
+}
+
+.start-pin__label {
+    padding: 2px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    color: var(--ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.start-pin__label[data-trial] {
+    border: 1px dashed var(--ink);
+}
+
+.start-pin[data-label="right"] .start-pin__label {
+    transform: translate(20px, -50%);
+}
+
+.start-pin[data-label="left"] .start-pin__label {
+    transform: translate(calc(-100% - 20px), -50%);
+}
+
+.start-pin[data-label="top"] .start-pin__label {
+    transform: translate(-50%, calc(-100% - 20px));
+}
+
+.start-pin[data-label="bottom"] .start-pin__label {
+    transform: translate(-50%, 20px);
+}
+
+.start-pin[data-label="none"] .start-pin__label {
+    display: none;
+}
+
+.start-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.start-row p {
+    flex: 1;
+    display: grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.start-row .secondary {
+    flex: none;
+}
+
+.start-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.875rem;
+}
+
+.start-note .start-star {
+    width: 18px;
+    height: 18px;
+}

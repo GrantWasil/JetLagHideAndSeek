@@ -2,5 +2,11 @@
     "tabWidth": 4,
     "useTabs": false,
     "singleQuote": false,
-    "endOfLine": "lf"
+    "endOfLine": "lf",
+    "overrides": [
+        {
+            "files": ["DESIGN.md", ".impeccable/design.json"],
+            "options": { "tabWidth": 2 }
+        }
+    ]
 }

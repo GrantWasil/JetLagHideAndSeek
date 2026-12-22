@@ -1,0 +1,105 @@
+.game-map {
+    container-type: size;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: #e8ebef;
+}
+
+.game-map__leaflet {
+    position: absolute;
+    inset: 0;
+    background: #e8ebef;
+    font: inherit;
+}
+
+.game-map__leaflet:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: -3px;
+}
+
+.game-map .leaflet-tile-pane img {
+    filter: saturate(0.28) contrast(0.83) brightness(1.1);
+}
+
+.game-map[data-showing-line] .leaflet-live-stops-pane canvas {
+    opacity: 0.25;
+}
+
+.game-map .leaflet-control-attribution {
+    font-size: 11px;
+    color: var(--ink);
+    background: rgb(255 255 255 / 0.85);
+}
+
+.map-tools {
+    position: absolute;
+    top: 12px;
+    right: max(12px, var(--map-safe-right, env(safe-area-inset-right)));
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.map-tools .icon-button {
+    box-shadow: var(--shadow);
+}
+
+.map-retry {
+    position: absolute;
+    bottom: 24px;
+    left: max(12px, env(safe-area-inset-left));
+    z-index: 999;
+    box-shadow: var(--shadow);
+}
+
+@container (height < 182px) or (width < 250px) {
+    .map-tools {
+        flex-direction: row;
+        top: 6px;
+        right: max(6px, var(--map-safe-right, env(safe-area-inset-right)));
+        gap: 4px;
+    }
+}
+
+@container (height < 72px) {
+    .map-retry,
+    .map-tools {
+        display: none;
+    }
+}
+
+.map-badge {
+    position: absolute;
+    top: 12px;
+    left: max(12px, env(safe-area-inset-left));
+    z-index: 1000;
+    padding: 4px 10px;
+    border: 2px dashed var(--ink);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+@container (width < 240px) {
+    .map-badge {
+        top: 58px;
+    }
+}
+
+.leaflet-tooltip.map-label {
+    padding: 2px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    box-shadow: var(--shadow);
+}
+
+.leaflet-tooltip.map-label--hidden {
+    visibility: hidden;
+}

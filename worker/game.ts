@@ -1,0 +1,527 @@
+import { DurableObject } from "cloudflare:workers";
+
+import { photoId, type PollResult, type Snapshot } from "@/live/api";
+import {
+    createBoard,
+    type IssueCode,
+    parseBoard,
+    type Setup,
+} from "@/live/board";
+import type { Command, Phase, TeamId } from "@/live/protocol";
+import {
+    checkDuplicate,
+    createGame,
+    decide,
+    type GameState,
+    gameStateSchema,
+    phaseAt,
+    projectView,
+    type RoundRules,
+    visibleRevision,
+} from "@/live/round";
+import { type Catalog, CATALOG_PATH, parseCatalog } from "@/live/transit";
+
+import { fail, type Failure, ok, type Outcome } from "./failures";
+import {
+    parsePushConfig,
+    type PushConfig,
+    type PushEnv,
+    type PushNotice,
+    sendPush,
+    type StoredPushSubscription,
+} from "./push";
+
+export interface Env extends PushEnv {
+    ASSETS: Fetcher;
+    GAMES: DurableObjectNamespace<Game>;
+}
+
+const GAME_LIFETIME_MS = 21 * 24 * 60 * 60 * 1000;
+const MAX_DEVICES_PER_TEAM = 20;
+const CATALOG_URL = `https://assets.invalid${CATALOG_PATH}`;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS game (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    fingerprint TEXT NOT NULL,
+    team_a TEXT NOT NULL,
+    team_b TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    noticed_round INTEGER NOT NULL,
+    state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS board (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS receipts (
+    team TEXT NOT NULL,
+    command_id TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    photo_digest TEXT,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY (team, command_id)
+);
+CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, jpeg BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS subscriptions (
+    device_id TEXT PRIMARY KEY,
+    team TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+`;
+
+const ISSUE_FAILURES: Record<IssueCode, Failure> = {
+    invalidSetup: "invalid-request",
+    invalidDate: "invalid-request",
+    invalidBoundary: "invalid-request",
+    staleFeed: "stale-feed",
+    dateOutsideFeed: "date-outside-feed",
+    unknownRoute: "unknown-transit",
+    unknownStop: "unknown-transit",
+    emptyGame: "empty-game",
+};
+
+type GameRow = {
+    fingerprint: string;
+    team_a: string;
+    team_b: string;
+    expires_at: number;
+    noticed_round: number;
+    state: string;
+};
+
+type ReceiptRow = {
+    signature: string;
+    photo_digest: string | null;
+    revision: number;
+};
+
+type SubscriptionRow = {
+    device_id: string;
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+};
+
+type Access = { team: TeamId; game: GameRow; state: GameState };
+
+type CreateInput = {
+    fingerprint: string;
+    digests: Record<TeamId, string>;
+    setup: Setup;
+};
+
+type Photo = { jpeg: ArrayBuffer; digest: string };
+
+type CommandInput =
+    | { command: Command; photo?: undefined }
+    | { command: Extract<Command, { type: "answer" }>; photo: Photo };
+
+export type Poll = { since: number; phase: Phase };
+
+const otherTeam = (team: TeamId): TeamId => (team === "a" ? "b" : "a");
+
+function seekingNoticeDue(
+    state: GameState,
+    noticedRound: number,
+    now: number,
+): boolean {
+    return (
+        noticedRound < state.roundNumber && phaseAt(state, now) === "seeking"
+    );
+}
+
+function nextAlarm(game: GameRow, state: GameState, now: number): number {
+    const { round } = state;
+    const waiting =
+        round.stage === "active" &&
+        game.noticed_round < state.roundNumber &&
+        round.deadline > now;
+    return waiting
+        ? Math.min(round.deadline, game.expires_at)
+        : game.expires_at;
+}
+
+export class Game extends DurableObject<Env> {
+    readonly #sql: SqlStorage;
+    readonly #push: Promise<PushConfig | null>;
+    #rules: RoundRules | undefined;
+
+    constructor(ctx: DurableObjectState, env: Env) {
+        super(ctx, env);
+        this.#sql = ctx.storage.sql;
+        this.#push = parsePushConfig(env).then((result) =>
+            result.ok ? result.config : null,
+        );
+    }
+
+    async create({
+        fingerprint,
+        digests,
+        setup,
+    }: CreateInput): Promise<Outcome<"created" | "replayed">> {
+        const prior = this.#prior(fingerprint);
+        if (prior) return prior;
+        const catalog = await this.#catalog();
+        if (!catalog) return fail("schedule-unavailable");
+        const result = createBoard(catalog, setup);
+        if (!result.ok) {
+            const code = result.issues[0]?.code ?? "invalidSetup";
+            return fail(ISSUE_FAILURES[code]);
+        }
+        const now = Date.now();
+        const game: GameRow = {
+            fingerprint,
+            team_a: digests.a,
+            team_b: digests.b,
+            expires_at: now + GAME_LIFETIME_MS,
+            noticed_round: 0,
+            state: JSON.stringify(createGame()),
+        };
+        const outcome = this.ctx.storage.transactionSync(() => {
+            const raced = this.#prior(fingerprint);
+            if (raced) return raced;
+            this.#sql.exec(SCHEMA);
+            this.#sql.exec(
+                `INSERT INTO game (singleton, fingerprint, team_a, team_b, expires_at, noticed_round, state)
+                 VALUES (1, ?, ?, ?, ?, ?, ?)`,
+                game.fingerprint,
+                game.team_a,
+                game.team_b,
+                game.expires_at,
+                game.noticed_round,
+                game.state,
+            );
+            this.#sql.exec(
+                "INSERT INTO board (singleton, json) VALUES (1, ?)",
+                JSON.stringify(result.board),
+            );
+            return ok<"created" | "replayed">("created");
+        });
+        if (outcome.ok && outcome.value === "created") {
+            await this.ctx.storage.setAlarm(game.expires_at);
+        }
+        return outcome;
+    }
+
+    async board(digest: string): Promise<Outcome<string>> {
+        const access = await this.#access(digest);
+        if (!access.ok) return access;
+        return ok(
+            this.#sql.exec<{ json: string }>("SELECT json FROM board").one()
+                .json,
+        );
+    }
+
+    async snapshot(digest: string, poll?: Poll): Promise<Outcome<PollResult>> {
+        const push = await this.#push;
+        const access = await this.#access(digest);
+        if (!access.ok) return access;
+        const { team, state } = access.value;
+        const now = Date.now();
+        if (
+            poll &&
+            poll.since === visibleRevision(state, team) &&
+            poll.phase === phaseAt(state, now)
+        ) {
+            return ok({ unchanged: true, serverNow: now });
+        }
+        return ok(this.#snapshot(state, team, now, push));
+    }
+
+    async command(
+        digest: string,
+        input: CommandInput,
+    ): Promise<Outcome<Snapshot>> {
+        const push = await this.#push;
+        const access = await this.#access(digest);
+        if (!access.ok) return access;
+        const { team, game, state } = access.value;
+        const { command } = input;
+        const now = Date.now();
+        const photoDigest = input.photo?.digest ?? null;
+
+        const receipt = this.#sql
+            .exec<ReceiptRow>(
+                "SELECT signature, photo_digest, revision FROM receipts WHERE team = ? AND command_id = ?",
+                team,
+                command.id,
+            )
+            .toArray()[0];
+        if (receipt) {
+            const status = checkDuplicate(
+                { commandId: command.id, ...receipt },
+                team,
+                command,
+            );
+            return status === "duplicate" &&
+                receipt.photo_digest === photoDigest
+                ? ok(this.#snapshot(state, team, now, push))
+                : fail("command-id-reused");
+        }
+
+        const decision = decide({
+            rules: this.#roundRules(),
+            state,
+            team,
+            command,
+            now,
+        });
+        if (!decision.ok) return fail(decision.reason);
+        const next = decision.state;
+        const seekingNotice = seekingNoticeDue(next, game.noticed_round, now);
+        const updated: GameRow = {
+            ...game,
+            state: JSON.stringify(next),
+            noticed_round: seekingNotice
+                ? next.roundNumber
+                : game.noticed_round,
+        };
+
+        this.ctx.storage.transactionSync(() => {
+            this.#sql.exec(
+                "UPDATE game SET state = ?, noticed_round = ?",
+                updated.state,
+                updated.noticed_round,
+            );
+            this.#sql.exec(
+                "INSERT INTO receipts (team, command_id, signature, photo_digest, revision) VALUES (?, ?, ?, ?, ?)",
+                team,
+                command.id,
+                decision.receipt.signature,
+                photoDigest,
+                decision.receipt.revision,
+            );
+            if (input.photo) {
+                this.#sql.exec(
+                    "INSERT INTO photos (id, jpeg) VALUES (?, ?)",
+                    photoId(state.roundNumber, input.command.questionSeq),
+                    input.photo.jpeg,
+                );
+            }
+        });
+
+        const seekers = otherTeam(next.hidingTeam);
+        if (command.type === "ask") {
+            this.#notify(push, next.hidingTeam, "question");
+        } else if (command.type === "answer") {
+            this.#notify(push, seekers, "answer");
+        }
+        if (seekingNotice) this.#notify(push, seekers, "hiding-over");
+        await this.ctx.storage.setAlarm(nextAlarm(updated, next, now));
+        return ok(this.#snapshot(next, team, now, push));
+    }
+
+    async photo(digest: string, id: string): Promise<Outcome<ArrayBuffer>> {
+        const access = await this.#access(digest);
+        if (!access.ok) return access;
+        const row = this.#sql
+            .exec<{
+                jpeg: ArrayBuffer;
+            }>("SELECT jpeg FROM photos WHERE id = ?", id)
+            .toArray()[0];
+        return row ? ok(row.jpeg) : fail("not-found");
+    }
+
+    async subscribe(
+        digest: string,
+        deviceId: string,
+        subscription: StoredPushSubscription,
+    ): Promise<Outcome<null>> {
+        const access = await this.#access(digest);
+        if (!access.ok) return access;
+        const { team } = access.value;
+        this.ctx.storage.transactionSync(() => {
+            this.#sql.exec(
+                "DELETE FROM subscriptions WHERE device_id = ? OR endpoint = ?",
+                deviceId,
+                subscription.endpoint,
+            );
+            this.#sql.exec(
+                "INSERT INTO subscriptions (device_id, team, endpoint, p256dh, auth, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                deviceId,
+                team,
+                subscription.endpoint,
+                subscription.keys.p256dh,
+                subscription.keys.auth,
+                Date.now(),
+            );
+            this.#sql.exec(
+                `DELETE FROM subscriptions WHERE team = ? AND device_id NOT IN (
+                    SELECT device_id FROM subscriptions WHERE team = ?
+                    ORDER BY updated_at DESC, rowid DESC LIMIT ?
+                )`,
+                team,
+                team,
+                MAX_DEVICES_PER_TEAM,
+            );
+        });
+        return ok(null);
+    }
+
+    async unsubscribe(
+        digest: string,
+        deviceId: string,
+    ): Promise<Outcome<null>> {
+        const access = await this.#access(digest);
+        if (!access.ok) return access;
+        this.#sql.exec(
+            "DELETE FROM subscriptions WHERE team = ? AND device_id = ?",
+            access.value.team,
+            deviceId,
+        );
+        return ok(null);
+    }
+
+    async alarm(): Promise<void> {
+        const push = await this.#push;
+        const game = this.#game();
+        if (!game) return;
+        const now = Date.now();
+        if (now >= game.expires_at) {
+            await this.#expire();
+            return;
+        }
+        const state = gameStateSchema.parse(JSON.parse(game.state));
+        let noticed = game.noticed_round;
+        if (seekingNoticeDue(state, noticed, now)) {
+            noticed = state.roundNumber;
+            this.#sql.exec("UPDATE game SET noticed_round = ?", noticed);
+            this.#notify(push, otherTeam(state.hidingTeam), "hiding-over");
+        }
+        await this.ctx.storage.setAlarm(
+            nextAlarm({ ...game, noticed_round: noticed }, state, now),
+        );
+    }
+
+    #hasTable(name: string): boolean {
+        return (
+            this.#sql
+                .exec(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                    name,
+                )
+                .toArray().length > 0
+        );
+    }
+
+    #game(): GameRow | undefined {
+        if (!this.#hasTable("game")) return undefined;
+        return this.#sql
+            .exec<GameRow>(
+                "SELECT fingerprint, team_a, team_b, expires_at, noticed_round, state FROM game",
+            )
+            .toArray()[0];
+    }
+
+    #tombstoned(): boolean {
+        return this.#hasTable("expired");
+    }
+
+    #prior(fingerprint: string): Outcome<"created" | "replayed"> | null {
+        if (this.#tombstoned()) return fail("game-expired");
+        const game = this.#game();
+        if (!game) return null;
+        if (Date.now() >= game.expires_at) return fail("game-expired");
+        return game.fingerprint === fingerprint
+            ? ok("replayed")
+            : fail("game-exists");
+    }
+
+    async #access(digest: string): Promise<Outcome<Access>> {
+        const game = this.#game();
+        if (!game) {
+            return fail(this.#tombstoned() ? "game-expired" : "game-not-found");
+        }
+        if (Date.now() >= game.expires_at) {
+            await this.#expire();
+            return fail("game-expired");
+        }
+        const team =
+            digest === game.team_a ? "a" : digest === game.team_b ? "b" : null;
+        if (!team) return fail("forbidden");
+        const state = gameStateSchema.parse(JSON.parse(game.state));
+        return ok({ team, game, state });
+    }
+
+    async #expire(): Promise<void> {
+        await this.ctx.storage.deleteAlarm();
+        await this.ctx.storage.deleteAll();
+        this.#rules = undefined;
+        this.#sql.exec(
+            "CREATE TABLE IF NOT EXISTS expired (at INTEGER NOT NULL)",
+        );
+        this.#sql.exec("INSERT INTO expired (at) VALUES (?)", Date.now());
+    }
+
+    async #catalog(): Promise<Catalog | null> {
+        try {
+            const response = await this.env.ASSETS.fetch(CATALOG_URL);
+            if (!response.ok) return null;
+            return parseCatalog(await response.json());
+        } catch {
+            return null;
+        }
+    }
+
+    #roundRules(): RoundRules {
+        if (!this.#rules) {
+            const { json } = this.#sql
+                .exec<{ json: string }>("SELECT json FROM board")
+                .one();
+            const board = parseBoard(JSON.parse(json));
+            this.#rules = {
+                hidingMinutes: board.setup.hidingMinutes,
+                eligibleStopIds: new Set(board.stops.map((stop) => stop.id)),
+            };
+        }
+        return this.#rules;
+    }
+
+    #snapshot(
+        state: GameState,
+        team: TeamId,
+        now: number,
+        push: PushConfig | null,
+    ): Snapshot {
+        return {
+            view: projectView(state, team, now),
+            photoIds: this.#sql
+                .exec<{ id: string }>("SELECT id FROM photos ORDER BY rowid")
+                .toArray()
+                .map((row) => row.id),
+            applicationServerKey: push?.applicationServerKey ?? null,
+        };
+    }
+
+    #notify(push: PushConfig | null, team: TeamId, notice: PushNotice): void {
+        if (!push) return;
+        const rows = this.#sql
+            .exec<SubscriptionRow>(
+                "SELECT device_id, endpoint, p256dh, auth FROM subscriptions WHERE team = ?",
+                team,
+            )
+            .toArray();
+        this.ctx.waitUntil(
+            Promise.all(
+                rows.map(async ({ device_id, endpoint, p256dh, auth }) => {
+                    const result = await sendPush(
+                        push,
+                        { endpoint, keys: { p256dh, auth } },
+                        notice,
+                    );
+                    if (result === "expired") {
+                        this.#sql.exec(
+                            "DELETE FROM subscriptions WHERE device_id = ? AND endpoint = ?",
+                            device_id,
+                            endpoint,
+                        );
+                    }
+                }),
+            ),
+        );
+    }
+}

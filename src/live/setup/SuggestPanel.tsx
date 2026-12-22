@@ -1,0 +1,608 @@
+import { LoaderCircle, MapPinned, Search } from "lucide-react";
+import {
+    type ReactNode,
+    useEffect,
+    useId,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
+
+import { SIZE_GUIDANCE } from "@/live/board";
+import {
+    formatCount,
+    searchStops,
+    type SetupState,
+    SIZE_LABEL,
+    type SuggestAction,
+    suggestionChanges,
+} from "@/live/setup/draft";
+import { sentenceList } from "@/live/setup/GameTab";
+import { describe } from "@/live/setup/StopPicker";
+import type { Sample, Start, Suggestion } from "@/live/setup/suggest";
+import {
+    findStops,
+    planSuggestion,
+    type SuggestForm,
+} from "@/live/setup/suggest-request";
+import { StartStar } from "@/live/StartStar";
+import { StopGlyph } from "@/live/StopGlyph";
+import type { Catalog, DayStop, TransitRoute } from "@/live/transit";
+
+export type SuggestRun =
+    | { status: "idle" | "working" | "unavailable" | "empty" }
+    | {
+          status: "ready";
+          start: Start;
+          suggestion: Suggestion;
+          kept: number;
+          action: SuggestAction;
+      };
+
+const clock = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+});
+
+function formatTime(minutes: number): string {
+    return clock.format(minutes * 60_000);
+}
+
+function Trips({
+    samples,
+    pool,
+}: {
+    samples: readonly Sample[];
+    pool: number;
+}) {
+    const missed = samples.filter(
+        ({ reachedCount }) => reachedCount === 0,
+    ).length;
+    return (
+        <details className="trips">
+            <summary>
+                See the {formatCount(samples.length)} trips we tried
+                {missed > 0 ? (
+                    <>
+                        {" · "}
+                        <span className="is-danger">
+                            {formatCount(missed)} reached no stops
+                        </span>
+                    </>
+                ) : null}
+            </summary>
+            <table>
+                <caption>
+                    Across all trips, {formatCount(pool)}{" "}
+                    {pool === 1 ? "stop was" : "stops were"} within reach before
+                    the limit. Estimated counts below cover the suggested list
+                    only. Departures are in Denver time.
+                </caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Start</th>
+                        <th scope="col">Leaves</th>
+                        <th scope="col">Stops</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {samples.map(
+                        ({ origin, departureMinutes, reachedCount }) => (
+                            <tr key={`${origin.id} ${departureMinutes}`}>
+                                <th scope="row">{origin.name}</th>
+                                <td>{formatTime(departureMinutes)}</td>
+                                <td
+                                    className={
+                                        reachedCount ? undefined : "is-danger"
+                                    }
+                                >
+                                    {formatCount(reachedCount)}
+                                </td>
+                            </tr>
+                        ),
+                    )}
+                </tbody>
+            </table>
+        </details>
+    );
+}
+
+function Reach({
+    run: { start, suggestion, kept, action },
+    minutes,
+    children,
+}: {
+    run: Extract<SuggestRun, { status: "ready" }>;
+    minutes: string;
+    children: ReactNode;
+}) {
+    const { ids, reachableCandidateCount } = suggestion;
+    const samples = [...suggestion.samples].sort(
+        (a, b) => a.reachedCount - b.reachedCount,
+    );
+    const min = samples[0].reachedCount;
+    const max = samples[samples.length - 1].reachedCount;
+    const total = formatCount(ids.length);
+    const range =
+        min === max
+            ? formatCount(max)
+            : `${formatCount(min)} to ${formatCount(max)}`;
+    const reach =
+        min === ids.length
+            ? ids.length === 1
+                ? "the suggested stop"
+                : `all ${total} suggested stops`
+            : `${range} of the ${total} suggested ${ids.length === 1 ? "stop" : "stops"}`;
+    return (
+        <section className="reach num" aria-label="Suggested stops">
+            <p>
+                {start.kind === "fixed"
+                    ? `Leaving ${start.stop.name} at ${formatTime(start.departureMinutes)} Denver time, hiders could reach ${reach} in ${minutes} min.`
+                    : `Hiders could reach ${reach} in ${minutes} min, depending on where and when they start.`}
+                {kept > 0 &&
+                    ` The map also keeps ${formatCount(kept)} extra ${kept === 1 ? "stop" : "stops"} you added.`}
+            </p>
+            {children}
+            {start.kind === "varied" ? (
+                <Trips samples={samples} pool={reachableCandidateCount} />
+            ) : null}
+            <p className="help">
+                {action.routeIds.length > 0 &&
+                    "Using these stops also selects every RTD route running that day. "}
+                Times come from RTD’s published schedule. They leave out delays,
+                closures and your walking route.
+            </p>
+        </section>
+    );
+}
+
+function StartPicker({
+    stops,
+    chosen,
+    routeById,
+    blocked,
+    onChoose,
+}: {
+    stops: readonly DayStop[];
+    chosen?: DayStop;
+    routeById: ReadonlyMap<string, TransitRoute>;
+    blocked?: string;
+    onChoose: (id: string | null) => void;
+}) {
+    const [query, setQuery] = useState("");
+    const field = useRef<HTMLInputElement>(null);
+    const results = useMemo(() => searchStops(stops, query, 8), [stops, query]);
+    const label = (stop: DayStop) => (
+        <>
+            <StopGlyph mode={stop.mode} />
+            <span>
+                <span className="stop-row__name">{stop.name}</span>
+                <span className="stop-row__meta">
+                    {describe(stop, routeById)}
+                </span>
+            </span>
+        </>
+    );
+    if (chosen)
+        return (
+            <div className="stop-row">
+                <div className="stop-row__main">{label(chosen)}</div>
+                <button
+                    type="button"
+                    className="secondary compact"
+                    id="suggest-start"
+                    onClick={() => {
+                        onChoose(null);
+                        requestAnimationFrame(() => field.current?.focus());
+                    }}
+                >
+                    Change<span className="sr-only"> starting stop</span>
+                </button>
+            </div>
+        );
+    return (
+        <div>
+            <label className="search-field">
+                <Search aria-hidden size={18} />
+                <input
+                    ref={field}
+                    id="suggest-start"
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Station or stop name"
+                    aria-label="Search starting stops"
+                    aria-describedby={blocked}
+                    autoComplete="off"
+                    enterKeyHint="search"
+                />
+            </label>
+            {results.length > 0 ? (
+                <ul className="stop-list" aria-label="Matching starts">
+                    {results.map((stop) => (
+                        <li key={stop.id} className="stop-row">
+                            <button
+                                type="button"
+                                className="stop-row__main"
+                                onClick={() => {
+                                    onChoose(stop.id);
+                                    requestAnimationFrame(() =>
+                                        document
+                                            .getElementById("suggest-start")
+                                            ?.focus(),
+                                    );
+                                }}
+                            >
+                                {label(stop)}
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            ) : query.trim().length >= 2 ? (
+                <p className="empty">
+                    No stop with service that day matches that name.
+                </p>
+            ) : null}
+        </div>
+    );
+}
+
+export function SuggestPanel({
+    catalog,
+    state,
+    stops,
+    form,
+    run,
+    summary,
+    toggle,
+    stopCard,
+    onForm,
+    onField,
+    onRun,
+    onApply,
+    onCancel,
+}: {
+    catalog: Catalog;
+    state: SetupState;
+    stops: readonly DayStop[];
+    form: SuggestForm;
+    run: SuggestRun;
+    summary: ReactNode;
+    toggle: ReactNode;
+    stopCard: ReactNode;
+    onForm: (form: SuggestForm) => void;
+    onField: (id: string) => void;
+    onRun: (run: SuggestRun) => void;
+    onApply: (action: SuggestAction) => void;
+    onCancel: () => void;
+}) {
+    const { draft } = state;
+    const plan = useMemo(
+        () => planSuggestion(catalog, state, form),
+        [catalog, state, form],
+    );
+    const job = useRef<AbortController>(null);
+    useEffect(() => () => job.current?.abort(), [form]);
+
+    const ready = run.status === "ready";
+    const working = run.status === "working";
+    const title = useRef<HTMLHeadingElement>(null);
+    const counts = useRef<HTMLDivElement>(null);
+    const scroller = useRef<HTMLDivElement>(null);
+    useEffect(() => title.current?.focus(), []);
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (
+                event.key === "Escape" &&
+                !event.defaultPrevented &&
+                !(event.target instanceof HTMLInputElement)
+            )
+                onCancel();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [onCancel]);
+    useEffect(() => {
+        if (!ready) return;
+        scroller.current?.scrollTo(0, 0);
+        counts.current?.focus();
+    }, [ready]);
+
+    const change = (edit: Partial<SuggestForm>) => onForm({ ...form, ...edit });
+
+    async function find() {
+        if (!plan.ok) return onField(`suggest-${plan.field}`);
+        const { request, routeIds, kept } = plan;
+        const { start } = request.input;
+        const controller = new AbortController();
+        job.current = controller;
+        onRun({ status: "working" });
+        const suggestion = await findStops(request, controller.signal).catch(
+            () => null,
+        );
+        if (controller.signal.aborted) return;
+        if (!suggestion) onRun({ status: "unavailable" });
+        else if (!suggestion.ids.length) onRun({ status: "empty" });
+        else
+            onRun({
+                status: "ready",
+                start,
+                suggestion,
+                kept,
+                action: {
+                    type: "suggest",
+                    stopIds: suggestion.ids,
+                    routeIds,
+                    ...(start.kind === "fixed" && {
+                        startStopId: start.stop.id,
+                    }),
+                },
+            });
+    }
+
+    const messageId = useId();
+    const failure =
+        run.status === "unavailable"
+            ? "Couldn't work out stops from the RTD schedule. Check your connection and try again."
+            : run.status === "empty"
+              ? `No stop has a scheduled arrival within ${draft.hidingMinutes} min. Change the start or allow more hiding time.`
+              : null;
+    const note = plan.ok
+        ? working
+            ? "Checking the RTD schedule. This can take a moment."
+            : null
+        : plan.text;
+    const blockedBy = (field: string) =>
+        !plan.ok && plan.field === field ? messageId : undefined;
+    const [min, max] = SIZE_GUIDANCE[draft.size].stops;
+    const stopNamed = (id: string | null | undefined) =>
+        stops.find((stop) => stop.id === id);
+    const chosen = form.start === "fixed" ? stopNamed(form.startId) : undefined;
+    const gameStart = stopNamed(draft.startStopId);
+    const startText =
+        chosen && chosen.id !== gameStart?.id
+            ? `If you use these stops, ${chosen.name} becomes the start both teams see.`
+            : gameStart &&
+              `${gameStart.name} ${chosen ? "is" : "stays"} the start both teams see.`;
+    const startNote = startText ? (
+        <p className="start-note" role="status">
+            <StartStar />
+            {startText}
+        </p>
+    ) : null;
+
+    return (
+        <section className="suggest" aria-labelledby="suggest-title">
+            <div className="panel-head">
+                <div>
+                    <h2 id="suggest-title" ref={title} tabIndex={-1}>
+                        Suggest stops
+                    </h2>
+                    {ready ? (
+                        <div ref={counts} tabIndex={-1}>
+                            {summary}
+                        </div>
+                    ) : null}
+                </div>
+                {toggle}
+            </div>
+            {stopCard}
+            <div className="panel-scroll" ref={scroller}>
+                <div className="game-tab">
+                    {ready ? (
+                        <Reach run={run} minutes={draft.hidingMinutes}>
+                            {startNote}
+                        </Reach>
+                    ) : null}
+                    <fieldset className="field">
+                        <legend>Where hiders start</legend>
+                        <div className="segmented">
+                            {(["varied", "fixed"] as const).map((start) => (
+                                <label key={start}>
+                                    <input
+                                        type="radio"
+                                        name="suggest-from"
+                                        checked={form.start === start}
+                                        onChange={() => change({ start })}
+                                    />
+                                    <span>
+                                        {start === "varied"
+                                            ? "Different starts"
+                                            : "One start"}
+                                    </span>
+                                </label>
+                            ))}
+                        </div>
+                        {form.start === "varied" ? (
+                            <p className="help">
+                                For role swaps, try starts across the map from 9
+                                AM to 5 PM Denver time.
+                            </p>
+                        ) : (
+                            <StartPicker
+                                stops={stops}
+                                chosen={chosen}
+                                routeById={catalog.routeById}
+                                blocked={blockedBy("start")}
+                                onChoose={(startId) => change({ startId })}
+                            />
+                        )}
+                        {ready ? null : startNote}
+                    </fieldset>
+                    {form.start === "fixed" ? (
+                        <div className="field">
+                            <label htmlFor="suggest-time">Leaving at</label>
+                            <input
+                                id="suggest-time"
+                                type="time"
+                                value={form.time}
+                                aria-invalid={
+                                    blockedBy("time") ? true : undefined
+                                }
+                                aria-describedby={blockedBy("time")}
+                                onChange={(event) =>
+                                    change({ time: event.target.value })
+                                }
+                            />
+                            <p className="help">
+                                Use Denver time. Each suggested stop needs a
+                                scheduled ride from this start.
+                            </p>
+                        </div>
+                    ) : null}
+                    <div className="field">
+                        <label htmlFor="suggest-limit">Stop limit</label>
+                        <div className="unit-input">
+                            <input
+                                id="suggest-limit"
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="off"
+                                value={form.limit}
+                                aria-invalid={
+                                    blockedBy("limit") ? true : undefined
+                                }
+                                aria-describedby={blockedBy("limit")}
+                                onChange={(event) =>
+                                    change({ limit: event.target.value })
+                                }
+                            />
+                            <span aria-hidden="true">stops</span>
+                        </div>
+                        <p className="help num">
+                            {SIZE_LABEL[draft.size]} guide {min}–{max}
+                        </p>
+                    </div>
+                    <div className="field">
+                        <label className="check-row">
+                            <input
+                                type="checkbox"
+                                checked={form.chosenRoutesOnly}
+                                onChange={(event) =>
+                                    change({
+                                        chosenRoutesOnly: event.target.checked,
+                                    })
+                                }
+                            />
+                            Only use my selected routes
+                        </label>
+                        <p className="help">
+                            {form.chosenRoutesOnly
+                                ? "Stops come from the routes you selected."
+                                : "Stops come from every RTD route running that day. This replaces your route selection."}{" "}
+                            Players can still ride any RTD line, even past the
+                            border.
+                        </p>
+                    </div>
+                </div>
+            </div>
+            <footer className="panel-foot">
+                {failure ? (
+                    <p
+                        key="failure"
+                        className="foot-message is-error"
+                        role="alert"
+                    >
+                        {failure}
+                    </p>
+                ) : note ? (
+                    <p
+                        key="note"
+                        className={`foot-message${plan.ok ? " muted" : ""}`}
+                        id={messageId}
+                        role="status"
+                    >
+                        {note}
+                    </p>
+                ) : null}
+                <div className="foot-actions">
+                    <button
+                        type="button"
+                        className="secondary"
+                        onClick={onCancel}
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        className="primary"
+                        disabled={working}
+                        data-blocked={plan.ok ? undefined : ""}
+                        aria-describedby={plan.ok ? undefined : messageId}
+                        onClick={() =>
+                            ready ? onApply(run.action) : void find()
+                        }
+                    >
+                        {working ? (
+                            <>
+                                <LoaderCircle
+                                    aria-hidden
+                                    size={18}
+                                    className="spin"
+                                />
+                                Finding stops…
+                            </>
+                        ) : ready ? (
+                            "Use these stops"
+                        ) : run.status === "unavailable" ? (
+                            "Try again"
+                        ) : (
+                            "Find stops"
+                        )}
+                    </button>
+                </div>
+            </footer>
+        </section>
+    );
+}
+
+export function SuggestStatus({
+    state,
+    onSuggest,
+    onUndo,
+}: {
+    state: SetupState;
+    onSuggest: () => void;
+    onUndo: () => void;
+}) {
+    const { suggested, size, startStopId } = state.draft;
+    const changes = suggestionChanges(state);
+    const restored = ["routes", "stops"];
+    if (suggested && suggested.before.startStopId !== startStopId)
+        restored.push("start");
+    return (
+        <div
+            className="suggest-status"
+            data-outdated={changes.length ? "" : undefined}
+        >
+            <p>
+                {!suggested
+                    ? `Use RTD schedules to pick up to ${SIZE_GUIDANCE[size].stops[1]} hiding stops.`
+                    : changes.length
+                      ? `Suggested stops are out of date. You changed the ${sentenceList(changes)}. No new stops were added.`
+                      : `Using suggested stops. Undo brings back your earlier ${sentenceList(restored)}.`}
+            </p>
+            <div className="button-row">
+                <button
+                    type="button"
+                    className="secondary tinted"
+                    id="setup-suggest"
+                    onClick={onSuggest}
+                >
+                    <MapPinned aria-hidden size={18} />
+                    {suggested ? "Suggest again" : "Suggest stops"}
+                </button>
+                {suggested ? (
+                    <button
+                        type="button"
+                        className="secondary"
+                        onClick={onUndo}
+                    >
+                        Undo<span className="sr-only"> suggested stops</span>
+                    </button>
+                ) : null}
+            </div>
+        </div>
+    );
+}

@@ -1,0 +1,213 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+import { createClient, ending, TIMEOUT_MS } from "@/live/client";
+
+import { board, FakeServer, invites } from "./live-session-fixtures";
+
+type Reply = { status?: number; body?: unknown; text?: string; type?: string };
+
+function serve(reply: Reply | ((url: string, init: RequestInit) => Reply)) {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init: RequestInit) => {
+            calls.push({ url, init });
+            const r = typeof reply === "function" ? reply(url, init) : reply;
+            const text = r.text ?? JSON.stringify(r.body);
+            return new Response(text, {
+                status: r.status ?? 200,
+                headers: { "Content-Type": r.type ?? "application/json" },
+            });
+        }),
+    );
+    return calls;
+}
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+});
+
+const api = createClient();
+const snapshot = new FakeServer().snapshot("a");
+
+describe("requests", () => {
+    test("the token travels only in the Authorization header", async () => {
+        const calls = serve({ body: snapshot });
+        const result = await api.snapshot(invites.a, {
+            since: 3,
+            phase: "hiding",
+        });
+        expect(result).toMatchObject({ ok: true, value: snapshot });
+        const [{ url, init }] = calls;
+        expect(url).toBe(`/api/games/${invites.a.gameId}?since=3&phase=hiding`);
+        expect(url).not.toContain(invites.a.token);
+        expect(new Headers(init.headers).get("Authorization")).toBe(
+            `Bearer ${invites.a.token}`,
+        );
+        expect(init.credentials).toBe("omit");
+        expect(init.cache).toBe("no-store");
+    });
+
+    test("offline requests are not sent", async () => {
+        const calls = serve({ body: snapshot });
+        vi.stubGlobal("navigator", { onLine: false });
+        expect(await api.snapshot(invites.a)).toEqual({
+            ok: false,
+            failure: { kind: "offline" },
+        });
+        expect(calls).toHaveLength(0);
+    });
+
+    test("a request that hangs times out", async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(
+                (_url: string, init: RequestInit) =>
+                    new Promise((_, reject) =>
+                        init.signal?.addEventListener("abort", () =>
+                            reject(new DOMException("aborted", "AbortError")),
+                        ),
+                    ),
+            ),
+        );
+        const pending = api.snapshot(invites.a);
+        await vi.advanceTimersByTimeAsync(TIMEOUT_MS.poll);
+        expect(await pending).toEqual({
+            ok: false,
+            failure: { kind: "timeout" },
+        });
+    });
+
+    test("a dropped connection is a network failure", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => {
+                throw new TypeError("Failed to fetch");
+            }),
+        );
+        expect(await api.board(invites.a)).toEqual({
+            ok: false,
+            failure: { kind: "network" },
+        });
+    });
+});
+
+describe("responses", () => {
+    test.each([
+        [409, "The game changed. Check the latest state and try again."],
+        [413, "The photo is larger than 480 KB."],
+        [410, "This game has expired."],
+    ])("a %i keeps the server's fixed message", async (status, error) => {
+        serve({ status, body: { error } });
+        const result = await api.snapshot(invites.a);
+        expect(result).toEqual({
+            ok: false,
+            failure: { kind: "rejected", status, message: error },
+        });
+    });
+
+    test("odd error bodies fall back to plain wording", async () => {
+        serve({
+            status: 404,
+            text: "<html>Not here</html>",
+            type: "text/html",
+        });
+        expect(await api.snapshot(invites.a)).toEqual({
+            ok: false,
+            failure: {
+                kind: "rejected",
+                status: 404,
+                message: "This game does not exist.",
+            },
+        });
+        serve({ status: 409, body: { error: "x".repeat(500) } });
+        expect(await api.snapshot(invites.a)).toMatchObject({
+            failure: {
+                message:
+                    "The game changed. Check the latest state and try again.",
+            },
+        });
+        serve({ status: 502, text: "Bad gateway", type: "text/plain" });
+        expect(await api.snapshot(invites.a)).toEqual({
+            ok: false,
+            failure: { kind: "server", status: 502 },
+        });
+    });
+
+    test("endings are the statuses that close the game on this phone", () => {
+        for (const status of [401, 403, 404, 410]) {
+            expect(ending({ kind: "rejected", status, message: "" })).toBe(
+                status,
+            );
+        }
+        expect(
+            ending({ kind: "rejected", status: 409, message: "" }),
+        ).toBeNull();
+        expect(ending({ kind: "server", status: 500 })).toBeNull();
+    });
+
+    test("bodies that don't match the contract are refused", async () => {
+        serve({ text: "not json" });
+        expect(await api.snapshot(invites.a)).toEqual({
+            ok: false,
+            failure: { kind: "invalid" },
+        });
+        serve({ body: { ...snapshot, extra: true } });
+        expect(await api.snapshot(invites.a)).toMatchObject({ ok: false });
+        serve({ body: { unchanged: true, serverNow: 5 } });
+        expect(await api.snapshot(invites.a)).toMatchObject({ ok: false });
+        expect(
+            await api.snapshot(invites.a, { since: 0, phase: "lobby" }),
+        ).toMatchObject({ ok: true, value: { unchanged: true } });
+        serve({ body: { ...board, stops: [] } });
+        expect(await api.board(invites.a)).toMatchObject({ ok: false });
+    });
+
+    test("the board is validated before it is used", async () => {
+        serve({ body: board });
+        const result = await api.board(invites.a);
+        expect(result.ok && result.value.stops.length).toBe(board.stops.length);
+    });
+
+    test("photos must be JPEG within the size limit", async () => {
+        serve({ text: "\xff\xd8\xff\xd9", type: "image/jpeg" });
+        const ok = await api.photo(invites.a, "1-1");
+        expect(ok.ok && ok.value.type).toBe("image/jpeg");
+        serve({ text: "<svg/>", type: "image/svg+xml" });
+        expect(await api.photo(invites.a, "1-1")).toMatchObject({ ok: false });
+    });
+
+    test("creation reports a new game and a safe replay, and checks the id", async () => {
+        const request = {
+            gameId: invites.a.gameId,
+            tokens: { a: invites.a.token, b: invites.b.token },
+            setup: board.setup,
+        };
+        const calls = serve((_url, init) => ({
+            status: 201,
+            body: { gameId: JSON.parse(String(init.body)).gameId },
+        }));
+        expect(await api.create(request)).toMatchObject({
+            ok: true,
+            value: "created",
+        });
+        expect(
+            new Headers(calls[0].init.headers).get("Authorization"),
+        ).toBeNull();
+        serve({ status: 200, body: { gameId: request.gameId } });
+        expect(await api.create(request)).toMatchObject({
+            ok: true,
+            value: "replayed",
+        });
+        serve({
+            status: 201,
+            body: { gameId: invites.b.gameId.replace("0b", "1b") },
+        });
+        expect(await api.create(request)).toEqual({
+            ok: false,
+            failure: { kind: "invalid" },
+        });
+    });
+});
