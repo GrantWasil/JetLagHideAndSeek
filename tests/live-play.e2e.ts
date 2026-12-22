@@ -74,7 +74,11 @@ function jpegFacts(bytes: Buffer) {
     return { markers, width, height };
 }
 
-async function open(page: Page, team: "a" | "b"): Promise<string[]> {
+async function open(
+    page: Page,
+    team: "a" | "b",
+    start?: string,
+): Promise<string[]> {
     const outside: string[] = [];
     page.on("request", (request) => {
         const url = new URL(request.url());
@@ -89,7 +93,7 @@ async function open(page: Page, team: "a" | "b"): Promise<string[]> {
     await page.route("https://tile.openstreetmap.org/**", (route) =>
         route.fulfill({ contentType: "image/png", body: TILE }),
     );
-    await page.goto(`/?team=${team}`);
+    await page.goto(`/?team=${team}${start ? `&start=${start}` : ""}`);
     await expect(page.locator(".play")).toBeVisible();
     await expect(page.locator(".play-count strong")).toHaveText("31");
     return outside;
@@ -670,7 +674,11 @@ function mapLabels() {
     const labels = [...document.querySelectorAll(".map-label")]
         .filter(shown)
         .map((el) => ({ name: el.textContent ?? "", rect: box(el) }));
-    const points = [...document.querySelectorAll(".leaflet-marker-pane path")]
+    const points = [
+        ...document.querySelectorAll(
+            ".leaflet-marker-pane path, .start-pin__star",
+        ),
+    ]
         .filter(shown)
         .map(box);
     const controls = [
@@ -779,6 +787,43 @@ test("map labels stay clear of each other, points and controls as players zoom, 
     expect(labels.problems).toEqual([]);
 
     await page.setViewportSize({ width: 320, height: 568 });
+    labels = await settledLabels(page);
+    expect(labels.problems).toEqual([]);
+});
+
+test("the start star keeps clear of clue points, labels and controls on both teams' maps", async ({
+    page,
+}) => {
+    await open(page, "b", UNION.id);
+    const star = page.getByRole("img", { name: "Start: Union Station" });
+    await expect(star).toBeInViewport({ ratio: 1 });
+    let labels = await settledLabels(page);
+    expect(labels.problems).toEqual([]);
+
+    await act(page, "a", { type: "start" });
+    await tab(page, "Plan");
+    await page.getByRole("radio", { name: "Thermometer", exact: true }).click();
+    labels = await settledLabels(page);
+    expect(labels.problems).toEqual([]);
+    expect(labels.names.toSorted()).toEqual(["End", "Start"]);
+    await expect(star).toBeInViewport({ ratio: 1 });
+
+    await page.getByRole("radio", { name: "Radius", exact: true }).click();
+    for (let zoom = 1; zoom <= 3; zoom++) {
+        await page.getByRole("button", { name: "Zoom in" }).click();
+        labels = await settledLabels(page);
+        expect(labels.problems).toEqual([]);
+    }
+
+    await open(page, "a", UNION.id);
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await page.getByRole("tab", { name: "Game" }).click();
+    await page.getByRole("button", { name: "Show on map start" }).click();
+    await expect(star).toBeInViewport({ ratio: 1 });
+    await expect(
+        page.getByText("Your hiding stop", { exact: true }),
+    ).toHaveCount(0);
     labels = await settledLabels(page);
     expect(labels.problems).toEqual([]);
 });

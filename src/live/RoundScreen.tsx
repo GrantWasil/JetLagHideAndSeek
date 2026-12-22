@@ -596,6 +596,7 @@ export function RoundScreen({
                         onStop={onStop}
                         onPoint={onPoint}
                         points={shapes.points}
+                        start={board.startStop}
                         circles={shapes.circles}
                         lines={shapes.lines}
                         preview={tab === "plan" && mapQuestion !== undefined}
@@ -890,6 +891,11 @@ export function RoundScreen({
                                 onInspect={(stop) => {
                                     setInspectId(stop.id);
                                     focusOn(stop);
+                                    setExpanded(false);
+                                }}
+                                onShowStart={(start) => {
+                                    setInspectId(undefined);
+                                    focusOn(start);
                                     setExpanded(false);
                                 }}
                             />

@@ -290,19 +290,19 @@ function Screen({
 
 export default function App() {
     const [game, setGame] = useState<{ game: Game; board: Board } | null>(null);
-    const team = (
-        new URLSearchParams(location.search).get("team") === "b" ? "b" : "a"
-    ) as TeamId;
+    const params = new URLSearchParams(location.search);
+    const team = (params.get("team") === "b" ? "b" : "a") as TeamId;
+    const startStopId = params.get("start") ?? undefined;
 
     useEffect(() => {
         void fetch(CATALOG_PATH)
             .then((response) => response.json())
             .then((raw: unknown) => {
                 const catalog = parseCatalog(raw);
-                const result = createBoard(
-                    catalog,
-                    starterSetup(catalog, "small", "2026-12-26"),
-                );
+                const result = createBoard(catalog, {
+                    ...starterSetup(catalog, "small", "2026-12-26"),
+                    startStopId,
+                });
                 if (!result.ok) throw new Error("board");
                 const created = new Game(result.board);
                 window.livePlay = {
@@ -324,7 +324,7 @@ export default function App() {
                 };
                 setGame({ game: created, board: result.board });
             });
-    }, []);
+    }, [startStopId]);
 
     if (!game) return <p>Loading board…</p>;
     return (

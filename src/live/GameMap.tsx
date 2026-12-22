@@ -25,6 +25,8 @@ import {
 } from "react-leaflet";
 
 import type { Ring } from "@/live/board";
+import { apart, type Box, LABEL_SPACE, MAP_CONTROLS } from "@/live/map-room";
+import { StartMarker, type StartPin } from "@/live/StartMarker";
 import type { TransitStop } from "@/live/transit";
 
 export interface LatLng {
@@ -48,6 +50,7 @@ export interface GameMapProps {
     onStop?: (stop: TransitStop) => void;
     onPoint?: (point: LatLng) => void;
     points?: (LatLng & { label: string })[];
+    start?: StartPin;
     circles?: (LatLng & { miles: number })[];
     lines?: LatLng[][];
     preview?: boolean;
@@ -76,9 +79,8 @@ const POINT_STROKE = 2.5;
 const POINT_REACH = POINT_RADIUS + POINT_STROKE / 2;
 const LABEL_OFFSET = 8;
 const LEAFLET_TOOLTIP_ARROW = 6;
-const LABEL_SPACE = 4;
-const MAP_CONTROLS = ".map-tools, .map-badge, .map-retry, .leaflet-control";
 const MAP_COVERS = `${MAP_CONTROLS}, .map-legend`;
+const LABEL_OBSTACLES = `${MAP_CONTROLS}, .start-pin__star`;
 
 type Side = "top" | "bottom" | "right" | "left";
 const OFFSETS: Record<Side, L.PointTuple> = {
@@ -88,13 +90,6 @@ const OFFSETS: Record<Side, L.PointTuple> = {
     left: [-LABEL_OFFSET, 0],
 };
 const SIDES: Side[] = ["top", "bottom", "right", "left"];
-
-interface Box {
-    left: number;
-    top: number;
-    right: number;
-    bottom: number;
-}
 
 type Look = "dim" | "excluded" | "bus" | "rail";
 const ORDER: Look[] = ["dim", "excluded", "bus", "rail"];
@@ -440,15 +435,6 @@ function labelBox(
     return { left, top, right: left + width, bottom: top + height };
 }
 
-function apart(a: Box, b: Box): boolean {
-    return (
-        a.right + LABEL_SPACE <= b.left ||
-        b.right + LABEL_SPACE <= a.left ||
-        a.bottom + LABEL_SPACE <= b.top ||
-        b.bottom + LABEL_SPACE <= a.top
-    );
-}
-
 function PointLabels({
     points,
     root,
@@ -493,7 +479,7 @@ function PointLabels({
                 };
             });
             for (const control of root.current?.querySelectorAll(
-                MAP_CONTROLS,
+                LABEL_OBSTACLES,
             ) ?? []) {
                 const box = control.getBoundingClientRect();
                 if (box.width === 0 || box.height === 0) continue;
@@ -539,9 +525,9 @@ function PointLabels({
         };
 
         arrange();
-        map.on("moveend resize", arrange);
+        map.on("moveend resize startplaced", arrange);
         return () => {
-            map.off("moveend resize", arrange);
+            map.off("moveend resize startplaced", arrange);
             for (const { tip } of labels) tip.remove();
         };
     }, [map, points, root, missingStreets]);
@@ -562,6 +548,7 @@ export function GameMap({
     onStop,
     onPoint,
     points,
+    start,
     circles,
     lines,
     preview = false,
@@ -595,6 +582,14 @@ export function GameMap({
                 ? stops.find((stop) => stop.id === selectedId)
                 : undefined,
         [stops, selectedId],
+    );
+    const marks = useMemo(
+        () => [...(points ?? []), ...(selected ? [selected] : [])],
+        [points, selected],
+    );
+    const openStops = useMemo(
+        () => stops.filter((stop) => possibleIds?.has(stop.id) ?? true),
+        [stops, possibleIds],
     );
     const dash = preview ? "6 6" : undefined;
     const wholeShown = useRef(true);
@@ -759,6 +754,15 @@ export function GameMap({
                 {points ? (
                     <PointLabels
                         points={points}
+                        root={root}
+                        missingStreets={missingStreets}
+                    />
+                ) : null}
+                {start ? (
+                    <StartMarker
+                        start={start}
+                        marks={marks}
+                        stops={openStops}
                         root={root}
                         missingStreets={missingStreets}
                     />

@@ -1,11 +1,18 @@
 import { ExternalLink, RotateCw } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 
-import type { Board, BoardStop } from "@/live/board";
+import type { Board, BoardStop, StartStop } from "@/live/board";
 import { formatDate } from "@/live/setup/draft";
+import { StartStar } from "@/live/StartStar";
 
 import type { DataStatus } from "./hooks";
-import { formatCount, formatMiles, type RouteIndex, routeLabel } from "./stops";
+import {
+    formatCount,
+    formatMiles,
+    type RouteIndex,
+    routeLabel,
+    stopMeta,
+} from "./stops";
 import { StopSearch } from "./ui";
 
 const LINKS = {
@@ -38,6 +45,7 @@ export function BoardTab({
     placesStatus,
     onRetryPlaces,
     onInspect,
+    onShowStart,
 }: {
     board: Board;
     routes: RouteIndex;
@@ -45,8 +53,9 @@ export function BoardTab({
     placesStatus: DataStatus;
     onRetryPlaces: () => void;
     onInspect: (stop: BoardStop) => void;
+    onShowStart: (start: StartStop) => void;
 }) {
-    const { setup } = board;
+    const { setup, startStop } = board;
     const counts = useMemo(() => {
         const rail = board.stops.filter((stop) => stop.mode === "rail").length;
         return { rail, bus: board.stops.length - rail };
@@ -63,6 +72,35 @@ export function BoardTab({
 
     return (
         <div className="play-scroll">
+            {startStop ? (
+                <section className="play-section" aria-labelledby="start-title">
+                    <h2 id="start-title">Start</h2>
+                    <div className="start-row">
+                        <StartStar />
+                        <p>
+                            <strong>{startStop.name}</strong>
+                            <span className="play-muted small">
+                                {stopMeta(
+                                    { ...startStop, routeIds: [] },
+                                    routes,
+                                )}
+                            </span>
+                        </p>
+                        <button
+                            type="button"
+                            className="secondary compact"
+                            onClick={() => onShowStart(startStop)}
+                        >
+                            Show on map
+                            <span className="sr-only"> start</span>
+                        </button>
+                    </div>
+                    <p className="play-muted small">
+                        This is the game’s meeting point for both teams. It
+                        stays the same when you swap roles.
+                    </p>
+                </section>
+            ) : null}
             <section className="play-section" aria-labelledby="board-title">
                 <h2 id="board-title">This game</h2>
                 <dl className="play-facts">
