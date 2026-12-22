@@ -574,6 +574,7 @@ export function GameMap({
     const root = useRef<HTMLDivElement>(null);
     const streets = useRef<L.TileLayer>(null);
     const [missingStreets, setMissingStreets] = useState(false);
+    const [streetAttempt, retryStreets] = useReducer((n: number) => n + 1, 0);
     const streetEvents = useMemo(
         () => ({
             load() {
@@ -599,10 +600,11 @@ export function GameMap({
     const wholeShown = useRef(true);
 
     useEffect(() => {
-        // Without a zoom animation, Leaflet clears every tile on "viewprereset"
-        // and leaves the map blank until the next zoom's streets load.
-        map?.off("viewprereset");
-    }, [map]);
+        // Keep the old streets visible until their replacements load.
+        const layer = streets.current;
+        const clear = layer?.getEvents?.().viewprereset;
+        if (layer && clear) map?.off("viewprereset", clear, layer);
+    }, [map, streetAttempt]);
 
     const showWhole = useCallback(
         (target: L.Map) => {
@@ -639,6 +641,7 @@ export function GameMap({
                     showWhole={showWhole}
                 />
                 <TileLayer
+                    key={streetAttempt}
                     ref={streets}
                     eventHandlers={streetEvents}
                     url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -766,7 +769,7 @@ export function GameMap({
                 <button
                     type="button"
                     className="secondary map-retry"
-                    onClick={() => streets.current?.redraw()}
+                    onClick={retryStreets}
                 >
                     <RefreshCw aria-hidden size={16} />
                     Retry street map

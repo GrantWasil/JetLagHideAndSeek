@@ -1296,7 +1296,9 @@ test("recovers a missing street map without losing stop filters", async ({
     await expectWholeBorder(page, 0.5);
     available = true;
     await retry.click();
-    await expect(page.locator("img.leaflet-tile-loaded").first()).toBeVisible();
+    const tile = page.locator("img.leaflet-tile-loaded").first();
+    await expect(tile).toBeVisible();
+    expect(await tile.getAttribute("src")).toMatch(/\/\d+\/\d+\/\d+\.png$/);
     await expect(retry).toHaveCount(0);
     await expect(page.getByRole("radio", { name: "Small" })).toBeChecked();
     expect(await stopCount(page)).toBe(31);
