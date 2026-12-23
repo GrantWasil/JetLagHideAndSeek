@@ -29,7 +29,10 @@ export interface Suggested {
     stopIds: ReadonlySet<string>;
     addedIds: ReadonlySet<string>;
     madeFor: Record<Basis, string>;
-    before: Pick<Draft, "routeIds" | "excludedStopIds" | "startStopId">;
+    before: Pick<
+        Draft,
+        "border" | "routeIds" | "excludedStopIds" | "startStopId"
+    >;
 }
 
 const BASES = [
@@ -76,6 +79,7 @@ export interface SuggestAction {
     stopIds: readonly string[];
     routeIds: readonly string[];
     startStopId?: string;
+    border?: EditableBorder;
 }
 
 export function denverToday(timeZone: string, now = new Date()): string {
@@ -324,8 +328,19 @@ export function reduceSetup(
             return edit({ hidingMinutes: action.value });
         case "radiusMiles":
             return edit({ radiusMiles: action.value });
-        case "boundary":
-            return edit({ border: action.border });
+        case "boundary": {
+            const { border } = action;
+            const { suggested } = draft;
+            if (sameRing(border.ring, draft.border.ring))
+                return edit({ border });
+            return edit({
+                border,
+                suggested: suggested && {
+                    ...suggested,
+                    before: { ...suggested.before, border },
+                },
+            });
+        }
         case "routes":
             return edit({
                 routeIds: toggle(draft.routeIds, action.ids, action.on),
@@ -361,8 +376,10 @@ export function reduceSetup(
         }
         case "suggest": {
             const routeIds = toggle(draft.routeIds, action.routeIds, true);
-            const startStopId = action.startStopId ?? draft.startStopId;
+            const { startStopId = draft.startStopId, border = draft.border } =
+                action;
             return edit({
+                border,
                 routeIds,
                 startStopId,
                 suggested: {
@@ -370,9 +387,10 @@ export function reduceSetup(
                     addedIds: draft.suggested?.addedIds ?? new Set(),
                     madeFor: suggestionBasis({
                         ...state,
-                        draft: { ...draft, routeIds, startStopId },
+                        draft: { ...draft, border, routeIds, startStopId },
                     }),
                     before: draft.suggested?.before ?? {
+                        border: draft.border,
                         routeIds: draft.routeIds,
                         excludedStopIds: draft.excludedStopIds,
                         startStopId: draft.startStopId,

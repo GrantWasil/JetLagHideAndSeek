@@ -1,5 +1,9 @@
-import { type Setup, type Size, SIZE_GUIDANCE } from "@/live/board";
-import { borderFromRing } from "@/live/setup/border";
+import { type Ring, type Setup, type Size, SIZE_GUIDANCE } from "@/live/board";
+import {
+    borderFromRing,
+    closeRing,
+    type EditableBorder,
+} from "@/live/setup/border";
 import {
     fieldErrors,
     formatDate,
@@ -9,11 +13,28 @@ import {
     stopsInside,
     suggestionChanges,
 } from "@/live/setup/draft";
-import type { Start, SuggestHours, Suggestion } from "@/live/setup/suggest";
-import type { SuggestReply, SuggestRequest } from "@/live/setup/suggest-worker";
-import { type Catalog, serviceDay } from "@/live/transit";
+import {
+    loadSnapRoads,
+    METERS_PER_DEGREE,
+    type Road,
+} from "@/live/setup/roads";
+import type { Found, PostedBorder } from "@/live/setup/start-plan";
+import type { Start, SuggestHours } from "@/live/setup/suggest";
+import type {
+    SuggestMessage,
+    SuggestReply,
+    SuggestRequest,
+} from "@/live/setup/suggest-worker";
+import { type Catalog, type DayStop, serviceDay } from "@/live/transit";
+
+const METERS_PER_MILE = 1609.344;
+const PLAN_LIMIT: Record<Size, number> = { small: 45, medium: 150 };
+
+/** Picks stops inside the current border, or plans a new border from the start. */
+export type SuggestMode = "inside" | "fromStart";
 
 export interface SuggestForm {
+    mode: SuggestMode;
     size: Size;
     limit: string;
     start: Start["kind"];
@@ -28,11 +49,18 @@ export type SuggestPlan =
     | { ok: true; request: SuggestRequest; routeIds: string[]; kept: number }
     | { ok: false; text: string; field?: SuggestField };
 
-export function suggestForm(size: Size): SuggestForm {
+export function suggestForm(
+    size: Size,
+    mode: SuggestMode = "inside",
+): SuggestForm {
+    const planning = mode === "fromStart";
     return {
+        mode,
         size,
-        limit: String(SIZE_GUIDANCE[size].stops[1]),
-        start: "varied",
+        limit: String(
+            planning ? PLAN_LIMIT[size] : SIZE_GUIDANCE[size].stops[1],
+        ),
+        start: planning ? "fixed" : "varied",
         startId: null,
         time: "10:00",
         chosenRoutesOnly: false,
@@ -63,6 +91,23 @@ const validHours = ({ startMinute, endMinute }: SuggestHours) =>
     startMinute >= 0 &&
     startMinute < endMinute &&
     endMinute <= 24 * 60;
+
+/** Holds every stop's whole zone, so a search without a border clips none. */
+function boxAround(stops: readonly DayStop[], radiusMiles: number): Ring {
+    const lats = stops.map(({ lat }) => lat);
+    const lngs = stops.map(({ lng }) => lng);
+    const height = (radiusMiles * METERS_PER_MILE) / METERS_PER_DEGREE;
+    const north = Math.max(...lats) + height;
+    const south = Math.min(...lats) - height;
+    const width = height / Math.cos((north * Math.PI) / 180);
+    const [west, east] = [Math.min(...lngs) - width, Math.max(...lngs) + width];
+    return closeRing([
+        [west, south],
+        [east, south],
+        [east, north],
+        [west, north],
+    ]);
+}
 
 export function planSuggestion(
     catalog: Catalog,
@@ -106,7 +151,11 @@ export function planSuggestion(
         start = { kind: "fixed", stop, departureMinutes };
     }
 
-    const pool = stopsInside(day.stops, boundary).filter(
+    const planning = form.mode === "fromStart";
+    const inside = planning ? "" : " inside the border";
+    const pool = (
+        planning ? day.stops : stopsInside(day.stops, boundary)
+    ).filter(
         (stop) =>
             !draft.excludedStopIds.has(stop.id) &&
             (!form.chosenRoutesOnly ||
@@ -115,8 +164,8 @@ export function planSuggestion(
     if (!pool.length)
         return problem(
             form.chosenRoutesOnly
-                ? "Your selected routes have no stops to suggest inside the border."
-                : "No RTD stops to suggest inside the border on this date.",
+                ? `Your selected routes have no stops to suggest${inside}.`
+                : `No RTD stops to suggest${inside} on this date.`,
         );
     const added = draft.suggested?.addedIds;
     const candidates = pool.filter((stop) => !added?.has(stop.id));
@@ -141,13 +190,21 @@ export function planSuggestion(
             date,
             input: {
                 candidates,
-                boundary,
+                boundary: planning
+                    ? boxAround(candidates, radiusMiles)
+                    : boundary,
                 radiusMiles,
                 hidingMinutes,
                 limit: limit - kept,
                 start,
                 ...(hours && { hours }),
             },
+            ...(planning && {
+                outline: {
+                    size: draft.size,
+                    added: pool.filter((stop) => added?.has(stop.id)),
+                },
+            }),
         },
         routeIds: form.chosenRoutesOnly
             ? []
@@ -207,29 +264,62 @@ export function planDaySuggestion(
     };
 }
 
+/** Points the corners at `roads` again, so the editor can follow them. */
+function readBorder(
+    { ring, corners }: PostedBorder,
+    roads: readonly Road[],
+): EditableBorder {
+    return {
+        ring,
+        corners: corners.map((corner) => ({
+            at: corner.at,
+            roads: corner.roads.map((snap) => ({
+                ...snap,
+                road: roads[snap.road],
+            })),
+        })),
+    };
+}
+
 export async function findStops(
     request: SuggestRequest,
     signal: AbortSignal,
-): Promise<Suggestion> {
+): Promise<Found> {
+    signal.throwIfAborted();
+    const roads = request.outline
+        ? await loadSnapRoads("roads").catch(() => [])
+        : [];
     signal.throwIfAborted();
     const worker = new Worker(new URL("./suggest-worker.ts", import.meta.url), {
         type: "module",
     });
     let timeout: number | undefined;
     try {
-        return await new Promise<Suggestion>((resolve, reject) => {
-            timeout = window.setTimeout(
-                () => reject(new Error("Timetable timeout")),
-                30_000,
-            );
-            signal.addEventListener("abort", reject, { once: true });
-            worker.onerror = worker.onmessageerror = reject;
-            worker.onmessage = ({ data }: MessageEvent<SuggestReply>) =>
-                data === "unavailable"
-                    ? reject(new Error(data))
-                    : resolve(data);
-            worker.postMessage(request);
-        });
+        const { proposal, ...found } = await new Promise<Found<PostedBorder>>(
+            (resolve, reject) => {
+                timeout = window.setTimeout(
+                    () => reject(new Error("Timetable timeout")),
+                    30_000,
+                );
+                signal.addEventListener("abort", reject, { once: true });
+                worker.onerror = worker.onmessageerror = reject;
+                worker.onmessage = ({ data }: MessageEvent<SuggestReply>) =>
+                    data === "unavailable"
+                        ? reject(new Error(data))
+                        : resolve(data);
+                const message: SuggestMessage = { ...request, roads };
+                worker.postMessage(message);
+            },
+        );
+        return {
+            ...found,
+            ...(proposal && {
+                proposal: {
+                    ...proposal,
+                    border: readBorder(proposal.border, roads),
+                },
+            }),
+        };
     } finally {
         window.clearTimeout(timeout);
         worker.terminate();
