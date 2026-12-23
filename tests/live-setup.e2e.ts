@@ -11,7 +11,7 @@ import {
     starterSetup,
 } from "@/live/board";
 import { createPlan } from "@/live/plan";
-import { formatArea } from "@/live/setup/draft";
+import { formatArea, stopsInside } from "@/live/setup/draft";
 import { parseCatalog, serviceDay } from "@/live/transit";
 
 import {
@@ -2037,7 +2037,48 @@ const confirmation = (page: Page) => page.getByRole("alertdialog");
 const dayReview = (page: Page) =>
     page.getByRole("dialog", { name: "Review each day" });
 const servicePanel = (page: Page) =>
-    page.getByRole("dialog", { name: /service/i });
+    page.getByRole("dialog", { name: "Check service" });
+const lineRow = (page: Page, code: string) =>
+    servicePanel(page)
+        .getByRole("list", { name: "Lines by frequency" })
+        .getByRole("button", { name: new RegExp(`^${code} `) });
+
+/** Codes of the lines the catalog has inside the Medium border that day. */
+function mediumLines(date: string): string[] {
+    const inside = stopsInside(
+        serviceDay(catalog, date).stops,
+        MEDIUM_BOUNDARY,
+    );
+    const routeIds = new Set(inside.flatMap((stop) => stop.routeIds));
+    return [...routeIds].map((id) => catalog.routeById.get(id)!.code).sort();
+}
+
+/** Closing a layer can move focus twice, so this checks where it stays. */
+async function expectFocusStays(page: Page, locator: Locator) {
+    await page.waitForTimeout(250);
+    await expect(locator).toBeFocused();
+}
+
+/** Leaves the panel on its Lines view. */
+async function expectService(
+    page: Page,
+    { date, when, stops }: { date: string; when: string; stops: number },
+) {
+    const panel = servicePanel(page);
+    await expect(panel.getByRole("heading", { level: 1 })).toBeFocused();
+    await expect(panel).toHaveAccessibleDescription(when);
+    await expect(lineRow(page, "W")).toBeVisible({ timeout: 20_000 });
+    const codes = await panel.locator(".service-badge").allTextContents();
+    expect(codes.sort()).toEqual(mediumLines(date));
+
+    await panel.getByRole("tab", { name: "Reach" }).click();
+    const reach = panel.getByRole("tabpanel", { name: "Reach" });
+    await reach.getByText("How we count").click();
+    await expect(
+        reach.getByText(`the same ${stops} hiding stops`),
+    ).toBeVisible();
+    await panel.getByRole("tab", { name: "Lines" }).click();
+}
 
 async function addSunday(page: Page) {
     await page.getByLabel("Game date").fill(SATURDAY);
@@ -2319,27 +2360,58 @@ test("moves the day's start only when stops for a new leaving time are used", as
 
 test("checks service from setup, a preview and a day's review without losing anything", async ({
     page,
+    hasTouch,
 }) => {
+    const press = (button: Locator) =>
+        hasTouch ? button.tap() : button.click();
     await open(page);
     await addSunday(page);
     const check = page.getByRole("button", { name: "Check service" });
-    const close = servicePanel(page).getByRole("button", { name: /Close/ });
+    const panel = servicePanel(page);
+    const close = panel.getByRole("button", { name: "Close service check" });
+    const lineTitle = panel.getByRole("heading", { name: /^W Line/ });
+    const saturday = "Sat, Jan 2 · 10 AM to 5 PM · 60 min to hide";
 
     const starter = await stopCount(page);
-    await check.click();
-    await expect(servicePanel(page)).toContainText(`${SATURDAY} · ${starter}`);
-    await close.click();
-    await expect(check).toBeFocused();
+    await press(check);
+    await expectService(page, {
+        date: SATURDAY,
+        when: saturday,
+        stops: starter,
+    });
+    await panel.getByRole("tab", { name: "Reach" }).click();
+    await panel.getByLabel("Search starts").fill("Union Station");
+    await panel
+        .getByRole("list", { name: "Matching starts" })
+        .getByRole("button", { name: /Rail/ })
+        .first()
+        .click();
+    await expect(
+        panel.getByRole("group", { name: /^Hiding stops in reach/ }),
+    ).toContainText(new RegExp(`of ${starter}(?!\\d)`), { timeout: 20_000 });
+    await press(close);
+    await expect(panel).toHaveCount(0);
+    await expectFocusStays(page, check);
+    await expect(setStart(page)).toBeVisible();
+    await expect(page.getByLabel("Game date")).toHaveValue(SATURDAY);
+    await expect(page.getByLabel("Day 2 date")).toHaveValue(SUNDAY);
+    expect(await stopCount(page)).toBe(starter);
 
     await page.getByRole("button", { name: "Suggest stops" }).click();
     await page.getByLabel("Stop limit").fill("300");
     await findStops(page);
     const found = await stopCount(page);
-    await check.click();
-    await expect(servicePanel(page)).toContainText(`${SATURDAY} · ${found}`);
+    expect(found).not.toBe(starter);
+    await press(check);
+    await expectService(page, { date: SATURDAY, when: saturday, stops: found });
+    await lineRow(page, "W").click();
+    await expect(lineTitle).toBeFocused();
     await page.keyboard.press("Escape");
-    await close.click();
-    await expect(check).toBeFocused();
+    await expect(lineTitle).toHaveCount(0);
+    await expect(lineRow(page, "W")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expectFocusStays(page, check);
     expect(await stopCount(page)).toBe(found);
     await expect(page.locator(".map-badge")).toHaveText("Preview");
     await page.getByRole("button", { name: "Use these stops" }).click();
@@ -2347,11 +2419,21 @@ test("checks service from setup, a preview and a day's review without losing any
     await createGame(page).click();
     await expect(dayReview(page)).toContainText("Day 2 of 2");
     const sunday = await reviewedStops(page);
-    await check.click();
-    await expect(servicePanel(page).last()).toContainText(
-        `${SUNDAY} · ${sunday}`,
-    );
-    await close.click();
+    await press(check);
+    await expectService(page, {
+        date: SUNDAY,
+        when: "Sun, Jan 3 · 10 AM to 5 PM · 60 min to hide",
+        stops: sunday,
+    });
+    await lineRow(page, "W").click();
+    await expect(lineTitle).toBeFocused();
+    await page.goBack();
+    await expect(lineTitle).toHaveCount(0);
+    await expect(lineRow(page, "W")).toBeFocused();
+    await press(close);
+    await expect(panel).toHaveCount(0);
+    await expectFocusStays(page, check);
+    await expect(dayReview(page)).toContainText("Day 2 of 2");
     expect(await reviewedStops(page)).toBe(sunday);
     expect(await requests(page)).toEqual([]);
 });

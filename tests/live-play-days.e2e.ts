@@ -1,6 +1,11 @@
-import { expect, type Page, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+import { SMALL_BOUNDARY } from "@/live/board";
 import type { CommandBody } from "@/live/screen";
+import { stopsInside } from "@/live/setup/draft";
+import { parseCatalog, serviceDay } from "@/live/transit";
 
 const TILE = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN48/4TAAWYAs6Ajxp/AAAAAElFTkSuQmCC",
@@ -67,6 +72,30 @@ const startDay = (page: Page) => page.getByLabel("Play day", { exact: true });
 const days = (page: Page) => page.getByRole("region", { name: "Play days" });
 const review = (page: Page) =>
     page.getByRole("dialog", { name: "Review this day" });
+
+/** Codes of the lines the catalog has inside the Small border that day. */
+function smallLines(date: string): string[] {
+    const catalog = parseCatalog(
+        JSON.parse(
+            readFileSync(
+                new URL(
+                    "../public-live/live/denver-transit.json",
+                    import.meta.url,
+                ),
+                "utf8",
+            ),
+        ),
+    );
+    const inside = stopsInside(serviceDay(catalog, date).stops, SMALL_BOUNDARY);
+    const routeIds = new Set(inside.flatMap((stop) => stop.routeIds));
+    return [...routeIds].map((id) => catalog.routeById.get(id)!.code).sort();
+}
+
+/** Closing a layer can move focus twice, so this checks where it stays. */
+async function expectFocusStays(page: Page, locator: Locator) {
+    await page.waitForTimeout(250);
+    await expect(locator).toBeFocused();
+}
 
 /** Clicks for real, so a layer above the confirmation fails the test. */
 async function confirm(page: Page, title: string, verb: string) {
@@ -333,7 +362,10 @@ for (const team of ["a", "b"] as const) {
 
 test("adding a day recovers from a failed schedule, checks the date, and saves once", async ({
     page,
+    hasTouch,
 }) => {
+    const press = (button: Locator) =>
+        hasTouch ? button.tap() : button.click();
     await open(page, { team: "b", start: UNION });
     let schedules = 0;
     let fail = true;
@@ -373,10 +405,40 @@ test("adding a day recovers from a failed schedule, checks the date, and saves o
     await expect(review(page)).toContainText("Mon, Jan 4");
     await expect(review(page)).toContainText("10 AM – midnight");
     await expect(review(page)).toContainText(`${MON_STOPS} stops`);
-    await review(page).getByRole("button", { name: "Check service" }).click();
-    const service = page.getByRole("dialog", { name: "Service test double" });
-    await expect(service).toContainText("2027-01-04 · 2305");
-    await service.getByRole("button", { name: "Close" }).click();
+    expect(schedules).toBe(2);
+
+    const check = review(page).getByRole("button", { name: "Check service" });
+    await press(check);
+    const service = page.getByRole("dialog", { name: "Check service" });
+    await expect(service.getByRole("heading", { level: 1 })).toBeFocused();
+    await expect(service).toHaveAccessibleDescription(
+        "Mon, Jan 4 · 10 AM to midnight · 30 min to hide",
+    );
+    const lineW = service
+        .getByRole("list", { name: "Lines by frequency" })
+        .getByRole("button", { name: /^W / });
+    await expect(lineW).toBeVisible({ timeout: 20_000 });
+    const codes = await service.locator(".service-badge").allTextContents();
+    expect(codes.sort()).toEqual(smallLines("2027-01-04"));
+    await lineW.click();
+    const lineTitle = service.getByRole("heading", { name: /^W Line/ });
+    await expect(lineTitle).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(lineTitle).toHaveCount(0);
+    await expect(lineW).toBeFocused();
+    await service.getByRole("tab", { name: "Reach" }).click();
+    await expect(
+        service.getByRole("tabpanel", { name: "Reach" }),
+    ).toContainText(/Leaving the meeting point\s*Union Station/);
+    await expect(
+        service.getByRole("group", { name: /^Hiding stops in reach/ }),
+    ).toContainText(new RegExp(`of ${MON_STOPS}(?!\\d)`), { timeout: 20_000 });
+    await press(service.getByRole("button", { name: "Close service check" }));
+    await expect(service).toHaveCount(0);
+    await expectFocusStays(page, check);
+    await expect(review(page)).toContainText(`${MON_STOPS} stops`);
+    // The service check reads the schedule itself. Nothing after it does.
+    const afterCheck = schedules;
     await review(page).getByRole("button", { name: "Review change" }).click();
 
     const dialog = confirmation(page);
@@ -405,7 +467,7 @@ test("adding a day recovers from a failed schedule, checks the date, and saves o
             feedVersion: plan?.template.feedVersion,
         },
     ]);
-    expect(schedules).toBe(2);
+    expect(schedules).toBe(afterCheck);
 });
 
 test("changing a suggested day reviews fresh stops and saves exactly those", async ({
