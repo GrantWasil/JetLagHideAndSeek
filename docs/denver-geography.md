@@ -42,7 +42,7 @@ The estimate follows these rules.
 - The hider rides up to three vehicles. Every trip in the schedule counts, including trips on unselected lines and outside the border.
 - The first stop is within 450 m of the start, and the hider arrives 45 seconds before departure. Transfers can cover up to 300 m between separate stops or connect any two platforms that RTD groups at one station. This includes the walk between light rail and the A Line at [Union Station](https://www.rtd-denver.com/open-records/reports-and-policies/facts-and-figures/denver-union-station). Allow 90 seconds plus the estimated walk for each change of vehicle, even within a station.
 - Walking time uses the straight-line distance times 1.23 at 1.25 m/s. It ignores the street layout, so a river, rail yard or highway can make the real walk longer.
-- A stop counts when a vehicle is scheduled to drop off there by the deadline. A stop within walking distance doesn't count unless a vehicle also reaches it in time.
+- By default, Reach counts a stop when a vehicle is scheduled to drop off there by the deadline. An optional [final run](../src/live/setup/final-run.ts) adds destinations after that last ride. The planner skips trips entirely on foot.
 - Delays, cancellations and detours are not included. A transfer that works on the schedule can fail when the first vehicle runs late.
 - Trips after midnight belong to the date they started on. A search that starts before 4 a.m. includes the previous date's last trips. The last one in this schedule ends at 3:09 a.m.
 - A search includes the next date's trips when the hiding time after its latest departure can run past midnight.
@@ -117,7 +117,11 @@ The shade runs from red at one pickup an hour or less through ocher at two to gr
 
 Reach takes one start and a list of hiding stops, such as the reviewed list for a date. It repeats the [travel estimate](#travel-times) for a departure at every whole minute of the hours. The first minute counts and the end time doesn't, so 10 a.m. to noon has 120 departures. Each departure gets the full hiding time, including the last. The hider can ride any RTD line, including lines the host didn't select.
 
-A query with a start returns only a `profile`, and one without a start returns only line frequency. The `profile` holds the stops that each departure reaches and the number of departures that reach each stop. `reachAt` lists the stops for one departure. A stop is within reach throughout the hours only if every departure reaches it.
+For a start, the service worker returns a `profile` of scheduled drop-offs and a `finalRunProfile` that includes a run after a ride. A query without a start returns line frequency. Each profile holds the stops that each departure reaches and the number of departures that reach each stop. `reachAt` lists the stops for one departure. A stop is within reach throughout the hours only if every departure reaches it.
+
+The run can start at any reachable drop-off in the day's catalog, including one outside the border. The planner multiplies straight-line miles by 1.23, skips paths over half a mile and rounds up to the next second at 12 minutes per mile. It adds the run time to the scheduled arrival and counts a finish exactly at the deadline. Runs never lead to another ride or run. The estimate doesn't test for street crossings or change the approved list.
+
+For example, take the 30-minute clock from Union Station at 10:26 a.m. on December 22, 2026. The schedule gets a hider to Federal Blvd & W 70th Ave in 26 minutes 50 seconds. The estimated run to Westminster Station takes 2 minutes 27 seconds, leaving 43 seconds. Start one minute earlier and the same bus misses the deadline by 17 seconds.
 
 On December 26, 2026, the Medium border has 5,586 stops with a scheduled drop-off. From Union Station between 10 a.m. and noon, 683 of them are within 60 minutes at all 120 departures, and 1,256 are never within reach. A check every five minutes would miss some gaps. It finds 784 stops within reach every time, but 101 of those are out of reach for at least one departure.
 

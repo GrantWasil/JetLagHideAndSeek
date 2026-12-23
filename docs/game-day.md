@@ -55,6 +55,10 @@ Tap a stop on the map, then **Use as start**. To search by name, tap **Set start
 
 The start can be outside the border or excluded. Hiders can only lock a stop in the game. Their lock stays private and the star stays at the meeting point.
 
+**Agree on travel before you play.** One Denver house rule lets both teams ride, board, change lines and get off anywhere on RTD. A hider can get off at an unlisted stop and run to a listed one. Reach the listed stop itself before time runs out, then tap **I'm here**. Being somewhere in its circle isn't enough.
+
+If you want the same start each round, meet back at the star before starting the next timer. Allow time for the trip back. The app keeps the star in place when you swap roles.
+
 ### Draw the border along roads
 
 Go to **Border** and tap **Draw border**. You can turn on **Heatmap** first to compare RTD service across the region during your first day's hours. Green shows frequent pickups and red shows sparse pickups. Tap **Best line** for the color key and how the app counts pickups.
@@ -90,7 +94,7 @@ By default, the planner considers all active RTD stops inside your border and sk
 3. Check the preview. With **Different starts**, each stop needs to work for at least one sampled trip. Open the list of trips to see the starting places, departure times and counts, fewest first. If your start has few options, try **One start** with your actual departure time.
 4. Tap **Use these stops**. You can still add or exclude stops, or **Suggest again** after a change. **Undo** restores the earlier routes, stops, start and start time.
 
-The planner estimates walking and allows up to two transfers. It counts a stop when a vehicle can drop you there by the deadline. Check for delays and hard crossings.
+The planner tries up to two transfers, including changes between bus and rail. Check the walk between platforms and leave time for delays.
 
 ### Check service
 
@@ -102,7 +106,9 @@ See which stops hiders can count on during your hours. Tap **Check service** on 
 
 Here's one to try on the Medium map for Saturday, December 26, 2026, from 10 a.m. to noon. W trains run every 15 minutes each way at Lakewood-Wadsworth. West of Federal Center, they run every 30. Say hiders leave Union Station with 60 minutes to hide. Lakewood-Wadsworth is in reach at all 120 departure minutes. Red Rocks College is in reach at 80 of them.
 
-The stops in your game are where hiders can finish. They can ride any RTD line to get there, even one you left out.
+In **Reach**, turn on **Add a final run** to see what changes if you get off nearby. Select a departure minute and look for **Only with a run**. Turn it off to compare scheduled drop-offs at the same minute. Both views use the same hiding list.
+
+The estimate allows one run after a ride, up to half a mile at 12 minutes a mile. It adds 23% to the straight-line distance. Check for barriers such as tracks or a river. The app doesn't trace a path or enforce a running limit.
 
 These are scheduled times with estimated walks. Delays, closures and detours aren't included, so check [service alerts](https://www.rtd-denver.com/service-alerts) before you leave.
 
