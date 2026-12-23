@@ -510,7 +510,11 @@ export class Game extends DurableObject<Env> {
                 rows.map(async ({ device_id, endpoint, p256dh, auth }) => {
                     const result = await sendPush(
                         push,
-                        { endpoint, keys: { p256dh, auth } },
+                        {
+                            deviceId: device_id,
+                            endpoint,
+                            keys: { p256dh, auth },
+                        },
                         notice,
                     );
                     if (result === "expired") {

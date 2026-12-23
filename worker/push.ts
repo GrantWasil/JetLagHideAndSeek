@@ -92,6 +92,10 @@ const pushSubscriptionSchema = z.object({
 
 export type StoredPushSubscription = z.output<typeof pushSubscriptionSchema>;
 
+export interface PushTarget extends StoredPushSubscription {
+    readonly deviceId?: string;
+}
+
 export function parsePushSubscription(
     input: unknown,
 ): StoredPushSubscription | null {
@@ -190,7 +194,7 @@ export async function generateVapidKeys(): Promise<{
 
 export async function sendPush(
     config: PushConfig,
-    subscription: StoredPushSubscription,
+    { deviceId, ...subscription }: PushTarget,
     notice: PushNotice,
     fetcher: PushFetch = fetch,
 ): Promise<PushResult> {
@@ -198,7 +202,10 @@ export async function sendPush(
     try {
         const request = await buildPushPayload(
             {
-                data: { title: PUSH_NOTICES[notice] },
+                data: {
+                    title: PUSH_NOTICES[notice],
+                    ...(deviceId && { deviceId }),
+                },
                 options: { ttl: PUSH_TTL_SECONDS, urgency: "high" },
             },
             { ...subscription, expirationTime: null },
