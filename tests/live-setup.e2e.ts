@@ -3572,8 +3572,15 @@ test("shades the ground green to red by scheduled pickups, only inside the borde
     expect(await shadeAt(page, OUTSIDE_AT_FLATIRON)).toBe("clear");
     await shot(page, "heatmap-border");
 
+    const heatSize = () =>
+        heatCanvas(page).evaluate((canvas: HTMLCanvasElement) => [
+            canvas.width,
+            canvas.height,
+        ]);
+    const previousSize = await heatSize();
     const { width, height } = page.viewportSize()!;
     await page.setViewportSize({ width: height, height: width });
+    await expect.poll(heatSize).not.toEqual(previousSize);
     await expect.poll(() => shadeAt(page, gate)).toBe("green");
     expect(await shadeAt(page, OUTSIDE_AT_FLATIRON)).toBe("clear");
 
