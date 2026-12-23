@@ -12,3 +12,49 @@
 .day-fields__hours > .error {
     grid-column: 1 / -1;
 }
+
+/* No z-index. The service view and the confirmation open later and cover this. */
+.day-review {
+    position: fixed;
+    inset: 0;
+}
+
+.day-review:focus,
+.day-review h2:focus {
+    outline: none;
+}
+
+.day-review .panel-head {
+    align-items: center;
+    padding-bottom: 8px;
+}
+
+.day-review .panel-head h2 {
+    font-size: 1.125rem;
+    line-height: 1.3;
+}
+
+.day-review__hours {
+    color: var(--muted);
+    font:
+        600 0.9375rem system-ui,
+        -apple-system,
+        "Segoe UI",
+        Roboto,
+        sans-serif;
+    white-space: nowrap;
+}
+
+.day-review .summary__count:not(:empty) {
+    min-height: 1.75rem;
+}
+
+.day-review__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+.day-review__more {
+    margin-top: 12px;
+}
