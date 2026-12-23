@@ -2698,6 +2698,33 @@ test("suggestions that arrive while the map still flies to a stop show the whole
     await expectWholeBorder(page);
 });
 
+test("suggestions that arrive during a pinch show the whole board once the fingers lift", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+    const whole = await streetView(page);
+    const { x, y } = await center(page.locator(".game-map"));
+    const pinch = (type: string, reaches: number[]) =>
+        page.locator(".game-map__leaflet").evaluate(
+            (map, { type, x, y, reaches }) => {
+                const touches = reaches.map((reach) => ({
+                    clientX: x + reach,
+                    clientY: y,
+                }));
+                const event = new Event(type, { bubbles: true });
+                map.dispatchEvent(Object.assign(event, { touches }));
+            },
+            { type, x, y, reaches },
+        );
+    await pinch("touchstart", [-20, 20]);
+    await pinch("touchmove", [-80, 80]);
+    expect((await streetView(page)).zoom).toBeGreaterThan(whole.zoom + 1.5);
+    await findStops(page);
+    await pinch("touchend", []);
+    await expectWholeBorder(page);
+});
+
 test("fits the whole border on phones held either way", async ({ page }) => {
     await open(page);
     for (const size of ["Small", "Medium"]) {
