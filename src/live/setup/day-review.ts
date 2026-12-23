@@ -49,15 +49,25 @@ export type ReviewAction =
 
 const blocked = (text: string): DayStage => ({ status: "blocked", text });
 
-function dateIssue({ catalog, template }: ReviewGame, date: string) {
+function dateIssue(
+    { catalog, template, suggestion }: ReviewGame,
+    date: string,
+) {
     if (dateProblem(catalog, date))
         return `The RTD schedule here covers ${formatDate(catalog.validFrom)} to ${formatDate(catalog.validTo)}. Choose a date in that range.`;
+    if (
+        (!suggestion || suggestion.chosenRoutesOnly) &&
+        !template.routeIds.some((id) => catalog.routeById.has(id))
+    )
+        return "None of your chosen lines are in the RTD schedule. Create a new game with different lines.";
     const { startStopId } = template;
+    if (!startStopId) return null;
     const running = serviceDay(catalog, date).stops;
-    if (!startStopId || running.some((stop) => stop.id === startStopId))
-        return null;
+    if (running.some((stop) => stop.id === startStopId)) return null;
     const start = catalog.stops.find((stop) => stop.id === startStopId);
-    return `${start?.name ?? "The start"} has no service on ${formatDate(date)}. Choose another date.`;
+    if (!start)
+        return "Your meeting stop is no longer in the RTD schedule. Create a new game with another meeting stop.";
+    return `${start.name} has no service on ${formatDate(date)}. Choose another date.`;
 }
 
 function boardIssue(issues: Issue[], date: string): string {

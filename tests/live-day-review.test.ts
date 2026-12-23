@@ -340,8 +340,29 @@ describe("dates that can't be played", () => {
         ({ id }) => !sundayRoutes.has(id),
     );
 
+    test("an all-lines search can use replacements for retired lines", () => {
+        const session = review({
+            days: [on(SATURDAY)],
+            template: { ...template, routeIds: ["retired"] },
+            suggestion: VARIED,
+        });
+        expect(session.state.stage.status).toBe("searching");
+    });
+
     test.each<[string, string, Partial<Setup>, RegExp]>([
         ["a date past the schedule", "2027-06-01", {}, /schedule here covers/],
+        [
+            "a meeting stop gone from every date",
+            SATURDAY,
+            { startStopId: "retired" },
+            /new game.*meeting stop/i,
+        ],
+        [
+            "chosen lines gone from every date",
+            SATURDAY,
+            { routeIds: ["retired"] },
+            /new game.*lines/i,
+        ],
         [
             "a start without service",
             SUNDAY,
