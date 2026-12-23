@@ -262,7 +262,7 @@ describe("runs after the published RTD schedule", () => {
         expect(
             groups(AT_10_26, reachedByRun(rides, withRuns, AT_10_26)),
         ).toEqual([
-            ["Reached", 260],
+            ["By ride", 260],
             ["Only with a run", 457],
             ["Missed", 1600],
         ]);

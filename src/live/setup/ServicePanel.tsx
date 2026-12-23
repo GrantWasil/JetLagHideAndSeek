@@ -286,7 +286,6 @@ export function ServicePanel({
                 : reach,
         [profile, departure, reach],
     );
-    const drawnReach = useDeferredValue(shownReach);
     const runIds = useMemo(
         () =>
             profiles && finalRun && departure !== null
@@ -303,6 +302,7 @@ export function ServicePanel({
         () => (shownReach ? stopsByReach(byName, shownReach, runIds) : []),
         [byName, shownReach, runIds],
     );
+    const drawnReach = useDeferredValue(reachGroups);
 
     const catalogStops = useMemo(
         () => new Map<string, Place>(catalog.stops.map((s) => [s.id, s])),
@@ -512,10 +512,7 @@ export function ServicePanel({
                                     </>
                                 ) : (
                                     <>
-                                        <ReachLayer
-                                            stops={hidingStops}
-                                            reach={drawnReach}
-                                        />
+                                        <ReachLayer groups={drawnReach} />
                                         <TapStop
                                             stops={hidingStops}
                                             onStop={locateReach}

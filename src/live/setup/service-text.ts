@@ -97,7 +97,7 @@ export function otherWay({ slower, other }: StopRow): string | undefined {
 const [every, some, none] = reachBands;
 const reachGroups = [
     every,
-    { label: "Run", color: every.color },
+    { label: "Run", color: "#1d5fd6" },
     some,
     none,
 ] as const;
@@ -133,7 +133,8 @@ export function stopsByReach(
         runIds.has(stop.id) ? "Run" : reachBand(hits(stop), total).label;
     const titles = total === 1 ? AT_ONE_TIME : ACROSS_TIMES;
     return reachGroups.flatMap(({ label, color }) => {
-        const title = titles[label];
+        const title =
+            label === "Every" && runIds.size ? "By ride" : titles[label];
         const items = stops
             .filter((stop) => labelOf(stop) === label)
             .sort((a, b) => hits(b) - hits(a));

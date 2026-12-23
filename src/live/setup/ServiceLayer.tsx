@@ -10,11 +10,9 @@ import {
     frequencyBand,
     insideBorder,
     leastFrequentByStop,
-    reachBand,
-    type ReachTally,
 } from "@/live/setup/service-map";
+import type { ReachGroup } from "@/live/setup/service-text";
 import { INK } from "@/live/stop-tiles";
-import type { TransitStop } from "@/live/transit";
 
 const MUTED = "0.25";
 const LINE_WEIGHT = 4;
@@ -178,28 +176,16 @@ export function FrequencyLayer({
     return null;
 }
 
-export function ReachLayer({
-    stops,
-    reach,
-}: {
-    stops: readonly TransitStop[];
-    reach?: ReachTally;
-}) {
-    const dots = useMemo(() => {
-        if (!reach) return [];
-        return stops
-            .map(({ id, lat, lng }) => ({
-                lat,
-                lng,
-                hits: reach.hits.get(id) ?? 0,
-            }))
-            .sort((a, b) => a.hits - b.hits)
-            .map(({ lat, lng, hits }) => ({
-                lat,
-                lng,
-                color: reachBand(hits, reach.total).color,
-            }));
-    }, [stops, reach]);
+export function ReachLayer({ groups }: { groups: readonly ReachGroup[] }) {
+    const dots = useMemo(
+        () =>
+            groups
+                .flatMap(({ items, color }) =>
+                    items.map(({ lat, lng }) => ({ lat, lng, color })),
+                )
+                .reverse(),
+        [groups],
+    );
     useDots(dots);
     return null;
 }

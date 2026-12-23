@@ -464,7 +464,7 @@ This read-only view opens from setup, from a suggestion preview, or from a day's
 - **One line.** Tap a row or a line on the map. The line turns ink, the others fade to 25% opacity, and dots color its stops by their less frequent direction. The panel groups the stops with the least frequent first. **All lines** or one tap on the map goes back.
 - **Heatmap.** A continuous red-to-green scale shows the best one-way pickup rate near each place, clipped to the border. The key covers one, two, four and six or more pickups an hour. Separate swatches mark a single pickup, no pickups and no nearby stop. Players can search stops by name, select one on the map or browse the groups by frequency.
 - **Reach.** This tab counts departures from the start at every whole minute of the hours. The end time is left out, and each departure gets the full hiding time. The map and list show how many departures reach each hiding stop. Picking a minute shows that departure alone. A different start stays inside this view.
-- **Add a final run.** The checkbox switches the map, chart and list together while keeping the same departure and hiding stops. The text below it says how many destinations the run adds. For one departure, **Only with a run** lists those stops separately.
+- **Add a final run.** The checkbox switches the map, chart and list together while keeping the same departure and hiding stops. The text below it says how many destinations the run adds. For one departure, **Only with a run** lists those stops separately and marks them blue on the map.
 - **Limits.** **How we count** opens a short list under the results. It says that the numbers come from RTD's schedule and leave out delays and closures.
 
 ### Border editor
