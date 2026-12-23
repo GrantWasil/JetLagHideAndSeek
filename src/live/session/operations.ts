@@ -7,6 +7,7 @@ import {
 } from "@/live/api";
 import type { Preview, Setup } from "@/live/board";
 import { failureText, type GameApi } from "@/live/client";
+import type { PlayDay } from "@/live/plan";
 import {
     type Command,
     MAX_COMMAND_BYTES,
@@ -155,22 +156,65 @@ const DAY = new Intl.DateTimeFormat("en-US", {
 const plural = (count: number, word: string) =>
     `${count} ${word}${count === 1 ? "" : "s"}`;
 
+const shortDate = (date: string) => DAY.format(new Date(`${date}T12:00:00Z`));
+
+function clockTime(minute: number): string {
+    if (minute % (24 * 60) === 0) return "midnight";
+    const hour = Math.floor(minute / 60);
+    const past = minute % 60;
+    const time = `${hour % 12 || 12}${past ? `:${String(past).padStart(2, "0")}` : ""}`;
+    return `${time} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+/** What a planned game adds. `count` is missing until the schedule loads. */
+export interface PlannedReview {
+    publicName?: string;
+    days: readonly (PlayDay & { count?: number })[];
+}
+
 export function createReview(
     setup: Setup,
     preview?: Pick<Preview, "stops" | "startStop">,
+    planned?: PlannedReview,
 ): Review {
     const size = setup.size === "small" ? "Small" : "Medium";
-    const day = DAY.format(new Date(`${setup.date}T12:00:00Z`));
+    const lines = plural(setup.routeIds.length, "line");
+    const rules = `${setup.radiusMiles} mi zones\n${setup.hidingMinutes}-minute hiding period`;
+    const start = preview?.startStop
+        ? `\nStart: ${preview.startStop.name}`
+        : "";
+    const title = "Create this game?";
+    const confirm = "Create game";
+    const links = "You’ll get one invite link for each team.";
+    const star = "Both teams will see the start as a star on their maps.";
+
+    if (planned) {
+        const named = planned.publicName
+            ? `${planned.publicName}\nAnyone can see this name and whether the game is waiting, playing or between rounds. Joining takes a team link.\n\n`
+            : "";
+        const days = planned.days.map(
+            ({ date, startMinute, endMinute, count }) =>
+                `${shortDate(date)} · ${clockTime(startMinute)} – ${clockTime(endMinute)} · ${count === undefined ? "every eligible stop" : plural(count, "stop")}`,
+        );
+        const locked = setup.startStopId
+            ? `hiding time and start for both teams. ${star}`
+            : "and hiding time for both teams.";
+        return {
+            title,
+            detail: `${named}${days.join("\n")}\nTimes are Denver time.\n\n${size} · ${lines} · ${rules}${start}\n\nThis locks the border, lines, zones, ${locked} Either team can change the dates and times later. ${links}`,
+            confirm,
+        };
+    }
+
     const eligible = preview
         ? ` · ${plural(preview.stops.length, "stop")}`
         : "";
-    const start = preview?.startStop && `\nStart: ${preview.startStop.name}`;
     const locked = setup.startStopId
-        ? "border, stops and start for both teams. Both teams will see the start as a star on their maps."
+        ? `border, stops and start for both teams. ${star}`
         : "border and stops for both teams.";
     return {
-        title: "Create this game?",
-        detail: `${size} · ${day}\n${plural(setup.routeIds.length, "line")}${eligible} · ${setup.radiusMiles} mi zones\n${setup.hidingMinutes}-minute hiding period${start ?? ""}\n\nThis locks the settings, ${locked} You’ll get one invite link for each team.`,
-        confirm: "Create game",
+        title,
+        detail: `${size} · ${shortDate(setup.date)}\n${lines}${eligible} · ${rules}${start}\n\nThis locks the settings, ${locked} ${links}`,
+        confirm,
     };
 }
