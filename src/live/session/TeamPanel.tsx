@@ -18,6 +18,7 @@ export interface TeamPanelProps {
     onName: (name: string | undefined) => void;
     alerts: AlertState;
     onAlerts: (on: boolean) => void;
+    onGames: () => void;
     onJoinOther: () => void;
     onLeave: () => void;
 }
@@ -58,6 +59,14 @@ export function TeamPanel(props: TeamPanelProps) {
                                 {team} · {role}
                             </Dialog.Title>
                             <Dialog.Description className="live-muted">
+                                {view.publicName && (
+                                    <>
+                                        <bdi className="games-name">
+                                            {view.publicName}
+                                        </bdi>{" "}
+                                        ·{" "}
+                                    </>
+                                )}
                                 Round {view.roundNumber}
                             </Dialog.Description>
                         </div>
@@ -123,7 +132,24 @@ export function TeamPanel(props: TeamPanelProps) {
                                 Open your team link on each phone. In the Home
                                 Screen app, tap Join game and paste the link.
                             </p>
+                        </section>
+                        <section
+                            className="live-section"
+                            aria-labelledby="live-games-heading"
+                        >
+                            <h3 id="live-games-heading">Other games</h3>
+                            <p className="live-muted">
+                                This phone keeps this game and its alerts when
+                                you open another one.
+                            </p>
                             <div className="live-row">
+                                <button
+                                    type="button"
+                                    className="secondary"
+                                    onClick={props.onGames}
+                                >
+                                    Back to games
+                                </button>
                                 <button
                                     type="button"
                                     className="secondary"

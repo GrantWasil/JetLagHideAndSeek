@@ -1,0 +1,289 @@
+.games {
+    --games-side: max(
+        16px,
+        env(safe-area-inset-left),
+        env(safe-area-inset-right),
+        calc((100% - 34rem) / 2)
+    );
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+}
+
+.games-top {
+    flex: none;
+    padding: calc(env(safe-area-inset-top) + 10px) 0 14px;
+    background: var(--ink);
+    color: #ffffff;
+}
+
+/* The route line in the app icon runs on to both edges of the screen. */
+.games-route {
+    position: relative;
+    height: 48px;
+    padding-left: var(--games-side);
+}
+
+.games-route img {
+    display: block;
+}
+
+.games-route::before,
+.games-route::after {
+    content: "";
+    position: absolute;
+    height: 3px;
+    background: var(--sky);
+}
+
+.games-route::before {
+    top: 32.5px;
+    left: 0;
+    width: var(--games-side);
+}
+
+.games-route::after {
+    top: 24px;
+    right: 0;
+    left: calc(var(--games-side) + 48px);
+}
+
+.games-top__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 6px var(--games-side) 0;
+}
+
+.games-top h1 {
+    font-size: 1.5rem;
+    line-height: 1.2;
+}
+
+.games-top h1:focus {
+    outline: none;
+}
+
+.games-actions {
+    display: flex;
+    flex: 1 1 17rem;
+    gap: 8px;
+}
+
+.games-actions > button {
+    flex: 1;
+    white-space: nowrap;
+}
+
+.games-top .secondary {
+    background: transparent;
+    color: #ffffff;
+    border-color: var(--sky);
+}
+
+.games-top .secondary:hover {
+    background: rgb(102 205 247 / 0.14);
+}
+
+.games-top .secondary:active {
+    background: rgb(102 205 247 / 0.24);
+}
+
+.games-top button:focus-visible {
+    outline-color: #ffffff;
+}
+
+.games-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding: 16px var(--games-side) max(24px, env(safe-area-inset-bottom));
+}
+
+.games-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.games-section h2 {
+    font-size: 1.125rem;
+    line-height: 1.3;
+}
+
+.games-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.games-message {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.games-message:empty {
+    display: none;
+}
+
+.games-message p {
+    flex: 1 1 14rem;
+}
+
+.games-line {
+    --route: var(--muted);
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.games-line[data-mine] {
+    --route: var(--primary);
+}
+
+.games-line li {
+    position: relative;
+    min-width: 0;
+    padding-left: 30px;
+}
+
+.games-line li::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: -8px;
+    left: 8px;
+    width: 4px;
+    background: var(--route);
+}
+
+.games-line li:first-child::before {
+    top: 50%;
+}
+
+.games-line li:last-child::before {
+    bottom: 50%;
+}
+
+.games-line li::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - 9px);
+    left: 1px;
+    width: 18px;
+    height: 18px;
+    border: 4px solid var(--route);
+    border-radius: 50%;
+    background: var(--surface);
+}
+
+.games-line li[data-status="playing"]::after {
+    background: var(--route);
+}
+
+.games-line li[data-status="between"]::after {
+    background: radial-gradient(
+        circle,
+        var(--route) 0 2.5px,
+        var(--surface) 3px
+    );
+}
+
+.games-row {
+    appearance: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 12px;
+    width: 100%;
+    min-height: 62px;
+    padding: 8px 10px 8px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color 120ms ease-out;
+}
+
+.games-row:hover {
+    background: #eef2f6;
+}
+
+.games-row:active {
+    background: #e2e8ee;
+}
+
+.games-row__name {
+    align-self: end;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.games-row__detail {
+    grid-row: 2;
+    align-self: start;
+    color: var(--muted);
+    font-size: 0.9375rem;
+    line-height: 1.35;
+}
+
+.games-row__action {
+    grid-row: 1 / 3;
+    grid-column: 2;
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+[data-mine] .games-row__action {
+    border-color: var(--primary-line);
+    background: var(--primary-wash);
+    color: var(--primary-hover);
+}
+
+@media (min-width: 480px) {
+    .games-actions {
+        flex: none;
+    }
+}
+
+@media (max-height: 520px) {
+    .games-route {
+        display: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .games-line li::before,
+    .games-line li[data-status="playing"]::after {
+        background: CanvasText;
+    }
+}
+
+.games-name,
+.live-confirm-detail {
+    overflow-wrap: anywhere;
+}

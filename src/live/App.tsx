@@ -11,10 +11,17 @@ import {
 } from "react";
 
 import type { CreateRequest, Invite } from "@/live/api";
-import { previewBoard, type Setup } from "@/live/board";
+import type { Setup } from "@/live/board";
 import { createClient, type Ending, type GameApi } from "@/live/client";
 import { Confirmation } from "@/live/Confirmation";
+import type { Listing } from "@/live/directory";
+import { DirectoryFeed, fetchDirectory } from "@/live/games/directory-feed";
+import { FinishCreating } from "@/live/games/FinishCreating";
+import { GamesScreen } from "@/live/games/GamesScreen";
+import { noticedInvite } from "@/live/games/phone-games";
+import { reviewRequest } from "@/live/games/review";
 import { onLiveRefresh } from "@/live/notifications";
+import type { PlanInput } from "@/live/plan";
 import type { CommandBody, Review } from "@/live/screen";
 import { browserEnvironment, GameSession } from "@/live/session";
 import { Banners } from "@/live/session/Banners";
@@ -24,7 +31,9 @@ import {
     inviteFromHash,
     inviteLink,
     isJoinHash,
+    isNoticeHash,
     newCreateRequest,
+    noticeFromHash,
     randomId,
     type RandomSource,
     randomSource,
@@ -35,7 +44,6 @@ import { JoinDialog } from "@/live/session/JoinDialog";
 import {
     commandOperation,
     createOperation,
-    createReview,
     prepareAction,
     rememberTeam,
 } from "@/live/session/operations";
@@ -48,6 +56,7 @@ import {
 } from "@/live/session/store";
 import { TeamPanel } from "@/live/session/TeamPanel";
 import { useAlerts } from "@/live/session/useAlerts";
+import { useBackToClose } from "@/live/session/useBackToClose";
 import { type Catalog, CATALOG_PATH, parseCatalog } from "@/live/transit";
 
 import { RoundScreen } from "./RoundScreen";
@@ -56,6 +65,7 @@ import { SetupScreen } from "./SetupScreen";
 type Problem = { title: string; detail: string };
 
 type Route =
+    | { screen: "games"; returned: boolean }
     | { screen: "setup" }
     | { screen: "handoff"; request: CreateRequest }
     | { screen: "recover"; request: CreateRequest }
@@ -80,47 +90,54 @@ const ENDED: Record<Ending, Problem> = {
     },
     404: {
         title: "This game doesn't exist",
-        detail: "It may have been removed. Ask your organizer for a new link, or set up a new game.",
+        detail: "It may have been removed. Ask your organizer for a new link, or create a new game.",
     },
     410: {
         title: "This game has expired",
-        detail: "Games are removed 21 days after they're created. Set up a new game to keep playing.",
+        detail: "Games are removed 21 days after they're created. Create a new game to keep playing.",
     },
 };
 
-function linkRoute(): Route | null {
+function hashRoute(store: Store): Route | null {
     const { hash, pathname, search } = window.location;
-    if (!isJoinHash(hash)) return null;
+    const join = isJoinHash(hash);
+    if (!join && !isNoticeHash(hash)) return null;
     history.replaceState(history.state, "", pathname + search);
-    const parsed = inviteFromHash(hash);
-    return parsed.ok
-        ? { screen: "game", invite: parsed.invite }
-        : { screen: "problem", ...BAD_LINK };
+    if (join) {
+        const parsed = inviteFromHash(hash);
+        return parsed.ok
+            ? { screen: "game", invite: parsed.invite }
+            : { screen: "problem", ...BAD_LINK };
+    }
+    const deviceId = noticeFromHash(hash);
+    const invite = deviceId && noticedInvite(store, deviceId);
+    return invite
+        ? { screen: "game", invite }
+        : { screen: "games", returned: false };
 }
 
-function savedRoute(store: Store): Route {
-    const creationRoute = (creation: Creation): Route => ({
-        screen: creation.created ? "handoff" : "recover",
-        request: creation.request,
-    });
-    const tabCreation = store.tabCreation();
-    if (tabCreation) return creationRoute(tabCreation);
-    const tab = store.tabInvite();
-    if (tab) return { screen: "game", invite: tab };
-    const saved = store.savedCreation();
-    if (saved) return creationRoute(saved);
-    const invite = store.savedInvite();
-    return invite ? { screen: "game", invite } : { screen: "setup" };
+function creationRoute({ request, created }: Creation): Route {
+    return { screen: created ? "handoff" : "recover", request };
+}
+
+function tabRoute(store: Store): Route {
+    // A creation can finish after this tab moved on to a game, so the game wins.
+    const invite = store.tabInvite();
+    if (invite) return { screen: "game", invite };
+    const creation = store.tabCreation();
+    return creation
+        ? creationRoute(creation)
+        : { screen: "games", returned: false };
 }
 
 let booted: Route | null = null;
 
 function boot(store: Store, random: RandomSource | null): Route {
     if (!booted) {
-        const link = linkRoute();
+        const link = hashRoute(store);
         booted = !random
             ? { screen: "problem", ...INSECURE }
-            : (link ?? savedRoute(store));
+            : (link ?? tabRoute(store));
     }
     return booted;
 }
@@ -169,25 +186,63 @@ function useCatalog(active: boolean): [CatalogState, () => void] {
     return [state, () => setAttempt((n) => n + 1)];
 }
 
+function browserFeed(): DirectoryFeed {
+    return new DirectoryFeed({
+        page: fetchDirectory,
+        setTimer(run, ms) {
+            const timer = setTimeout(run, ms);
+            return () => clearTimeout(timer);
+        },
+        visible: () => document.visibilityState === "visible",
+    });
+}
+
+/**
+ * Makes the phone's Back return to the games list. Opening a link in this tab
+ * fires the same event, and only that changes the hash.
+ */
+function BackToGames({ onBack }: { onBack: () => void }) {
+    const hash = useRef(window.location.hash);
+    useBackToClose(true, () => {
+        if (window.location.hash === hash.current) onBack();
+    });
+    return null;
+}
+
+/**
+ * Keeps the entry of a dialog that hands over to another screen or dialog. Its
+ * own step back would otherwise also undo the entry the next one adds.
+ */
+function keepHistoryEntry() {
+    history.replaceState(null, "");
+}
+
 export default function App() {
     const store = useMemo(browserStore, []);
     const api = useMemo(() => createClient(), []);
     const random = useMemo(randomSource, []);
+    const feed = useMemo(browserFeed, []);
     const confirmer = useMemo(() => new Confirmer(), []);
     const [route, setRoute] = useState<Route>(() => boot(store, random));
-    const [joinOpen, setJoinOpen] = useState(false);
+    const [joining, setJoining] = useState<{ expected?: Listing } | null>(null);
+    const [links, setLinks] = useState(0);
+    const visit = useRef(0);
     const [createError, setCreateError] = useState<string>();
     const dialog = useSyncExternalStore(
         confirmer.subscribe,
         confirmer.getState,
     );
     const online = useOnline();
-    const [catalog, retryCatalog] = useCatalog(route.screen === "setup");
+    const [catalog, retryCatalog] = useCatalog(
+        route.screen === "setup" || route.screen === "recover",
+    );
+    const schedule = catalog.status === "ready" ? catalog.catalog : undefined;
 
     const go = useCallback(
         (next: Route) => {
+            visit.current++;
             confirmer.abandon();
-            setJoinOpen(false);
+            setJoining(null);
             setRoute(next);
         },
         [confirmer],
@@ -195,8 +250,9 @@ export default function App() {
 
     const openInvite = useCallback(
         (invite: Invite) => {
+            visit.current++;
             confirmer.abandon();
-            setJoinOpen(false);
+            setJoining(null);
             setRoute((current) =>
                 current.screen === "game" && sameInvite(current.invite, invite)
                     ? current
@@ -206,49 +262,85 @@ export default function App() {
         [confirmer],
     );
 
+    const openGames = useCallback(() => {
+        store.clearTab();
+        go({ screen: "games", returned: true });
+    }, [store, go]);
+
+    const openSetup = useCallback(() => {
+        store.clearTab();
+        setCreateError(undefined);
+        go({ screen: "setup" });
+    }, [store, go]);
+
+    const openFromPhone = useCallback(
+        (gameId: string) => {
+            const saved = store
+                .savedGames()
+                .find(({ invite }) => invite.gameId === gameId);
+            const creation = store
+                .creations()
+                .find(({ request }) => request.gameId === gameId);
+            store.clearTab();
+            if (saved) {
+                store.saveInvite(saved.invite);
+                openInvite(saved.invite);
+            } else if (creation) {
+                store.saveCreation(creation);
+                go(creationRoute(creation));
+            }
+        },
+        [store, go, openInvite],
+    );
+
+    const openJoin = useCallback(() => setJoining({}), []);
+
     useEffect(() => {
         const onHash = () => {
-            const next = linkRoute();
+            setLinks((count) => count + 1);
+            const next = hashRoute(store);
             if (next?.screen === "game") openInvite(next.invite);
             else if (next) go(next);
         };
         window.addEventListener("hashchange", onHash);
         return () => window.removeEventListener("hashchange", onHash);
-    }, [go, openInvite]);
+    }, [store, go, openInvite]);
 
     const runCreate = useCallback(
-        (request: CreateRequest, review: Review, now: boolean) => {
+        (request: CreateRequest, review: Review, resuming: boolean) => {
             setCreateError(undefined);
+            const started = visit.current;
+            const { hash } = window.location;
             const op = createOperation(api, store, request, review);
-            void confirmer.ask(op, { now }).then((created) => {
+            void confirmer.ask(op, { now: resuming }).then((created) => {
+                // Opening a link closes the dialog before hashchange fires.
+                // That isn't a cancel, so the unfinished game stays listed.
+                if (visit.current !== started || window.location.hash !== hash)
+                    return;
                 if (created) {
-                    setRoute({ screen: "handoff", request });
+                    go({ screen: "handoff", request });
                     return;
                 }
-                const pending = store.savedCreation();
-                if (
-                    pending?.request.gameId === request.gameId &&
-                    !pending.created
-                ) {
+                const pending = store
+                    .creations()
+                    .find((other) => other.request.gameId === request.gameId);
+                if (resuming) {
+                    if (!pending) openGames();
+                } else if (pending && !pending.created) {
                     store.forgetCreation(request.gameId);
                 }
-                if (now) setRoute({ screen: "setup" });
             });
         },
-        [api, store, confirmer],
+        [api, store, confirmer, go, openGames],
     );
 
     const onCreate = useCallback(
-        (setup: Setup) => {
+        (setup: Setup, options?: { publicName: string; plan: PlanInput }) => {
             if (!random) return;
-            const preview =
-                catalog.status === "ready"
-                    ? previewBoard(catalog.catalog, setup)
-                    : undefined;
-            const request = newCreateRequest(setup, random);
-            runCreate(request, createReview(setup, preview), false);
+            const request = newCreateRequest(setup, random, options);
+            runCreate(request, reviewRequest(request, schedule), false);
         },
-        [random, catalog, runCreate],
+        [random, schedule, runCreate],
     );
 
     const failedCreate =
@@ -259,20 +351,39 @@ export default function App() {
         if (failedCreate) setCreateError(failedCreate);
     }, [failedCreate]);
 
+    const backToGames = (
+        <button type="button" className="secondary" onClick={openGames}>
+            Back to games
+        </button>
+    );
+
     let screen;
     switch (route.screen) {
+        case "games":
+            screen = (
+                <GamesScreen
+                    store={store}
+                    feed={feed}
+                    returned={route.returned}
+                    onCreate={openSetup}
+                    onJoin={(expected) => setJoining({ expected })}
+                    onOpen={openFromPhone}
+                />
+            );
+            break;
         case "setup":
             screen =
                 catalog.status === "ready" ? (
                     <SetupScreen
                         catalog={catalog.catalog}
                         onCreate={onCreate}
-                        onJoin={() => setJoinOpen(true)}
+                        onJoin={openJoin}
+                        onGames={openGames}
                         creating={dialog?.stage === "sending"}
                         error={createError}
                     />
                 ) : catalog.status === "loading" ? (
-                    <Page title="Denver Hide & Seek" busy>
+                    <Page title="Denver Hide & Seek" busy actions={backToGames}>
                         <p className="live-loading">
                             <LoaderCircle
                                 className="spin"
@@ -297,10 +408,11 @@ export default function App() {
                                 <button
                                     type="button"
                                     className="secondary"
-                                    onClick={() => setJoinOpen(true)}
+                                    onClick={openJoin}
                                 >
                                     Join a game
                                 </button>
+                                {backToGames}
                             </>
                         }
                     >
@@ -319,50 +431,25 @@ export default function App() {
                     onOpen={(team) =>
                         openInvite(teamInvites(route.request)[team])
                     }
+                    onGames={openGames}
                 />
             );
             break;
         case "recover":
             screen = (
-                <Page
-                    title="Finish creating your game"
+                <FinishCreating
+                    request={route.request}
+                    catalog={schedule}
                     busy={dialog !== null}
-                    actions={
-                        <>
-                            <button
-                                type="button"
-                                className="primary"
-                                disabled={dialog !== null}
-                                onClick={() =>
-                                    runCreate(
-                                        route.request,
-                                        createReview(route.request.setup),
-                                        true,
-                                    )
-                                }
-                            >
-                                Finish creating
-                            </button>
-                            <button
-                                type="button"
-                                className="secondary"
-                                disabled={dialog !== null}
-                                onClick={() => {
-                                    store.forgetCreation(route.request.gameId);
-                                    go({ screen: "setup" });
-                                }}
-                            >
-                                Start over
-                            </button>
-                        </>
+                    onFinish={(review) =>
+                        runCreate(route.request, review, true)
                     }
-                >
-                    <p>
-                        This phone was creating a game when the page closed, and
-                        it may already exist. Finish creating it to get the team
-                        links. It won&apos;t make a second game.
-                    </p>
-                </Page>
+                    onStartOver={() => {
+                        store.forgetCreation(route.request.gameId);
+                        openSetup();
+                    }}
+                    onGames={openGames}
+                />
             );
             break;
         case "game":
@@ -375,14 +462,17 @@ export default function App() {
                     random={random}
                     confirmer={confirmer}
                     busy={dialog !== null}
-                    onJoin={() => setJoinOpen(true)}
-                    onExit={(problem) => {
+                    onJoin={openJoin}
+                    onGames={openGames}
+                    onLeave={() => {
                         store.forgetInvite(route.invite);
-                        go(
-                            problem
-                                ? { screen: "problem", ...problem }
-                                : { screen: "setup" },
-                        );
+                        openGames();
+                    }}
+                    onEnded={(status) => {
+                        store.forgetInvite(route.invite);
+                        if (status === 404 || status === 410)
+                            store.forgetCreation(route.invite.gameId);
+                        go({ screen: "problem", ...ENDED[status] });
                     }}
                 />
             );
@@ -396,19 +486,11 @@ export default function App() {
                             <button
                                 type="button"
                                 className="primary"
-                                onClick={() => setJoinOpen(true)}
+                                onClick={openJoin}
                             >
                                 Paste a team link
                             </button>
-                            {random && (
-                                <button
-                                    type="button"
-                                    className="secondary"
-                                    onClick={() => go({ screen: "setup" })}
-                                >
-                                    Set up a new game
-                                </button>
-                            )}
+                            {random && backToGames}
                         </>
                     }
                 >
@@ -420,11 +502,18 @@ export default function App() {
 
     return (
         <>
+            {route.screen !== "games" && (
+                <BackToGames key={links} onBack={openGames} />
+            )}
             {screen}
             <JoinDialog
-                open={joinOpen}
-                onClose={() => setJoinOpen(false)}
-                onJoin={openInvite}
+                open={joining !== null}
+                expected={joining?.expected}
+                onClose={() => setJoining(null)}
+                onJoin={(invite) => {
+                    keepHistoryEntry();
+                    openInvite(invite);
+                }}
             />
             <Confirmation
                 dialog={dialog}
@@ -444,21 +533,23 @@ interface GameScreenProps {
     confirmer: Confirmer;
     busy: boolean;
     onJoin: () => void;
-    onExit: (problem?: Problem) => void;
+    onGames: () => void;
+    onLeave: () => void;
+    onEnded: (status: Ending) => void;
 }
 
 const subscribeNone = () => () => {};
 
 function GameScreen(props: GameScreenProps) {
-    const { invite, api, store, random, confirmer } = props;
+    const { invite, api, store, random, confirmer, onGames } = props;
     const [session, setSession] = useState<GameSession | null>(null);
     const [teamOpen, setTeamOpen] = useState(false);
     const [prefs, setPrefs] = useState<Prefs | null>(null);
     const [, tick] = useState(0);
     const prefsRef = useRef(prefs);
     prefsRef.current = prefs;
-    const exit = useRef(props.onExit);
-    exit.current = props.onExit;
+    const ended = useRef(props.onEnded);
+    ended.current = props.onEnded;
 
     useEffect(() => {
         const created = new GameSession(invite, browserEnvironment(api));
@@ -494,14 +585,15 @@ function GameScreen(props: GameScreenProps) {
     );
     const ready = state?.stage === "ready" ? state : null;
     const team = ready?.snapshot.view.team;
+    const publicName = ready?.snapshot.view.publicName;
 
     useEffect(() => {
-        if (state?.stage === "ended") exit.current(ENDED[state.status]);
+        if (state?.stage === "ended") ended.current(state.status);
     }, [state]);
 
     useEffect(() => {
         if (!team || !random) return;
-        rememberTeam(store, api, invite, team);
+        rememberTeam(store, api, invite, team, publicName);
         const existing = store.prefs(invite.gameId, team);
         const next = existing ?? { deviceId: randomId(random), alerts: false };
         if (!existing) store.savePrefs(invite.gameId, team, next);
@@ -509,7 +601,7 @@ function GameScreen(props: GameScreenProps) {
         return store.watchPrefs(invite.gameId, team, (saved) =>
             setPrefs(saved ?? { deviceId: next.deviceId, alerts: false }),
         );
-    }, [team, invite, store, api, random]);
+    }, [team, publicName, invite, store, api, random]);
 
     const isReady = ready !== null;
     useEffect(() => {
@@ -580,31 +672,33 @@ function GameScreen(props: GameScreenProps) {
                 }
                 busy={!problem}
                 actions={
-                    problem && (
-                        <>
-                            <button
-                                type="button"
-                                className="primary"
-                                onClick={() => session?.refresh()}
-                            >
-                                Try again
-                            </button>
-                            <button
-                                type="button"
-                                className="secondary"
-                                onClick={props.onJoin}
-                            >
-                                Paste a different link
-                            </button>
-                            <button
-                                type="button"
-                                className="secondary"
-                                onClick={() => props.onExit()}
-                            >
-                                Set up a new game
-                            </button>
-                        </>
-                    )
+                    <>
+                        {problem && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="primary"
+                                    onClick={() => session?.refresh()}
+                                >
+                                    Try again
+                                </button>
+                                <button
+                                    type="button"
+                                    className="secondary"
+                                    onClick={props.onJoin}
+                                >
+                                    Paste a different link
+                                </button>
+                            </>
+                        )}
+                        <button
+                            type="button"
+                            className="secondary"
+                            onClick={onGames}
+                        >
+                            Back to games
+                        </button>
+                    </>
                 }
             >
                 <p
@@ -629,7 +723,7 @@ function GameScreen(props: GameScreenProps) {
             store.savePrefs(invite.gameId, team, { ...current, alerts: false });
         }
         setTeamOpen(false);
-        props.onExit();
+        props.onLeave();
     }
 
     return (
@@ -655,6 +749,7 @@ function GameScreen(props: GameScreenProps) {
                     busy={props.busy}
                     onCommand={onCommand}
                     onTeam={onTeam}
+                    onGames={onGames}
                     loadPhoto={loadPhoto}
                 />
             </div>
@@ -669,7 +764,9 @@ function GameScreen(props: GameScreenProps) {
                 }}
                 alerts={alerts.state}
                 onAlerts={(on) => (on ? alerts.turnOn() : alerts.turnOff())}
+                onGames={onGames}
                 onJoinOther={() => {
+                    keepHistoryEntry();
                     setTeamOpen(false);
                     props.onJoin();
                 }}

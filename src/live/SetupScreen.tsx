@@ -22,6 +22,7 @@ import {
 import { GameMap, type LatLng, useMapFocus } from "@/live/GameMap";
 import { borderStops } from "@/live/geography";
 import { type StopState, useInspection } from "@/live/inspection";
+import type { PlanInput } from "@/live/plan";
 import {
     type Editor,
     type EditorAction,
@@ -78,8 +79,12 @@ import { type Catalog, serviceDay, type TransitStop } from "@/live/transit";
 
 export interface SetupScreenProps {
     catalog: Catalog;
-    onCreate: (setup: Setup) => void;
+    onCreate: (
+        setup: Setup,
+        options?: { publicName: string; plan: PlanInput },
+    ) => void;
     onJoin: () => void;
+    onGames?: () => void;
     creating: boolean;
     error?: string;
 }

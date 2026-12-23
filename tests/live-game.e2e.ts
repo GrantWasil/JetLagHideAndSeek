@@ -1,24 +1,42 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
-import { expect, type Page, test } from "@playwright/test";
+import {
+    type BrowserContext,
+    expect,
+    type Locator,
+    type Page,
+    test,
+} from "@playwright/test";
 
 import type { CreateRequest } from "@/live/api";
-import type { Board } from "@/live/board";
+import { type Board, starterSetup } from "@/live/board";
+import { type Listing, listingId } from "@/live/directory";
+import { inviteLink, newCreateRequest } from "@/live/session/invite";
+import { parseCatalog } from "@/live/transit";
 
 const TILE = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN48/4TAAWYAs6Ajxp/AAAAAElFTkSuQmCC",
     "base64",
 );
 
-function stubTiles(page: Page) {
+function stubTiles(page: Page | BrowserContext) {
     return page.route("https://tile.openstreetmap.org/**", (route) =>
         route.fulfill({ contentType: "image/png", body: TILE }),
     );
 }
 
-async function prepareGame(page: Page) {
+async function openSetup(page: Page) {
     await stubTiles(page);
     await page.goto("/");
+    await page
+        .getByRole("banner")
+        .getByRole("button", { name: "Create game" })
+        .click();
+}
+
+async function prepareGame(page: Page) {
+    await openSetup(page);
     await page.getByLabel("Game date").fill("2026-12-26");
     await page.getByRole("radio", { name: "Small" }).check();
     await page.getByLabel("Hiding time").fill("1");
@@ -40,8 +58,7 @@ test("setup loads the stop catalog while EasyPrivacy blocks every address contai
         (url) => url.href.includes("/rtd.js"),
         (route) => route.abort("blockedbyclient"),
     );
-    await stubTiles(page);
-    await page.goto("/");
+    await openSetup(page);
     await expect(create(page)).toBeVisible();
     await page.getByLabel("Game date").fill("2026-12-26");
     await page.getByRole("radio", { name: "Small" }).check();
@@ -54,8 +71,7 @@ test("a second phone without storage can paste its link and see the same custom 
     browser,
     baseURL,
 }) => {
-    await stubTiles(page);
-    await page.goto("/");
+    await openSetup(page);
     await page.getByLabel("Game date").fill("2027-01-04");
     await page.getByRole("tab", { name: /Routes/ }).click();
     await page.getByRole("button", { name: /All bus/ }).click();
@@ -229,8 +245,7 @@ test("a blocked search can retry and both teams get the suggested stops", async 
     browser,
     baseURL,
 }) => {
-    await stubTiles(page);
-    await page.goto("/");
+    await openSetup(page);
     await page.getByLabel("Game date").fill("2026-12-26");
     await button(page, "Suggest stops").click();
     await page.evaluate(() => {
@@ -458,3 +473,477 @@ test("four independent players rehearse a timed round and swap on their original
         await Promise.all([partner.close(), seeker.close(), other.close()]);
     }
 });
+
+const catalog = parseCatalog(
+    JSON.parse(
+        readFileSync(
+            new URL("../public-live/live/denver-transit.json", import.meta.url),
+            "utf8",
+        ),
+    ),
+);
+
+async function createdGame(
+    context: BrowserContext,
+    baseURL: string | undefined,
+    name: string,
+    status: Listing["status"] = "waiting",
+) {
+    const request = newCreateRequest(
+        starterSetup(catalog, "small", "2026-12-26"),
+        crypto,
+    );
+    const response = await context.request.post("/api/games", {
+        data: request,
+    });
+    expect(response.status()).toBe(201);
+    const { gameId, tokens } = request;
+    const link = (token: string) =>
+        inviteLink(new URL(baseURL ?? "").origin, { gameId, token });
+    const listing: Listing = {
+        listingId: await listingId(gameId),
+        name,
+        status,
+    };
+    return { gameId, tokens, listing, a: link(tokens.a), b: link(tokens.b) };
+}
+
+/** Stands in for the public list, which this checkout's Worker lacks. */
+async function publish(context: BrowserContext, listings: Listing[] | null) {
+    const asked: string[] = [];
+    await context.unroute("**/api/directory*");
+    await context.route("**/api/directory*", (route) => {
+        asked.push(route.request().url());
+        return listings
+            ? route.fulfill({ json: { games: listings, next: null } })
+            : route.abort();
+    });
+    return asked;
+}
+
+const onPhone = (page: Page) =>
+    page.getByRole("region", { name: "On this phone" });
+const ongoing = (page: Page) =>
+    page.getByRole("region", { name: "Ongoing games" });
+const row = (list: Locator, name: string) =>
+    list.getByRole("button", { name: new RegExp(`^${name}`) });
+const playing = (page: Page, team: string) =>
+    page.getByRole("heading", { name: new RegExp(`^${team} ·`) });
+
+async function backToGames(page: Page) {
+    await page.getByRole("button", { name: /^Team/ }).first().click();
+    await button(page, "Back to games").click();
+    await expect(ongoing(page)).toBeVisible();
+}
+
+test("the public list shows a name and status, and only that game's link opens it", async ({
+    page,
+    context,
+    baseURL,
+}) => {
+    await stubTiles(context);
+    const first = await createdGame(context, baseURL, "Downtown test");
+    const second = await createdGame(
+        context,
+        baseURL,
+        "<b>West</b> side",
+        "between",
+    );
+    const asked = await publish(context, [first.listing, second.listing]);
+    const opened: string[] = [];
+    page.on("request", (request) => {
+        const { pathname } = new URL(request.url());
+        if (pathname.startsWith("/api/games")) opened.push(pathname);
+    });
+    await page.goto("/");
+    await expect(ongoing(page).getByRole("listitem")).toHaveText([
+        /^Downtown test\s*Waiting\s*Join$/,
+        /^<b>West<\/b> side\s*Between rounds\s*Join$/,
+    ]);
+    await expect(onPhone(page)).toHaveCount(0);
+
+    await row(ongoing(page), "Downtown test").click();
+    const dialog = page.getByRole("dialog", { name: "Join Downtown test" });
+    const field = dialog.getByLabel("Team link", { exact: true });
+    await field.fill(second.b);
+    await button(page, "Open game").click();
+    await expect(dialog.getByRole("alert")).toContainText("different game");
+    await expect(dialog).toBeVisible();
+    expect(opened).toEqual([]);
+
+    await field.fill(first.b);
+    await button(page, "Open game").click();
+    await expect(playing(page, "Team B")).toBeVisible();
+    expect(page.url()).toBe(baseURL);
+    expect(opened.every((path) => path.includes(first.gameId))).toBe(true);
+
+    await backToGames(page);
+    await expect(onPhone(page).getByRole("listitem")).toHaveText([
+        /^Downtown test\s*Team B · Waiting\s*Resume$/,
+    ]);
+    await expect(ongoing(page).getByRole("listitem")).toHaveCount(1);
+    await row(onPhone(page), "Downtown test").click();
+    await expect(playing(page, "Team B")).toBeVisible();
+    expect(asked.length).toBeGreaterThan(1);
+    expect(new Set(asked)).toEqual(new Set([`${baseURL}api/directory`]));
+});
+
+test("tabs keep their own games, and leaving one keeps the other", async ({
+    page,
+    context,
+    baseURL,
+}) => {
+    await stubTiles(context);
+    await publish(context, []);
+    const first = await createdGame(context, baseURL, "First");
+    const second = await createdGame(context, baseURL, "Second");
+    await page.goto(first.a);
+    await expect(playing(page, "Team A")).toBeVisible();
+    const other = await context.newPage();
+    await other.goto(second.b);
+    await expect(playing(other, "Team B")).toBeVisible();
+    await page.reload();
+    await expect(playing(page, "Team A")).toBeVisible();
+    await other.reload();
+    await expect(playing(other, "Team B")).toBeVisible();
+
+    const home = await context.newPage();
+    await home.goto("/");
+    await expect(ongoing(home)).toContainText("No other games");
+    const saved = onPhone(home).getByRole("listitem");
+    await expect(saved).toHaveText([
+        /^Unlisted game\s*Team B\s*Resume$/,
+        /^Unlisted game\s*Team A\s*Resume$/,
+    ]);
+
+    await page.getByRole("button", { name: /^Team/ }).first().click();
+    await button(page, "Leave on this phone").click();
+    await expect(onPhone(page).getByRole("listitem")).toHaveCount(1);
+    await expect(saved).toHaveCount(1);
+    await expect(saved).toContainText("Team B");
+    await other.reload();
+    await expect(playing(other, "Team B")).toBeVisible();
+    await page.reload();
+    await expect(ongoing(page)).toBeVisible();
+});
+
+test("an alert opens its own game, and an unknown one opens the list", async ({
+    page,
+    context,
+    baseURL,
+}) => {
+    await stubTiles(context);
+    await publish(context, []);
+    const first = await createdGame(context, baseURL, "First");
+    const second = await createdGame(context, baseURL, "Second");
+    await page.goto(first.a);
+    await expect(playing(page, "Team A")).toBeVisible();
+    const alerts = (on: boolean) =>
+        page.evaluate(
+            ([key, value]) => {
+                const prefs = JSON.parse(localStorage.getItem(key) ?? "null");
+                localStorage.setItem(
+                    key,
+                    JSON.stringify({ ...prefs, alerts: value === "on" }),
+                );
+                return prefs.deviceId as string;
+            },
+            [`denver-live:prefs:${first.gameId}:a`, on ? "on" : "off"],
+        );
+    const deviceId = await alerts(true);
+
+    const alert = await context.newPage();
+    await alert.goto(second.b);
+    await expect(playing(alert, "Team B")).toBeVisible();
+    const tap = (id: string) =>
+        alert.evaluate((hash) => {
+            window.location.hash = hash;
+        }, `#notice=${id}`);
+    await tap(deviceId);
+    await expect(playing(alert, "Team A")).toBeVisible();
+    expect(new URL(alert.url()).hash).toBe("");
+    await alert.reload();
+    await expect(playing(alert, "Team A")).toBeVisible();
+
+    for (const id of [crypto.randomUUID(), "", `${deviceId}.${deviceId}`]) {
+        const stale = await context.newPage();
+        await stale.goto(`/#notice=${id}`);
+        await expect(onPhone(stale).getByRole("listitem")).toHaveCount(2);
+        expect(new URL(stale.url()).hash).toBe("");
+        await stale.close();
+    }
+
+    const fresh = await context.newPage();
+    await fresh.goto(`/#notice=${deviceId}`);
+    await expect(playing(fresh, "Team A")).toBeVisible();
+    expect(new URL(fresh.url()).hash).toBe("");
+    await alerts(false);
+    await tap(deviceId);
+    await expect(onPhone(alert).getByRole("listitem")).toHaveCount(2);
+    await alert.reload();
+    await expect(playing(alert, "Team A")).toBeVisible();
+});
+
+test("another game's link leaves an unconfirmed creation on the list", async ({
+    page,
+    context,
+    baseURL,
+}) => {
+    await publish(context, []);
+    const other = await createdGame(context, baseURL, "Other");
+    await page.route("**/api/games", (route) => route.abort());
+    await prepareGame(page);
+    await create(page).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("button", { name: "Create game" }).click();
+    await expect(
+        dialog.getByRole("button", { name: "Try again" }),
+    ).toBeVisible();
+    await page.evaluate((link) => {
+        window.location.hash = new URL(link).hash;
+    }, other.b);
+    await expect(playing(page, "Team B")).toBeVisible();
+    await page.reload();
+    await expect(playing(page, "Team B")).toBeVisible();
+
+    await backToGames(page);
+    await row(onPhone(page), "Unlisted game\\s*Not finished").click();
+    const finish = page.getByRole("button", { name: "Finish creating" });
+    await finish.click();
+    await expect(
+        dialog.getByRole("button", { name: "Try again" }),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(finish).toBeEnabled();
+    await page.unroute("**/api/games");
+    await finish.click();
+    const teams = page.getByRole("heading", { name: "Which team are you on?" });
+    await expect(teams).toBeVisible();
+    await page.reload();
+    await expect(teams).toBeVisible();
+    await button(page, "Back to games").click();
+    await expect(onPhone(page).getByRole("listitem")).toHaveText([
+        /^Unlisted game\s*Team links not sent\s*Send links$/,
+        /^Unlisted game\s*Team B\s*Resume$/,
+    ]);
+    await page.reload();
+    await expect(ongoing(page)).toBeVisible();
+});
+
+test("canceling a creation from setup keeps another tab's unfinished game", async ({
+    page,
+    context,
+}) => {
+    await publish(context, []);
+    await context.route("**/api/games", (route) => route.abort());
+    const other = await context.newPage();
+    for (const tab of [page, other]) {
+        await prepareGame(tab);
+        await create(tab).click();
+        const dialog = tab.getByRole("alertdialog");
+        await dialog.getByRole("button", { name: "Create game" }).click();
+        await expect(
+            dialog.getByRole("button", { name: "Try again" }),
+        ).toBeVisible();
+    }
+    await button(page, "Cancel").click();
+    await expect(create(page)).toBeVisible();
+    await page.reload();
+    await expect(onPhone(page).getByRole("listitem")).toHaveCount(1);
+    await other.reload();
+    await expect(
+        other.getByRole("button", { name: "Finish creating" }),
+    ).toBeVisible();
+});
+
+test("an earlier version's planned creation shows every agreed detail before it finishes", async ({
+    page,
+    context,
+}) => {
+    await publish(context, []);
+    const template = starterSetup(catalog, "small", "2027-01-02");
+    const request: CreateRequest = {
+        ...newCreateRequest(
+            { ...template, startStopId: "33727", hidingMinutes: 45 },
+            crypto,
+        ),
+        publicName: "New Year test",
+        plan: {
+            days: [
+                { date: "2027-01-02", startMinute: 540, endMinute: 1020 },
+                { date: "2027-01-03", startMinute: 630, endMinute: 1440 },
+            ],
+        },
+    };
+    await page.addInitScript(
+        (creation) => {
+            if (sessionStorage.length === 0 && localStorage.length === 0)
+                localStorage.setItem("denver-live:creation", creation);
+        },
+        JSON.stringify({ request, created: false }),
+    );
+    const sent = page.waitForRequest(
+        (sending) => new URL(sending.url()).pathname === "/api/games",
+    );
+    await page.goto("/");
+    await row(onPhone(page), "New Year test").click();
+    const main = page.getByRole("main");
+    for (const text of [
+        "New Year test",
+        "Anyone can see this name",
+        /Sat, Jan 2 · 9 AM – 5 PM · \d+ stops/,
+        /Sun, Jan 3 · 10:30 AM – midnight · \d+ stops/,
+        "Denver time",
+        "Start: Union Station",
+        "45-minute hiding period",
+    ])
+        await expect(main).toContainText(text);
+    await button(page, "Finish creating").click();
+    expect((await sent).postDataJSON()).toEqual(request);
+    await expect(main).toContainText("Anyone can see “New Year test”");
+});
+
+test("a failed list still leaves create, join and saved games, then recovers", async ({
+    page,
+    context,
+    baseURL,
+}) => {
+    await stubTiles(context);
+    const game = await createdGame(context, baseURL, "Downtown test");
+    await publish(context, null);
+    await page.goto(game.a);
+    await expect(playing(page, "Team A")).toBeVisible();
+    await backToGames(page);
+    await expect(ongoing(page)).toContainText("didn't load");
+    const top = page.getByRole("banner");
+    await expect(top.getByRole("button")).toHaveText([
+        "Create game",
+        "Join game",
+    ]);
+    await expect(row(onPhone(page), "Unlisted game")).toBeVisible();
+
+    const other = { ...game.listing, listingId: "f".repeat(64), name: "Two" };
+    await publish(context, [game.listing, other]);
+    await button(page, "Try again").click();
+    await expect(row(ongoing(page), "Two\\s*Waiting")).toBeVisible();
+    await expect(row(onPhone(page), "Downtown test")).toBeVisible();
+
+    await publish(context, [game.listing, { ...other, status: "playing" }]);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(row(ongoing(page), "Two\\s*Playing")).toBeVisible();
+    await publish(context, null);
+    await button(page, "Refresh").click();
+    await expect(ongoing(page)).toContainText("may be out of date");
+    await expect(row(ongoing(page), "Two\\s*Playing")).toBeVisible();
+});
+
+test("setup without a schedule still offers join and the way back", async ({
+    page,
+    context,
+}) => {
+    await publish(context, []);
+    await page.route("**/denver-transit.json", (route) => route.abort());
+    await openSetup(page);
+    await button(page, "Join a game").click();
+    await expect(
+        page.getByRole("dialog", { name: "Join a game" }),
+    ).toBeVisible();
+    await button(page, "Cancel").click();
+    await button(page, "Back to games").click();
+    await expect(ongoing(page)).toBeVisible();
+});
+
+test("the phone's Back returns to the list", async ({
+    page,
+    context,
+    baseURL,
+}) => {
+    await stubTiles(context);
+    await publish(context, []);
+    const game = await createdGame(context, baseURL, "Downtown test");
+    await openSetup(page);
+    await expect(create(page)).toBeVisible();
+    await page.goBack();
+    await expect(ongoing(page)).toBeVisible();
+
+    await button(page, "Join game").click();
+    await page.getByLabel("Team link", { exact: true }).fill(game.a);
+    await button(page, "Open game").click();
+    await expect(playing(page, "Team A")).toBeVisible();
+    await page.getByRole("button", { name: /^Team/ }).first().click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(playing(page, "Team A")).toBeVisible();
+    await page.goBack();
+    await expect(ongoing(page)).toBeVisible();
+
+    await row(onPhone(page), "Unlisted game").click();
+    await expect(playing(page, "Team A")).toBeVisible();
+    await page.evaluate((link) => {
+        window.location.hash = new URL(link).hash;
+    }, game.b);
+    await expect(playing(page, "Team B")).toBeVisible();
+    await page.getByRole("button", { name: /^Team/ }).first().click();
+    await button(page, "Join a game").click();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(playing(page, "Team B")).toBeVisible();
+    await page.goBack();
+    await expect(onPhone(page)).toContainText("Team B");
+});
+
+for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 568, height: 320 },
+    { width: 1440, height: 900 },
+])
+    test(`the list fits ${viewport.width}x${viewport.height} with long names`, async ({
+        page,
+        context,
+        baseURL,
+    }) => {
+        await stubTiles(context);
+        await page.setViewportSize(viewport);
+        const long = await createdGame(context, baseURL, "W".repeat(40));
+        const statuses = ["waiting", "playing", "between"] as const;
+        await publish(context, [
+            long.listing,
+            ...statuses.map((status, i) => ({
+                listingId: String(i).repeat(64),
+                name: `Colfax and Broadway evening ${i}`,
+                status,
+            })),
+        ]);
+        await page.goto(long.a);
+        await expect(playing(page, "Team A")).toBeVisible();
+        await backToGames(page);
+        await expect(ongoing(page).getByRole("listitem")).toHaveCount(3);
+        const sizes = await page.getByRole("button").evaluateAll((buttons) =>
+            buttons.map((element) => {
+                const { left, right, width, height } =
+                    element.getBoundingClientRect();
+                return { left, right, width, height };
+            }),
+        );
+        for (const { left, right, width, height } of sizes) {
+            expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+            expect(left).toBeGreaterThanOrEqual(0);
+            expect(right).toBeLessThanOrEqual(viewport.width);
+        }
+        expect(
+            await page.evaluate(() =>
+                [...document.querySelectorAll("*")].every(
+                    (element) =>
+                        element.scrollWidth <= element.clientWidth ||
+                        getComputedStyle(element).display === "inline" ||
+                        element.classList.contains("sr-only") ||
+                        element.closest("svg") !== null,
+                ),
+            ),
+        ).toBe(true);
+        await expect(page.getByRole("banner").getByRole("button")).toHaveCount(
+            2,
+        );
+    });
