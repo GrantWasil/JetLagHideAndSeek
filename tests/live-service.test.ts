@@ -156,6 +156,29 @@ async function pointsOf(input: Case, routeId = "103W") {
 }
 
 describe("scheduled pickups", () => {
+    test("lets the organizer compare service beyond a draft border", async () => {
+        const saturday = [
+            trips(
+                ["103W", 0],
+                [
+                    ["AWAY", BOARD],
+                    ["MAIN", BOTH, 5],
+                ],
+                "10:20",
+                "10:40",
+            ),
+        ];
+        expect(await pointsOf({ saturday })).toEqual({
+            "MAIN 0": [2, 20, 75],
+        });
+        expect(
+            await pointsOf({ saturday, query: { boundary: "all-stops" } }),
+        ).toEqual({
+            "MAIN 0": [2, 20, 75],
+            "AWAY 0": [2, 20, 80],
+        });
+    });
+
     test("counts pickups inside the border and ignores drop-off-only calls", async () => {
         const points = await pointsOf({
             saturday: [

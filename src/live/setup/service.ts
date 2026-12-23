@@ -5,11 +5,13 @@ const PICKUP = 1;
 const DAY_MINUTES = 24 * 60;
 const MAX_STOPS = 65_535;
 
+export type ServiceBoundary = Ring | "all-stops";
+
 export type ServiceQuery = {
     date: string;
     startMinute: number;
     endMinute: number;
-    boundary: Ring;
+    boundary: ServiceBoundary;
     hidingMinutes: number;
     stopIds: string[];
     origin?: { lat: number; lng: number };
@@ -58,11 +60,12 @@ type Pickups = { stopId: string; direction: 0 | 1; seconds: Set<number> };
 
 function pickupsByLine(
     { platforms, patterns }: Timetable,
-    boundary: Ring,
+    boundary: ServiceBoundary,
     { startMinute, endMinute }: Hours,
 ) {
-    const inside = platforms.map(({ lng, lat }) =>
-        ringContains(boundary, [lng, lat]),
+    const inside = platforms.map(
+        ({ lng, lat }) =>
+            boundary === "all-stops" || ringContains(boundary, [lng, lat]),
     );
     const lines = new Map<string, Map<string, Pickups>>();
     for (const pattern of patterns) {

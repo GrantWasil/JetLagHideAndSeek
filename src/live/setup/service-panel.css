@@ -77,6 +77,60 @@
     border-bottom: 5px solid var(--band);
 }
 
+.heat-key {
+    grid-column: 1 / -1;
+    margin-top: 10px;
+    padding-right: 8px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.heat-ramp {
+    height: 12px;
+    margin-top: 4px;
+    border: 1px solid var(--muted);
+    border-radius: 3px;
+    background-color: var(--surface);
+}
+
+.heat-ticks {
+    display: flex;
+    justify-content: space-between;
+}
+
+.heat-ticks span {
+    display: flex;
+    justify-content: center;
+    width: 0;
+    white-space: nowrap;
+}
+
+.heat-ticks span:first-child {
+    justify-content: start;
+}
+
+.heat-ticks span:last-child {
+    justify-content: end;
+}
+
+.heat-key .service-key {
+    margin-top: 4px;
+}
+
+.heat-swatch {
+    flex: none;
+    width: 16px;
+    height: 12px;
+    border: 1px solid var(--muted);
+    border-radius: 3px;
+    background: linear-gradient(var(--band), var(--band)) var(--surface);
+}
+
+.heat-swatch--clear {
+    background: var(--surface);
+}
+
 .service-dot {
     flex: none;
     width: 11px;
@@ -244,7 +298,7 @@
     display: none;
 }
 
-.service-group > .secondary {
+:is(.service-group > .secondary, .heat-more) {
     width: 100%;
     margin-block: 4px 12px;
 }
@@ -411,7 +465,14 @@
 }
 
 @media (forced-colors: active) {
-    .service :is(.service-dot, .departures__chart, .departures__mark) {
+    .service
+        :is(
+            .service-dot,
+            .heat-ramp,
+            .heat-swatch,
+            .departures__chart,
+            .departures__mark
+        ) {
         forced-color-adjust: none;
     }
 }

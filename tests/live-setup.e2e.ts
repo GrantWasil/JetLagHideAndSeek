@@ -22,6 +22,7 @@ import {
     NO_STOP_NEARBY,
     OSAGE,
     pickFromLine,
+    type Place,
     spotOf,
     tapPlace,
     W,
@@ -3148,4 +3149,206 @@ test("approving the last day moves focus into one confirmation, and one Back clo
     await expectFocusStays(createGame(page), setupEntry);
     await page.goBack();
     await expect(page).toHaveURL("about:blank");
+});
+
+const FAST_COLFAX = { lat: 39.74, lng: -104.93 };
+const SLOW_ARAPAHOE = { lat: 39.59505, lng: -104.9332 };
+const NO_STOPS_AT_ARSENAL = { lat: 39.83, lng: -104.85 };
+const FLATIRON = "US 36 & Flatiron Station Gate B";
+const OUTSIDE_AT_FLATIRON = { lat: 39.934, lng: -105.1285 };
+
+const heatCanvas = (page: Page) =>
+    page.locator(".leaflet-live-heat-pane canvas");
+
+async function serviceSpot(page: Page, { lat, lng }: Place) {
+    const { x, y } = mercator([lng, lat]);
+    return page
+        .locator(".game-map__leaflet:has(.leaflet-live-heat-pane canvas)")
+        .locator("img.leaflet-tile-loaded")
+        .last()
+        .evaluate(
+            (tile: HTMLImageElement, [x, y]) => {
+                const [z, column, row] = tile.src.match(/\d+/g)!.map(Number);
+                const at = tile.getBoundingClientRect();
+                return {
+                    x: at.x + ((x + 0.5) * 2 ** z - column) * at.width,
+                    y: at.y + ((y + 0.5) * 2 ** z - row) * at.height,
+                };
+            },
+            [x, y],
+        );
+}
+
+async function shadeAt(page: Page, place: Place) {
+    const spot = await serviceSpot(page, place);
+    return heatCanvas(page).evaluate((element, { x, y }) => {
+        const canvas = element as HTMLCanvasElement;
+        const box = canvas.getBoundingClientRect();
+        const [r, g, b, a] = canvas
+            .getContext("2d")!
+            .getImageData(
+                Math.round(((x - box.x) * canvas.width) / box.width),
+                Math.round(((y - box.y) * canvas.height) / box.height),
+                1,
+                1,
+            ).data;
+        if (a < 5) return "clear";
+        if (g > r + 60) return "green";
+        if (r > g + 60) return "red";
+        return Math.max(r, g, b) - Math.min(r, g, b) < 40 ? "gray" : "between";
+    }, spot);
+}
+
+async function tapHeatmap(page: Page, touch: boolean, place: Place) {
+    // Chromium reads two taps within about 300 ms as one double tap.
+    await page.waitForTimeout(400);
+    const { x, y } = await serviceSpot(page, place);
+    await tap(page, touch, x, y);
+}
+
+async function openHeatmap(page: Page) {
+    await page.getByRole("button", { name: "Check service" }).click();
+    const panel = servicePanel(page);
+    await panel.getByRole("tab", { name: "Heatmap" }).click();
+    return panel.getByRole("tabpanel", { name: "Heatmap" });
+}
+
+test("shades the ground green to red by scheduled pickups, only inside the border", async ({
+    page,
+}) => {
+    const outside = await open(page);
+    const heat = await openHeatmap(page);
+    const panel = servicePanel(page);
+    await expect(
+        heat.getByRole("heading", { name: /^6,\d{3} stops by best line$/ }),
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(panel.locator(".heat-key")).toContainText("Pickups an hour");
+    await expect.poll(() => shadeAt(page, FAST_COLFAX)).toBe("green");
+    expect(await shadeAt(page, SLOW_ARAPAHOE)).toBe("red");
+    expect(await shadeAt(page, NO_STOPS_AT_ARSENAL)).toBe("clear");
+    await shot(page, "heatmap");
+
+    for (let i = 0; i < 4; i++)
+        await panel.getByRole("button", { name: "Zoom in" }).click();
+    await heat.getByLabel("Search all stops").fill(FLATIRON);
+    const flatiron = heat.getByRole("button", { name: FLATIRON });
+    await flatiron.click();
+    await expect(flatiron).toHaveAttribute("aria-pressed", "true");
+    const gate = catalog.stops.find(({ name }) => name === FLATIRON)!;
+    await expect.poll(() => shadeAt(page, gate)).toBe("green");
+    expect(await shadeAt(page, OUTSIDE_AT_FLATIRON)).toBe("clear");
+    await shot(page, "heatmap-border");
+
+    const { width, height } = page.viewportSize()!;
+    await page.setViewportSize({ width: height, height: width });
+    await expect.poll(() => shadeAt(page, gate)).toBe("green");
+    expect(await shadeAt(page, OUTSIDE_AT_FLATIRON)).toBe("clear");
+
+    await panel.getByRole("tab", { name: "Lines" }).click();
+    await expect(heatCanvas(page)).toHaveCount(0);
+    await expect(lineRow(page, "W")).toBeVisible();
+    expect(outside).toEqual([]);
+});
+
+test("finds a stop's pickups by name or on the heatmap, and Back leaves it", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    const check = page.getByRole("button", { name: "Check service" });
+    const setupEntry = await historyEntry(page);
+    await check.click();
+    const panel = servicePanel(page);
+    const tab = (name: string) => panel.getByRole("tab", { name });
+    await expect(tab("Lines")).toHaveAttribute("aria-selected", "true");
+    await tab("Lines").focus();
+    for (const [key, name] of [
+        ["ArrowRight", "Heatmap"],
+        ["ArrowRight", "Reach"],
+        ["ArrowRight", "Lines"],
+        ["ArrowLeft", "Reach"],
+        ["ArrowLeft", "Heatmap"],
+    ]) {
+        await page.keyboard.press(key);
+        await expect(tab(name)).toBeFocused();
+        await expect(tab(name)).toHaveAttribute("aria-selected", "true");
+        await expect(panel.getByRole("tabpanel")).toHaveCount(1);
+    }
+
+    const heat = panel.getByRole("tabpanel", { name: "Heatmap" });
+    const rows = heat.locator(".service-row");
+    await heat.getByText(/^2 to 4 an hour/).click({ timeout: 20_000 });
+    await expect(rows).toHaveCount(50);
+    await heat.getByRole("button", { name: "Show 50 more" }).click();
+    await expect(rows).toHaveCount(100);
+
+    const search = heat.getByLabel("Search all stops");
+    await search.fill("union station");
+    await expect(
+        heat.getByRole("button", {
+            name: /^Union Station .*FreeRide · 140 pickups/,
+        }),
+    ).toBeVisible();
+    await expect(
+        heat.getByRole("button", { name: /^Union Station Loop .*No pickups$/ }),
+    ).toBeVisible();
+    await search.fill("no such stop");
+    await expect(heat.getByRole("status")).toHaveText(
+        "No stop matches that name.",
+    );
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
+
+    for (let i = 0; i < 4; i++)
+        await panel.getByRole("button", { name: "Zoom in" }).click();
+    await search.fill("lakewood-wads");
+    const row = heat.getByRole("button", {
+        name: /^Lakewood-Wadsworth Station/,
+    });
+    await expect(row).toContainText("W Line · 28 pickups");
+    await expect(row).toContainText("4 an hour");
+    await row.click();
+    const found = panel.locator(".service-located");
+    const detail =
+        "Lakewood-Wadsworth Station. W Line, 28 pickups one way, 4 an hour.";
+    await expect(found).toHaveText(detail);
+    await expect(panel.locator(".map-label").last()).toHaveText("4 an hour");
+    await shot(page, "heatmap-stop");
+    await tapHeatmap(page, hasTouch, { lat: 39.7442, lng: -105.0735 });
+    await expect(row).toHaveAttribute("aria-pressed", "false");
+    await tapHeatmap(page, hasTouch, W.lakewood);
+    await expect(row).toHaveAttribute("aria-pressed", "true");
+    await expect(found).toHaveText(detail);
+
+    await page.goBack();
+    await expect(panel).toHaveCount(0);
+    await expectFocusStays(check, setupEntry);
+});
+
+test("the heatmap can be tried again, and says when no stop has a pickup", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.getByLabel("Start time").fill("02:00");
+    await page.getByLabel("End time").fill("03:00");
+    const data = (url: URL) =>
+        url.hostname === "127.0.0.1" && !url.pathname.endsWith(".js");
+    await page.route(data, (route) => route.abort());
+    const heat = await openHeatmap(page);
+    await expect(heat.getByRole("alert")).toContainText(
+        "Couldn’t check these stops.",
+    );
+    await expect(heatCanvas(page)).toHaveCount(0);
+    await page.unroute(data);
+    await heat.getByRole("button", { name: "Try again" }).click();
+    await expect(heat).toContainText(
+        "No stop inside the border has a pickup from 2 AM to 3 AM. Try other hours.",
+        { timeout: 20_000 },
+    );
+    await expect(heat.locator("details.service-group")).toHaveText(
+        /^No pickups[\d,]+$/,
+    );
+    await expect.poll(() => shadeAt(page, W.union)).toBe("gray");
+    await shot(page, "heatmap-no-pickups");
 });
