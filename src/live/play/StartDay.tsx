@@ -54,13 +54,13 @@ export function StartDay({
                     start.
                 </p>
             ) : null}
-            {warning ? <p className="play-hint is-warning">{warning}</p> : null}
             {day.key === current.key ? null : (
                 <p className="play-hint">
                     The map still shows {dayName(current.date)}. Both maps
                     switch when you start.
                 </p>
             )}
+            {warning ? <p className="play-hint is-warning">{warning}</p> : null}
         </div>
     );
 }

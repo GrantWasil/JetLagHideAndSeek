@@ -121,7 +121,11 @@ async function start(page: Page, date: string, version = 0) {
 test("hiders pick a day, see it in one confirmation and move both maps to it", async ({
     page,
 }) => {
+    const banner = page.getByRole("banner");
+    await open(page, { team: "b" });
+    await expect(banner).toContainText("Map Sat, Dec 26");
     await open(page);
+    await expect(banner).toContainText("Map Sat, Dec 26");
     await expect(zones(page)).toContainText(`${SAT_STOPS} of ${SAT_STOPS}`);
     await expect(startDay(page).locator("option:checked")).toHaveText(
         /^Today · Sat, Dec 26/,
@@ -132,9 +136,10 @@ test("hiders pick a day, see it in one confirmation and move both maps to it", a
     await expect(
         page.getByText(`10 AM – 5 PM Denver time · ${SUN_STOPS} stops`),
     ).toBeVisible();
-    await expect(
-        page.getByText(/The map still shows Sat, Dec 26/),
-    ).toBeVisible();
+    await expect(page.getByRole("tabpanel")).toContainText(
+        /The map still shows Sat, Dec 26.*outside this day's hours/,
+    );
+    await expect(banner).toContainText("Map Sat, Dec 26");
     await expect(zones(page)).toContainText(SAT_STOPS);
 
     await button(page, "Start hiding").click();
@@ -152,7 +157,8 @@ test("hiders pick a day, see it in one confirmation and move both maps to it", a
     await confirm(page, "Start hiding?", "Start hiding");
     await expect(page.getByRole("timer")).toContainText("Hiding ends in");
     await expect(zones(page)).toContainText(`${SUN_STOPS} of ${SUN_STOPS}`);
-    await expect(page.getByRole("banner")).toContainText("Sun, Jan 3");
+    await expect(banner).toContainText("Sun, Jan 3");
+    await expect(banner).not.toContainText("Map");
     await expect(page.locator(".play-notices li")).toHaveCount(0);
     expect(await sent(page)).toEqual([
         { type: "start", dayKey: "0-2027-01-03", expectedPlanVersion: 0 },

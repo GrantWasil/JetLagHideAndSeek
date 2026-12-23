@@ -21,7 +21,9 @@ export function TopBar({
 }) {
     const clock = roundClock(view, now, hidingMinutes);
     const role = view.role === "hider" ? "Hiding" : "Seeking";
-    const day = view.phase === "lobby" ? undefined : view.plan?.current;
+    const lobby = view.phase === "lobby";
+    const day =
+        lobby && view.plan?.days.length === 1 ? undefined : view.plan?.current;
     return (
         <header
             className="play-top"
@@ -49,7 +51,12 @@ export function TopBar({
                         <strong>{view.publicName}</strong>
                     ) : null}
                     <span>Round {view.roundNumber}</span>
-                    {day ? <span>{dayName(day.date)}</span> : null}
+                    {day ? (
+                        <span>
+                            {lobby ? "Map " : null}
+                            {dayName(day.date)}
+                        </span>
+                    ) : null}
                 </p>
             </div>
             <div
