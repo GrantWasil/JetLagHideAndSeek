@@ -180,7 +180,7 @@ function clockTime(minute: number): string {
 export interface PlannedReview {
     publicName?: string;
     days: readonly (PlayDay & { count?: number })[];
-    now?: number;
+    creation: "resume" | { now: number };
 }
 
 export function createReview(
@@ -211,9 +211,9 @@ export function createReview(
             ? `hiding time and start for both teams. ${star}`
             : "and hiding time for both teams.";
         const removedAt =
-            planned.now === undefined
+            planned.creation === "resume"
                 ? undefined
-                : planned.now + GAME_LIFETIME_MS;
+                : planned.creation.now + GAME_LIFETIME_MS;
         const lifetime = removedAt
             ? `you create it, about ${removalTime(removedAt)}`
             : "it’s created";

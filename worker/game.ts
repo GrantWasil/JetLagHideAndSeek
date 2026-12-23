@@ -306,15 +306,15 @@ export class Game extends DurableObject<Env> {
         const result = this.#apply(digest, input, push);
         const unchecked = !result.ok && result.failure === "unchecked-day";
         if (!unchecked || !plan) return result;
-        let dayBoard: Outcome<Board | null>;
+        let checkedDay: Outcome<Board>;
         if (command.type === "save-day") {
-            dayBoard = await this.#prepareDay(plan, command);
+            checkedDay = await this.#prepareDay(plan, command);
         } else if (command.type === "start") {
-            dayBoard = await this.#confirmDay(plan, command.dayKey);
+            checkedDay = await this.#confirmDay(plan, command.dayKey);
         } else {
             return result;
         }
-        return this.#apply(digest, input, push, dayBoard);
+        return this.#apply(digest, input, push, checkedDay);
     }
 
     /** Stays synchronous so that no other command can land between reading the game and saving it. */
@@ -322,7 +322,7 @@ export class Game extends DurableObject<Env> {
         digest: string,
         input: CommandInput,
         push: PushConfig | null,
-        dayBoard?: Outcome<Board | null>,
+        checkedDay?: Outcome<Board>,
     ): Outcome<Snapshot> {
         const access = this.#read(digest);
         if (!access.ok) return access;
@@ -350,7 +350,10 @@ export class Game extends DurableObject<Env> {
                 : fail("command-id-reused");
         }
 
-        const board = (dayBoard?.ok && dayBoard.value) || undefined;
+        const board =
+            command.type === "save-day" && checkedDay?.ok
+                ? checkedDay.value
+                : undefined;
         const decision = decide({
             rules: { ...this.#roundRules(state), dayBoard: board },
             state,
@@ -360,13 +363,13 @@ export class Game extends DurableObject<Env> {
         });
         if (!decision.ok) {
             const { reason } = decision;
-            return reason === "unchecked-day" && dayBoard?.ok === false
-                ? dayBoard
+            return reason === "unchecked-day" && checkedDay?.ok === false
+                ? checkedDay
                 : fail(reason);
         }
         const next = decision.state;
-        if (command.type === "start" && next.plan && !dayBoard?.ok) {
-            return dayBoard ?? fail("unchecked-day");
+        if (command.type === "start" && next.plan && !checkedDay?.ok) {
+            return checkedDay ?? fail("unchecked-day");
         }
 
         this.ctx.storage.transactionSync(() => {
@@ -634,13 +637,13 @@ export class Game extends DurableObject<Env> {
     async #confirmDay(
         plan: GamePlan,
         key: string | undefined,
-    ): Promise<Outcome<null>> {
+    ): Promise<Outcome<Board>> {
         // An edit can delete this board while the schedule loads.
         const saved = this.#savedBoard(key);
         const catalog = await this.#catalog();
         if (!catalog) return fail("schedule-unavailable");
         return isDayCurrent(catalog, plan, saved)
-            ? ok(null)
+            ? ok(saved)
             : fail("changed-day");
     }
 

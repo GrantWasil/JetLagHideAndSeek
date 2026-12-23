@@ -1753,7 +1753,7 @@ function scheduleClient(call) {
     const serve = (schedule) => control("PUT", schedule);
     return {
         serve,
-        async beginSlowly(send) {
+        async holdForSchedule(send) {
             const before = await serve({ delay: 1000 });
             let settled = false;
             const response = send().finally(() => (settled = true));
@@ -1775,12 +1775,12 @@ function scheduleClient(call) {
 
 async function raceDateEdits(call) {
     const { view, board, act, send } = datedClient(call);
-    const { serve, beginSlowly, open } = scheduleClient(call);
+    const { serve, holdForSchedule, open } = scheduleClient(call);
     const oneDay = { days: [day(setup.date)] };
 
     await check("a start survives an edit that began first", async () => {
         const { game, plan } = await open(oneDay);
-        const edit = await beginSlowly(() =>
+        const edit = await holdForSchedule(() =>
             act(game, "b", "save-day", 0, saveDay(plan, day(SUN))),
         );
         const fields = startOn(plan, setup.date);
@@ -1812,7 +1812,7 @@ async function raceDateEdits(call) {
             [setup.date, date],
         );
 
-        const late = await beginSlowly(() =>
+        const late = await holdForSchedule(() =>
             act(game, "a", "save-day", 0, saveDay(saved, day(TUE))),
         );
         const fields = removeDay(saved, date);
@@ -1825,11 +1825,11 @@ async function raceDateEdits(call) {
 
 async function raceStarts(call) {
     const { view, act, send } = datedClient(call);
-    const { serve, beginSlowly, open } = scheduleClient(call);
+    const { serve, holdForSchedule, open } = scheduleClient(call);
 
     await check("a start loses to an edit saved before it", async () => {
         const { game, plan } = await open({ days: [day(SAT), day(SUN)] });
-        const start = await beginSlowly(() =>
+        const start = await holdForSchedule(() =>
             act(game, "a", "start", 0, startOn(plan, SUN)),
         );
         const fields = saveDay(plan, day(SUN, 700), SUN);

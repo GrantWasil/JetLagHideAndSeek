@@ -217,7 +217,8 @@ export function isDayCurrent(
     { template, suggestion }: GamePlan,
     saved: Board,
 ): boolean {
-    if (saved.feedVersion !== catalog.feedVersion) return false;
+    const canLoadLineMap = saved.feedVersion === catalog.feedVersion;
+    if (!canLoadLineMap) return false;
     const { date } = saved.setup;
     const stopIds = suggestion && saved.stops.map((stop) => stop.id);
     const day = { date, stopIds };

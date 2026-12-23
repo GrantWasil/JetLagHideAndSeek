@@ -329,7 +329,7 @@ describe("reviewing a planned game", () => {
             publicName,
             plan: manual,
         });
-        const { detail } = reviewRequest(request, catalog);
+        const { detail } = reviewRequest(request, "resume", catalog);
         expect(detail).toContain(publicName);
         expect(detail).toContain("Anyone can see this name");
         expect(detail).toMatch(
@@ -354,7 +354,7 @@ describe("reviewing a planned game", () => {
             plan,
         });
         for (const source of [catalog, undefined])
-            expect(reviewRequest(request, source).detail).toContain(
+            expect(reviewRequest(request, "resume", source).detail).toContain(
                 "9 AM – 5 PM · 2 stops",
             );
     });
@@ -364,7 +364,7 @@ describe("reviewing a planned game", () => {
             publicName,
             plan: manual,
         });
-        const { detail } = reviewRequest(request);
+        const { detail } = reviewRequest(request, "resume");
         expect(detail).toContain("9 AM – 5 PM · every eligible stop");
         expect(detail).toContain("Both teams will see the start");
     });
@@ -375,8 +375,8 @@ describe("reviewing a planned game", () => {
                 publicName,
                 plan: { days },
             }),
+            now === undefined ? "resume" : { now: Date.parse(now) },
             catalog,
-            now === undefined ? undefined : Date.parse(now),
         );
     const LATE_ON_DEC_21 = "2026-12-22T05:30:00Z";
 
@@ -423,6 +423,7 @@ describe("reviewing a planned game", () => {
     test("a single-day game keeps its original review", () => {
         const { detail } = reviewRequest(
             newCreateRequest(setup, crypto),
+            "resume",
             catalog,
         );
         expect(detail).toMatch(/^Small · /);

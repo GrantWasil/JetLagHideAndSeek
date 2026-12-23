@@ -328,7 +328,11 @@ export default function App() {
         (setup: Setup, options?: { publicName: string; plan: PlanInput }) => {
             if (!random) return;
             const request = newCreateRequest(setup, random, options);
-            const review = reviewRequest(request, schedule, Date.now());
+            const review = reviewRequest(
+                request,
+                { now: Date.now() },
+                schedule,
+            );
             runCreate(request, review, false);
         },
         [random, schedule, runCreate],

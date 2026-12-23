@@ -2,13 +2,13 @@ import type { CreateRequest } from "@/live/api";
 import { createBoard } from "@/live/board";
 import { byDate, createDayBoard } from "@/live/plan";
 import type { Review } from "@/live/screen";
-import { createReview } from "@/live/session/operations";
+import { createReview, type PlannedReview } from "@/live/session/operations";
 import type { Catalog } from "@/live/transit";
 
 export function reviewRequest(
     { setup, publicName, plan }: CreateRequest,
+    creation: PlannedReview["creation"],
     catalog?: Catalog,
-    now?: number,
 ): Review {
     if (!plan) {
         const result = catalog && createBoard(catalog, setup);
@@ -21,5 +21,5 @@ export function reviewRequest(
         const count = board?.stops.length ?? day.stopIds?.length;
         return { ...day, board, count };
     });
-    return createReview(setup, days[0].board, { publicName, days, now });
+    return createReview(setup, days[0].board, { publicName, days, creation });
 }
