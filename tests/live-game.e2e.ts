@@ -701,6 +701,20 @@ test("tabs keep their own games, and leaving one keeps the other", async ({
     await expect(ongoing(page)).toBeVisible();
 });
 
+function setAlerts(page: Page, gameId: string, on: boolean) {
+    return page.evaluate(
+        ([key, value]) => {
+            const prefs = JSON.parse(localStorage.getItem(key) ?? "null");
+            localStorage.setItem(
+                key,
+                JSON.stringify({ ...prefs, alerts: value === "on" }),
+            );
+            return prefs.deviceId as string;
+        },
+        [`denver-live:prefs:${gameId}:a`, on ? "on" : "off"],
+    );
+}
+
 test("an alert opens its own game, and an unknown one opens the list", async ({
     page,
     context,
@@ -712,18 +726,7 @@ test("an alert opens its own game, and an unknown one opens the list", async ({
     const second = await createdGame(context, baseURL, "Second");
     await page.goto(first.a);
     await expect(playing(page, "Team A")).toBeVisible();
-    const alerts = (on: boolean) =>
-        page.evaluate(
-            ([key, value]) => {
-                const prefs = JSON.parse(localStorage.getItem(key) ?? "null");
-                localStorage.setItem(
-                    key,
-                    JSON.stringify({ ...prefs, alerts: value === "on" }),
-                );
-                return prefs.deviceId as string;
-            },
-            [`denver-live:prefs:${first.gameId}:a`, on ? "on" : "off"],
-        );
+    const alerts = (on: boolean) => setAlerts(page, first.gameId, on);
     const deviceId = await alerts(true);
 
     const alert = await context.newPage();
@@ -1215,6 +1218,74 @@ for (const moment of ["is open", "closes"])
             }, game.b);
         await expect(playing(page, "Team B")).toBeVisible();
         await expect(page.getByRole("alertdialog")).toHaveCount(0);
+        await page.goBack();
+        await expect(ongoing(page)).toBeVisible();
+        await expect(page).toHaveURL("/");
+    });
+
+const HOLD = "holdHashChange";
+
+function holdHashChanges(page: Page) {
+    return page.addInitScript((hold) => {
+        window.addEventListener("hashchange", (event) => {
+            if (hold in document.body.dataset) event.stopImmediatePropagation();
+        });
+    }, HOLD);
+}
+
+/** The step back that Cancel starts lands between the link's two events. */
+function cancelAsLinkArrives(page: Page, hash: string) {
+    return page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Cancel" })
+        .evaluate(
+            async (cancel: HTMLElement, { hash, hold }) => {
+                const go = history.go.bind(history);
+                await new Promise<void>((landed) => {
+                    history.go = (delta) => {
+                        history.go = go;
+                        go(delta);
+                        window.location.hash = hash;
+                        document.body.dataset[hold] = "";
+                        window.addEventListener(
+                            "popstate",
+                            () => setTimeout(landed),
+                            { once: true },
+                        );
+                    };
+                    cancel.click();
+                });
+                delete document.body.dataset[hold];
+                window.dispatchEvent(new HashChangeEvent("hashchange"));
+            },
+            { hash, hold: HOLD },
+        );
+}
+
+for (const kind of ["a team link", "an alert"])
+    test(`${kind} that arrives as a canceled confirmation closes opens its game, and Back lists games`, async ({
+        page,
+        context,
+        baseURL,
+    }) => {
+        await stubTiles(context);
+        await publish(context, []);
+        const game = await createdGame(context, baseURL, "Downtown test");
+        let { hash } = new URL(game.a);
+        if (kind === "an alert") {
+            const earlier = await context.newPage();
+            await earlier.goto(game.a);
+            await expect(playing(earlier, "Team A")).toBeVisible();
+            hash = `#notice=${await setAlerts(earlier, game.gameId, true)}`;
+            await earlier.close();
+        }
+        await holdHashChanges(page);
+        await reviewLastDay(page);
+        await button(page, "Use these stops").click();
+        await cancelAsLinkArrives(page, hash);
+        await expect(playing(page, "Team A")).toBeVisible();
+        await expect(page.getByRole("alertdialog")).toHaveCount(0);
+        await expect(page).toHaveURL("/");
         await page.goBack();
         await expect(ongoing(page)).toBeVisible();
         await expect(page).toHaveURL("/");
