@@ -45,7 +45,6 @@ export interface Suggestion {
     samples: Sample[];
 }
 
-/** Seconds from the departure to each stop that it reaches in time. */
 export type Arrivals = ReadonlyMap<string, number>;
 
 export type Reach = (query: {

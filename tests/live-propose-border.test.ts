@@ -90,7 +90,6 @@ function border(proposed: EditableBorder | null): EditableBorder {
     return proposed;
 }
 
-/** How far inside the border a place sits, or below zero when it is outside. */
 function milesInside({ ring }: EditableBorder, place: Place): number {
     const at = point(place);
     const off = Math.min(

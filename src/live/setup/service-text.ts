@@ -121,7 +121,6 @@ const AT_ONE_TIME: Partial<Record<ReachLabel, string>> = {
 };
 const NO_IDS: ReadonlySet<string> = new Set();
 
-/** `runIds` are the stops that one departure reaches only with a final run. */
 export function stopsByReach(
     stops: readonly TransitStop[],
     reach: ReachTally,

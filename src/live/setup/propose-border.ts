@@ -24,9 +24,7 @@ import { sketchBorder } from "@/live/setup/sketch";
 import type { Mode } from "@/live/transit";
 
 const METERS_PER_MILE = 1609.344;
-/** A city-wide view. Closer in, the sketch follows roads in short, fussy runs. */
 const SNAP_ZOOM = 11;
-/** A sketched corner can sit this many magnet reaches inside its stroke. */
 const SNAP_ROOM_REACHES = 2;
 const ROUND_SIDES = 16;
 const MIN_SIDE_SHARE = 0.04;
@@ -47,10 +45,8 @@ export interface BorderInput {
     roads: readonly Road[];
 }
 
-/** Meters east and north of the start. */
 type Flat = readonly [east: number, north: number];
 
-/** The ground up to a straight line `reach` meters out along the unit vector `facing`. */
 interface Side {
     facing: Flat;
     reach: number;
@@ -94,7 +90,6 @@ function hullOf(places: readonly Flat[]): Flat[] {
     return [...chain(sorted), ...chain(sorted.reverse())];
 }
 
-/** The hull's own edges pushed out by `room`, with compass sides rounding its corners. */
 function sidesOf(hull: readonly Flat[], room: number): Side[] {
     const facings = [...COMPASS];
     if (hull.length > 1)
@@ -129,11 +124,6 @@ function cornersOf(sides: readonly Side[]): Flat[] {
     });
 }
 
-/**
- * Drops the shortest sides until none is a small share of the way around.
- * Each drop only widens the outline, and none leaves a corner sharper than a
- * right angle.
- */
 function withoutShortSides(sides: readonly Side[]): readonly Side[] {
     const n = sides.length;
     const corners = cornersOf(sides);
@@ -169,11 +159,6 @@ function entersCore(from: Flat, to: Flat, core: readonly Side[]): boolean {
     return enter < leave;
 }
 
-/**
- * Outlines the stops a hider can reach, with room for every hiding zone, the
- * start and the road magnet. Stops farthest from the middle of the pack are
- * left out when the outline would pass the size guide.
- */
 export function proposeBorder({
     size,
     start,

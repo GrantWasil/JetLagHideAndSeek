@@ -14,13 +14,6 @@ type Run = { to: number; seconds: number };
 
 export type FinalRun = ReturnType<typeof buildFinalRun>;
 
-/**
- * Pass every stop of the day once and reuse the result for each departure. It
- * takes the elapsed seconds from `reachableStops` and returns them unchanged,
- * plus the earliest finish at each other stop that one run from a ride's stop
- * reaches in time. This is a planning estimate, not a rule about where hiders
- * may finish.
- */
 export function buildFinalRun(
     stops: readonly Pick<TransitStop, "id" | "lat" | "lng">[],
 ): (

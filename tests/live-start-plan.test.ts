@@ -160,7 +160,6 @@ async function finishesFrom({ lat, lng }: DayStop, hidingMinutes: number) {
     };
 }
 
-/** The stop IDs of the first day's board, exactly as the game would save them. */
 function boardOf(game: GameDraft): string[] {
     const { setup } = game;
     const picked = previewSetup(catalog, setup);

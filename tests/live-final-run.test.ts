@@ -43,7 +43,6 @@ beforeEach(() => {
 
 const DEGREES_PER_METER = 180 / (Math.PI * 6_371_008.8);
 
-/** Places stops on a north-south street by the miles we expect hiders to run. */
 const street = (miles: Record<string, number>) =>
     Object.entries(miles).map(([id, mile]) => ({
         id,

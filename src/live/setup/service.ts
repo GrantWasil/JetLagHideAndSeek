@@ -53,9 +53,7 @@ export type ReachProfile = {
 
 export type ServiceReport = {
     lines: LineService[];
-    /** Reach by ride alone. */
     profile?: ReachProfile;
-    /** Reach by ride, or by one run after getting off. */
     finalRunProfile?: ReachProfile;
 };
 
@@ -230,7 +228,6 @@ export function reachAt(
     };
 }
 
-/** The stops that this departure reaches with a final run and not by ride alone. */
 export function reachedByRun(
     rides: ReachProfile,
     withRuns: ReachProfile,
@@ -246,8 +243,7 @@ export function reachedByRun(
 
 /**
  * `timetable` must cover the hours plus `hidingMinutes`, including the
- * neighboring dates that `loadTimetable` adds for that window. With an origin,
- * `finalRun` adds a second profile and leaves the first as it is.
+ * neighboring dates that `loadTimetable` adds for that window.
  */
 export function analyzeService(
     timetable: Timetable,

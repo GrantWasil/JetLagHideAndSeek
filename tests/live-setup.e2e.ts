@@ -137,7 +137,6 @@ async function applySuggestion(page: Page) {
     ).toBeFocused();
 }
 
-/** Counts map pixels in one stop color: `red` crosses or `green` dots. */
 async function markPixels(page: Page, color: "red" | "green") {
     return page
         .locator(".leaflet-live-stops-pane canvas")
@@ -1966,7 +1965,6 @@ async function previewPlan(page: Page) {
 
 const ENGLEWOOD = { id: "33712", name: "Englewood Station" };
 
-/** Plans a Small game from a station that the Small preset leaves out. */
 async function planFromEnglewood(page: Page) {
     await page.getByRole("radio", { name: "Small" }).check();
     await planButton(page).click();

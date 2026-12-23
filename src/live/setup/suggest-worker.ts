@@ -18,7 +18,6 @@ export interface SuggestRequest {
     catalog: Catalog;
     date: string;
     input: SuggestionInput;
-    /** Asks for a new border around the stops as well. */
     outline?: Outline;
 }
 

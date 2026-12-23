@@ -30,7 +30,6 @@ import { type Catalog, type DayStop, serviceDay } from "@/live/transit";
 const METERS_PER_MILE = 1609.344;
 const PLAN_LIMIT: Record<Size, number> = { small: 45, medium: 150 };
 
-/** Picks stops inside the current border, or plans a new border from the start. */
 export type SuggestMode = "inside" | "fromStart";
 
 export interface SuggestForm {
@@ -92,7 +91,6 @@ const validHours = ({ startMinute, endMinute }: SuggestHours) =>
     startMinute < endMinute &&
     endMinute <= 24 * 60;
 
-/** Holds every stop's whole zone, so a search without a border clips none. */
 function boxAround(stops: readonly DayStop[], radiusMiles: number): Ring {
     const lats = stops.map(({ lat }) => lat);
     const lngs = stops.map(({ lng }) => lng);
@@ -264,7 +262,6 @@ export function planDaySuggestion(
     };
 }
 
-/** Points the corners at `roads` again, so the editor can follow them. */
 function readBorder(
     { ring, corners }: PostedBorder,
     roads: readonly Road[],

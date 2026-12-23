@@ -67,7 +67,6 @@ export interface GameMapProps {
     focusRequest?: FocusRequest;
     children?: ReactNode;
     excludedIds?: ReadonlySet<string>;
-    /** Stops to mark as in reach when they aren't in `possibleIds`. */
     reachedIds?: ReadonlySet<string>;
     editingBorder?: boolean;
     editRing?: Ring;

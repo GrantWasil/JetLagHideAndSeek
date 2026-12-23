@@ -13,7 +13,6 @@ import {
 } from "@/live/setup/suggest";
 import type { DayStop } from "@/live/transit";
 
-/** Where the first departure can finish, on the game's list or not. */
 export interface StartReach {
     rideIds: string[];
     runIds: string[];
@@ -21,9 +20,7 @@ export interface StartReach {
 
 export interface Proposal<Border = EditableBorder> {
     border: Border;
-    /** Stops in reach that the border leaves outside. */
     beyond: number;
-    /** Stops added by hand that the border leaves outside. */
     leftOut: number;
 }
 
@@ -46,10 +43,6 @@ export interface PostedBorder {
     }[];
 }
 
-/**
- * Suggests stops for one start. With an `outline`, `input.limit` already
- * leaves room for every added stop, and the picks end up inside a new border.
- */
 export function suggestFromStart(
     input: SuggestionInput,
     dayStops: readonly DayStop[],
