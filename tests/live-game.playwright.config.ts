@@ -5,7 +5,7 @@ const baseURL = `http://127.0.0.1:${port}/`;
 
 export default defineConfig({
     testDir: ".",
-    testMatch: "live-game.e2e.ts",
+    testMatch: ["live-game.e2e.ts", "live-alert-routing.e2e.ts"],
     outputDir: "../test-results/live-game",
     timeout: 130_000,
     expect: { timeout: 12_000 },
