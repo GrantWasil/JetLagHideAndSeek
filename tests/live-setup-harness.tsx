@@ -1,7 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import "@/live/session.css";
 
-import { createBoard, type Setup, starterSetup } from "@/live/board";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+
+import {
+    createBoard,
+    previewBoard,
+    type Setup,
+    starterSetup,
+} from "@/live/board";
+import { Confirmation } from "@/live/Confirmation";
 import { GameMap } from "@/live/GameMap";
+import { createDayBoard, type PlanInput } from "@/live/plan";
+import { Confirmer } from "@/live/session/confirm";
+import { createReview } from "@/live/session/operations";
 import { SetupScreen } from "@/live/SetupScreen";
 import { type Catalog, CATALOG_PATH, parseCatalog } from "@/live/transit";
 
@@ -11,11 +22,34 @@ interface PlayLog {
     points: { lat: number; lng: number }[];
 }
 
+export interface CreateLog {
+    setup: Setup;
+    publicName: string;
+    plan: PlanInput;
+}
+
+interface SetupLog {
+    /** The first day's board setup, after its approved stops. */
+    created: Setup[];
+    /** Exactly what SetupScreen passed to onCreate. */
+    requests: CreateLog[];
+    joins: number;
+    games: number;
+    play?: PlayLog;
+}
+
 declare global {
     interface Window {
-        liveSetup?: { created: Setup[]; joins: number; play?: PlayLog };
+        liveSetup?: SetupLog;
     }
 }
+
+const emptyLog = (): SetupLog => ({
+    created: [],
+    requests: [],
+    joins: 0,
+    games: 0,
+});
 
 function PlayMap({ catalog }: { catalog: Catalog }) {
     const board = useMemo(() => {
@@ -37,7 +71,7 @@ function PlayMap({ catalog }: { catalog: Catalog }) {
         [board],
     );
     const [focus] = useState({ lat: selected.lat, lng: selected.lng });
-    window.liveSetup = window.liveSetup ?? { created: [], joins: 0 };
+    window.liveSetup ??= emptyLog();
     window.liveSetup.play ??= {
         selectedId: selected.id,
         stops: [],
@@ -69,7 +103,13 @@ function PlayMap({ catalog }: { catalog: Catalog }) {
 export default function App() {
     const [catalog, setCatalog] = useState<Catalog>();
     const params = new URLSearchParams(window.location.search);
-    window.liveSetup ??= { created: [], joins: 0 };
+    window.liveSetup ??= emptyLog();
+    const log = window.liveSetup;
+    const confirmer = useMemo(() => new Confirmer(), []);
+    const dialog = useSyncExternalStore(
+        confirmer.subscribe,
+        confirmer.getState,
+    );
 
     useEffect(() => {
         fetch(CATALOG_PATH)
@@ -79,15 +119,61 @@ export default function App() {
 
     if (!catalog) return <p>Loading schedule</p>;
     if (params.has("play")) return <PlayMap catalog={catalog} />;
+
+    function firstDaySetup({ setup, plan }: CreateLog): Setup {
+        const result = createDayBoard(
+            catalog!,
+            setup,
+            plan.days[0],
+            plan.suggestion,
+        );
+        if (!result.ok) throw new Error(JSON.stringify(result.issues));
+        return result.board.setup;
+    }
+
     return (
-        <SetupScreen
-            catalog={catalog}
-            creating={params.has("creating")}
-            error={params.get("error") ?? undefined}
-            onCreate={(setup) => window.liveSetup?.created.push(setup)}
-            onJoin={() => {
-                if (window.liveSetup) window.liveSetup.joins += 1;
-            }}
-        />
+        <>
+            <SetupScreen
+                catalog={catalog}
+                creating={params.has("creating")}
+                error={params.get("error") ?? undefined}
+                onCreate={(setup, options) => {
+                    if (!options) throw new Error("expected a plan");
+                    const request = { setup, ...options };
+                    const first = firstDaySetup(request);
+                    const record = () => {
+                        log.requests.push(request);
+                        log.created.push(first);
+                    };
+                    if (!params.has("confirm")) return record();
+                    void confirmer.ask({
+                        review: createReview(
+                            first,
+                            previewBoard(catalog, first),
+                        ),
+                        run: async () => {
+                            record();
+                            return { kind: "done" };
+                        },
+                    });
+                }}
+                onJoin={() => {
+                    log.joins += 1;
+                }}
+                onGames={
+                    params.has("games")
+                        ? () => {
+                              log.games += 1;
+                          }
+                        : undefined
+                }
+            />
+            <Confirmation
+                dialog={dialog}
+                offline={false}
+                onConfirm={() => void confirmer.confirm()}
+                onCancel={() => confirmer.cancel()}
+            />
+        </>
     );
 }

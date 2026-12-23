@@ -1,7 +1,12 @@
 import "./setup.css";
 
 import type * as L from "leaflet";
-import { ChevronDown, ChevronUp, LoaderCircle } from "lucide-react";
+import {
+    ChevronDown,
+    ChevronLeft,
+    ChevronUp,
+    LoaderCircle,
+} from "lucide-react";
 import {
     type KeyboardEvent,
     useCallback,
@@ -14,6 +19,7 @@ import {
 } from "react";
 
 import {
+    type Board,
     type Issue,
     previewBoard,
     type Setup,
@@ -22,7 +28,13 @@ import {
 import { GameMap, type LatLng, useMapFocus } from "@/live/GameMap";
 import { borderStops } from "@/live/geography";
 import { type StopState, useInspection } from "@/live/inspection";
-import type { PlanInput } from "@/live/plan";
+import {
+    createPlan,
+    type DayInput,
+    MAX_PICKED_STOPS,
+    type PlanInput,
+    type PlayDay,
+} from "@/live/plan";
 import {
     type Editor,
     type EditorAction,
@@ -34,28 +46,41 @@ import {
 } from "@/live/setup/border";
 import { BorderBar, BorderHandles } from "@/live/setup/BorderEditor";
 import { BorderTab } from "@/live/setup/BorderTab";
+import type { ReviewGame } from "@/live/setup/day-review";
+import { validDay } from "@/live/setup/DayFields";
+import { DayReview } from "@/live/setup/DayReview";
 import {
     countByRoute,
-    denverToday,
-    type Field,
-    fieldErrors,
     finalSetup,
     formatArea,
     formatCount,
     formatDate,
-    initialSetup,
+    parseMinutes,
     parseRadius,
     previewSetup,
     reduceSetup,
-    type SetupAction,
-    type SetupState,
     SIZE_LABEL,
     stopsInside,
     type SuggestAction,
-    suggestionChanges,
 } from "@/live/setup/draft";
+import {
+    type Approval,
+    type GameAction,
+    gameDays,
+    type GameDraft,
+    gameProblems,
+    NAME_FIELD,
+    openForm,
+    reduceGame,
+    sharedTemplate,
+    staleReasons,
+    startGame,
+    trialDay,
+    usedSuggestion,
+} from "@/live/setup/game-draft";
 import { GameTab } from "@/live/setup/GameTab";
 import { RoutePicker } from "@/live/setup/RoutePicker";
+import { ServicePanel } from "@/live/setup/ServicePanel";
 import { StartField } from "@/live/setup/StartField";
 import {
     describe,
@@ -63,11 +88,7 @@ import {
     StopPicker,
     type StopStatus,
 } from "@/live/setup/StopPicker";
-import {
-    reopenForm,
-    type SuggestForm,
-    suggestForm,
-} from "@/live/setup/suggest-request";
+import type { SuggestForm } from "@/live/setup/suggest-request";
 import {
     SuggestPanel,
     type SuggestRun,
@@ -116,6 +137,20 @@ function issueText(issues: Issue[]): string | null {
     return "This setup no longer matches the schedule. Reload the page and try again.";
 }
 
+/**
+ * A closing review goes back over its own history entry. If the confirmation
+ * adds its entry before that finishes, the next Back leaves the app.
+ */
+function afterReviewLeavesHistory(run: () => void) {
+    const finish = () => {
+        window.clearTimeout(timer);
+        window.removeEventListener("popstate", finish);
+        run();
+    };
+    const timer = window.setTimeout(finish, 500);
+    window.addEventListener("popstate", finish);
+}
+
 function Legend() {
     return (
         <ul className="map-legend" aria-label="Map key">
@@ -149,16 +184,18 @@ export function SetupScreen({
     catalog,
     onCreate,
     onJoin,
+    onGames,
     creating,
     error,
 }: SetupScreenProps) {
-    const [state, dispatch] = useReducer(
-        (current: SetupState, action: SetupAction) =>
-            reduceSetup(catalog, current, action),
+    const [game, dispatch] = useReducer(
+        (current: GameDraft, action: GameAction) =>
+            reduceGame(catalog, current, action),
         catalog,
-        (source) => initialSetup(source, denverToday(source.timezone)),
+        (source) => startGame(source),
     );
-    const [form, setForm] = useState(() => suggestForm(state.draft.size));
+    const { setup: state } = game;
+    const [form, setForm] = useState(() => openForm(game));
     const [suggesting, setSuggesting] = useState<SuggestRun | null>(null);
     const previewing = suggesting?.status === "ready";
     const shown = useMemo(
@@ -169,6 +206,9 @@ export function SetupScreen({
         [catalog, state, suggesting],
     );
     const { draft } = shown;
+    const [review, setReview] = useState<ReviewGame | null>(null);
+    const [serviceFrom, setServiceFrom] = useState<string | null>(null);
+    const [refused, setRefused] = useState<string | null>(null);
     const [tab, setTab] = useState<Tab>("game");
     const [expanded, setExpanded] = useState(false);
     const [focusRequest, focusOn] = useMapFocus();
@@ -263,13 +303,26 @@ export function SetupScreen({
         );
     }, [stopById, trialId, gameStartId]);
 
-    const errors = fieldErrors(catalog, draft);
+    const days = gameDays(game);
+    const { date, start, end } = days[0];
+    const firstDay = useMemo(
+        () => validDay({ date, start, end }),
+        [date, start, end],
+    );
+    const problems = gameProblems(catalog, game);
+    const [problem] = problems;
     const setup = finalSetup(catalog, shown, preview);
-    const outdated = suggestionChanges(state).length > 0;
-    const fieldError = Object.values(errors)[0];
-    const blocking = fieldError ?? issueText(preview.issues);
-    const startBlocks =
-        !fieldError && preview.issues[0]?.path === "startStopId";
+    const outdated = staleReasons(game).length > 0;
+    const picked = usedSuggestion(game) && preview.stops.length;
+    const tooMany = picked !== null && picked > MAX_PICKED_STOPS;
+    const blocking = problem
+        ? `${(problem.day ?? 1) > 1 ? `Day ${problem.day}: ` : ""}${problem.text}`
+        : (issueText(preview.issues) ??
+          (tooMany
+              ? `You chose ${formatCount(picked)} stops. A day can have up to ${formatCount(MAX_PICKED_STOPS)}. Exclude some in Stops.`
+              : null));
+    const blocked = blocking !== null || outdated;
+    const startBlocks = !problem && preview.issues[0]?.path === "startStopId";
     const fit = preview.fit;
     const sizeLabel = SIZE_LABEL[draft.size];
     const radius = parseRadius(draft.radiusMiles) ?? undefined;
@@ -363,10 +416,16 @@ export function SetupScreen({
         return () => window.removeEventListener("keydown", onKey);
     }, [editing, editBorder, endBorder]);
 
+    function firstDayProblem(): string | undefined {
+        return problems.find(
+            ({ fieldId, day = 1 }) => fieldId !== NAME_FIELD && day === 1,
+        )?.fieldId;
+    }
+
     function openSuggest() {
-        const field = (Object.keys(errors) as Field[])[0];
+        const field = firstDayProblem();
         if (field) return showField(field);
-        setForm(reopenForm(form, state));
+        setForm(openForm(game));
         setTab("stops");
         setSuggesting({ status: "idle" });
     }
@@ -378,7 +437,6 @@ export function SetupScreen({
 
     function undoSuggest() {
         dispatch({ type: "undoSuggestion" });
-        setForm({ ...form, chosenRoutesOnly: false });
         focusControl("setup-suggest");
     }
 
@@ -409,22 +467,98 @@ export function SetupScreen({
         focusControl("setup-stop-search");
     }
 
-    function showField(field: Field | "start") {
+    function showField(id: string) {
         setTab("game");
-        focusControl(`setup-${field}`);
+        setExpanded(true);
+        focusControl(id);
+        requestAnimationFrame(() =>
+            document.getElementById(id)?.closest(".field")?.scrollIntoView(),
+        );
+    }
+
+    function showRoutes() {
+        setTab("routes");
+        inspection.close();
+    }
+
+    function checkService(from: string) {
+        const field = firstDayProblem();
+        if (field) return showField(field);
+        if (!preview.stops.length) return showRoutes();
+        setServiceFrom(from);
+    }
+
+    function closeService() {
+        requestAnimationFrame(() =>
+            document.getElementById(serviceFrom ?? "")?.focus(),
+        );
+        setServiceFrom(null);
+    }
+
+    function reviewDays() {
+        const suggestion = usedSuggestion(game)?.settings;
+        dispatch({ type: "sortDays" });
+        setReview({
+            catalog,
+            template: sharedTemplate(catalog, game),
+            days: days.flatMap((day) => validDay(day) ?? []),
+            ...(suggestion && {
+                suggestion,
+                firstStopIds: preview.stops.map(({ id }) => id),
+            }),
+        });
+    }
+
+    function leaveReview() {
+        setReview(null);
+        setTab("game");
+        requestAnimationFrame(() =>
+            document.getElementById("setup-days")?.scrollIntoView(),
+        );
+    }
+
+    function send({ template, days }: Approval) {
+        const suggestion = usedSuggestion(game)?.settings;
+        const plan = { days, ...(suggestion && { suggestion }) };
+        const checked = createPlan(catalog, template, plan);
+        if (!checked.ok) return setRefused(issueText(checked.issues));
+        onCreate(template, { publicName: game.name.trim(), plan });
+    }
+
+    function approve(approved: DayInput[]) {
+        if (!review) return;
+        const approval = { template: review.template, days: approved };
+        dispatch({ type: "approve", approval });
+        setReview(null);
+        afterReviewLeavesHistory(() => send(approval));
     }
 
     function create() {
         if (creating) return;
-        const field = (Object.keys(errors) as Field[])[0];
-        if (field) return showField(field);
-        if (!setup) {
-            if (startBlocks) return showField("start");
-            setTab("routes");
-            inspection.close();
+        setRefused(null);
+        if (problem) return showField(problem.fieldId);
+        if (!setup || !firstDay) {
+            if (startBlocks) return showField("setup-start");
+            return showRoutes();
+        }
+        if (outdated || tooMany) {
+            setTab("stops");
+            focusControl("setup-suggest");
             return;
         }
-        onCreate(setup);
+        if (game.approval) return send(game.approval);
+        if (days.length > 1) return reviewDays();
+        send({
+            template: sharedTemplate(catalog, game),
+            days: [
+                {
+                    ...firstDay,
+                    ...(usedSuggestion(game) && {
+                        stopIds: preview.stops.map(({ id }) => id),
+                    }),
+                },
+            ],
+        });
     }
 
     function onTabKey(event: KeyboardEvent<HTMLButtonElement>) {
@@ -511,6 +645,20 @@ export function SetupScreen({
         />
     ) : null;
 
+    const serviceDayShown =
+        firstDay && (suggesting ? trialDay(firstDay, form) : firstDay);
+    const dayService = (day: PlayDay, board: Board, onClose: () => void) => (
+        <ServicePanel
+            catalog={catalog}
+            day={day}
+            boundary={board.setup.boundary}
+            stops={board.stops}
+            start={board.startStop}
+            hidingMinutes={board.setup.hidingMinutes}
+            onClose={onClose}
+        />
+    );
+
     const mapClick = !editor
         ? inspection.close
         : editor.mode === "draw"
@@ -518,357 +666,456 @@ export function SetupScreen({
                 editBorder({ type: "append", at: [point.lng, point.lat] })
           : undefined;
 
+    const hidingMinutes = parseMinutes(draft.hidingMinutes);
+
     return (
-        <div
-            className="setup"
-            data-editing={editor ? "" : undefined}
-            data-expanded={expanded ? "" : undefined}
-            data-inspecting={inspected ? "" : undefined}
-        >
-            <header className="setup-top">
-                <div className="setup-title">
-                    <img src="/live/icon.svg" alt="" width="40" height="40" />
-                    <div>
-                        <h1>Denver Hide &amp; Seek</h1>
-                        <p className="num">
-                            {errors.date
-                                ? "Check game date"
-                                : gameDate.format(
-                                      new Date(draft.date + "T12:00Z"),
-                                  )}
-                            {!errors.hidingMinutes &&
-                                ` · ${Number(draft.hidingMinutes)} min to hide`}
-                        </p>
+        <>
+            <div
+                className="setup"
+                data-editing={editor ? "" : undefined}
+                data-expanded={expanded ? "" : undefined}
+                data-inspecting={inspected ? "" : undefined}
+                inert={serviceFrom !== null}
+            >
+                <header className="setup-top">
+                    <div className="setup-title">
+                        {onGames ? (
+                            <button
+                                type="button"
+                                className="secondary games-back"
+                                onClick={onGames}
+                            >
+                                <ChevronLeft aria-hidden size={20} />
+                                <span className="sr-only">Games</span>
+                            </button>
+                        ) : (
+                            <img
+                                src="/live/icon.svg"
+                                alt=""
+                                width="40"
+                                height="40"
+                            />
+                        )}
+                        <div>
+                            <h1>Denver Hide &amp; Seek</h1>
+                            <p className="num">
+                                {problems.some(
+                                    ({ fieldId }) => fieldId === "setup-date",
+                                )
+                                    ? "Check game date"
+                                    : gameDate.format(
+                                          new Date(draft.date + "T12:00Z"),
+                                      )}
+                                {days.length > 1 &&
+                                    ` + ${days.length - 1} more ${days.length === 2 ? "day" : "days"}`}
+                                {hidingMinutes !== null &&
+                                    ` · ${hidingMinutes} min to hide`}
+                            </p>
+                        </div>
                     </div>
-                </div>
-                <button type="button" className="secondary" onClick={onJoin}>
-                    Join game
-                </button>
-            </header>
-            <main className="setup-body">
-                <div className="setup-map">
-                    <GameMap
-                        boundary={draft.border.ring}
-                        stops={day.stops}
-                        possibleIds={possibleIds}
-                        excludedIds={excludedIds}
-                        selectedId={inspected?.id}
-                        radiusMiles={radius}
-                        onStop={inspect}
-                        onPoint={mapClick}
-                        line={line}
-                        onCloseLine={inspection.dismiss}
-                        focusRequest={focusRequest}
-                        editingBorder={editing}
-                        start={mapStart}
-                        preview={previewing}
+                    <button
+                        type="button"
+                        className="secondary"
+                        onClick={onJoin}
                     >
+                        <span>
+                            Join<span className="join-more"> game</span>
+                        </span>
+                    </button>
+                </header>
+                <main className="setup-body">
+                    <div className="setup-map">
+                        <GameMap
+                            boundary={draft.border.ring}
+                            stops={day.stops}
+                            possibleIds={possibleIds}
+                            excludedIds={excludedIds}
+                            selectedId={inspected?.id}
+                            radiusMiles={radius}
+                            onStop={inspect}
+                            onPoint={mapClick}
+                            line={line}
+                            onCloseLine={inspection.dismiss}
+                            focusRequest={focusRequest}
+                            editingBorder={editing}
+                            start={mapStart}
+                            preview={previewing}
+                        >
+                            {editor ? (
+                                <BorderHandles
+                                    editor={editor}
+                                    dispatch={editBorder}
+                                    onFinish={finishBorder}
+                                    mapRef={mapRef}
+                                />
+                            ) : null}
+                        </GameMap>
+                        <p className="sr-only" role="status">
+                            {gameStart
+                                ? `${gameStart.name} is the start for both teams.`
+                                : null}
+                        </p>
+                        {editor || previewing || line ? null : <Legend />}
+                    </div>
+                    <aside className="setup-panel" aria-label="Game setup">
                         {editor ? (
-                            <BorderHandles
+                            <BorderBar
                                 editor={editor}
                                 dispatch={editBorder}
-                                onFinish={finishBorder}
-                                mapRef={mapRef}
-                            />
-                        ) : null}
-                    </GameMap>
-                    <p className="sr-only" role="status">
-                        {gameStart
-                            ? `${gameStart.name} is the start for both teams.`
-                            : null}
-                    </p>
-                    {editor || previewing || line ? null : <Legend />}
-                </div>
-                <aside className="setup-panel" aria-label="Game setup">
-                    {editor ? (
-                        <BorderBar
-                            editor={editor}
-                            dispatch={editBorder}
-                            stats={editStats}
-                            snapTo={snapTo}
-                            roads={roadsLoad}
-                            onSnapTo={setSnapTo}
-                            onAddCenter={() => {
-                                const center = mapRef.current?.getCenter();
-                                if (center)
+                                stats={editStats}
+                                snapTo={snapTo}
+                                roads={roadsLoad}
+                                onSnapTo={setSnapTo}
+                                onAddCenter={() => {
+                                    const center = mapRef.current?.getCenter();
+                                    if (center)
+                                        editBorder({
+                                            type: "append",
+                                            at: [center.lng, center.lat],
+                                        });
+                                }}
+                                onReset={() =>
                                     editBorder({
-                                        type: "append",
-                                        at: [center.lng, center.lat],
+                                        type: "reset",
+                                        ring: starterSetup(
+                                            catalog,
+                                            draft.size,
+                                            state.lastValidDate,
+                                        ).boundary,
+                                    })
+                                }
+                                onCancel={endBorder}
+                                onFinish={finishBorder}
+                            />
+                        ) : suggesting && firstDay ? (
+                            <SuggestPanel
+                                catalog={catalog}
+                                state={state}
+                                day={firstDay}
+                                covered={serviceFrom !== null}
+                                stops={day.stops}
+                                form={form}
+                                run={suggesting}
+                                summary={summary}
+                                toggle={panelToggle}
+                                stopCard={stopCard}
+                                onForm={editForm}
+                                onField={focusControl}
+                                onRun={runSuggest}
+                                onApply={(suggest: SuggestAction) => {
+                                    dispatch({
+                                        type: "useSuggestion",
+                                        suggest,
+                                        settings: {
+                                            limit: Number(form.limit),
+                                            chosenRoutesOnly:
+                                                form.chosenRoutesOnly,
+                                            start: form.start,
+                                        },
+                                        start:
+                                            form.start === "fixed"
+                                                ? form.time
+                                                : start,
                                     });
-                            }}
-                            onReset={() =>
-                                editBorder({
-                                    type: "reset",
-                                    ring: starterSetup(
-                                        catalog,
-                                        draft.size,
-                                        state.lastValidDate,
-                                    ).boundary,
-                                })
-                            }
-                            onCancel={endBorder}
-                            onFinish={finishBorder}
-                        />
-                    ) : suggesting ? (
-                        <SuggestPanel
-                            catalog={catalog}
-                            state={state}
-                            stops={day.stops}
-                            form={form}
-                            run={suggesting}
-                            summary={summary}
-                            toggle={panelToggle}
-                            stopCard={stopCard}
-                            onForm={editForm}
-                            onField={focusControl}
-                            onRun={runSuggest}
-                            onApply={(action: SuggestAction) => {
-                                dispatch(action);
-                                closeSuggest();
-                            }}
-                            onCancel={closeSuggest}
-                        />
-                    ) : (
-                        <>
-                            <div className="panel-head">
-                                {summary}
-                                {panelToggle}
-                                <div
-                                    className="tabs"
-                                    role="tablist"
-                                    aria-label="Setup sections"
-                                >
-                                    {TABS.map((item) => (
-                                        <button
-                                            key={item.id}
-                                            id={`setup-tab-${item.id}`}
-                                            type="button"
-                                            role="tab"
-                                            className="tab"
-                                            aria-selected={tab === item.id}
-                                            aria-controls="setup-tabpanel"
-                                            tabIndex={tab === item.id ? 0 : -1}
-                                            onClick={() => {
-                                                setTab(item.id);
-                                                inspection.close();
-                                            }}
-                                            onKeyDown={onTabKey}
-                                        >
-                                            {item.label}
-                                            {item.id === "routes" ? (
-                                                <span className="tab__count num">
-                                                    {draft.routeIds.size -
-                                                        inactiveIds.size}
-                                                </span>
-                                            ) : item.id === "stops" &&
-                                              draft.excludedStopIds.size > 0 ? (
-                                                <span className="tab__count num">
-                                                    −
-                                                    {draft.excludedStopIds.size}
-                                                </span>
-                                            ) : null}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                            {stopCard}
-                            <div
-                                key={tab}
-                                className="panel-scroll"
-                                id="setup-tabpanel"
-                                role="tabpanel"
-                                aria-labelledby={`setup-tab-${tab}`}
-                            >
-                                {tab === "game" ? (
-                                    <GameTab
-                                        catalog={catalog}
-                                        state={state}
-                                        errors={errors}
-                                        fit={fit}
-                                        dispatch={dispatch}
-                                        onSuggest={openSuggest}
+                                    closeSuggest();
+                                }}
+                                onService={() =>
+                                    checkService("suggest-service")
+                                }
+                                onCancel={closeSuggest}
+                            />
+                        ) : (
+                            <>
+                                <div className="panel-head">
+                                    {summary}
+                                    {panelToggle}
+                                    <div
+                                        className="tabs"
+                                        role="tablist"
+                                        aria-label="Setup sections"
                                     >
-                                        <StartField
-                                            stop={gameStart}
-                                            detail={
-                                                gameStart &&
-                                                describe(
-                                                    gameStart,
-                                                    catalog.routeById,
+                                        {TABS.map((item) => (
+                                            <button
+                                                key={item.id}
+                                                id={`setup-tab-${item.id}`}
+                                                type="button"
+                                                role="tab"
+                                                className="tab"
+                                                aria-selected={tab === item.id}
+                                                aria-controls="setup-tabpanel"
+                                                tabIndex={
+                                                    tab === item.id ? 0 : -1
+                                                }
+                                                onClick={() => {
+                                                    setTab(item.id);
+                                                    inspection.close();
+                                                }}
+                                                onKeyDown={onTabKey}
+                                            >
+                                                {item.label}
+                                                {item.id === "routes" ? (
+                                                    <span className="tab__count num">
+                                                        {draft.routeIds.size -
+                                                            inactiveIds.size}
+                                                    </span>
+                                                ) : item.id === "stops" &&
+                                                  draft.excludedStopIds.size >
+                                                      0 ? (
+                                                    <span className="tab__count num">
+                                                        −
+                                                        {
+                                                            draft
+                                                                .excludedStopIds
+                                                                .size
+                                                        }
+                                                    </span>
+                                                ) : null}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                {stopCard}
+                                <div
+                                    key={tab}
+                                    className="panel-scroll"
+                                    id="setup-tabpanel"
+                                    role="tabpanel"
+                                    aria-labelledby={`setup-tab-${tab}`}
+                                >
+                                    {tab === "game" ? (
+                                        <GameTab
+                                            catalog={catalog}
+                                            game={game}
+                                            problems={problems}
+                                            fit={fit}
+                                            dispatch={dispatch}
+                                            onSuggest={openSuggest}
+                                            onService={() =>
+                                                checkService("setup-service")
+                                            }
+                                            onReviewAgain={reviewDays}
+                                        >
+                                            <StartField
+                                                stop={gameStart}
+                                                detail={
+                                                    gameStart &&
+                                                    describe(
+                                                        gameStart,
+                                                        catalog.routeById,
+                                                    )
+                                                }
+                                                problem={
+                                                    gameStart &&
+                                                    !stopById.has(gameStart.id)
+                                                        ? `No RTD service here on ${formatDate(state.lastValidDate, true)}. Choose another start or clear it.`
+                                                        : undefined
+                                                }
+                                                onFind={findStart}
+                                                onShow={() => {
+                                                    if (!gameStart) return;
+                                                    focusOn(gameStart);
+                                                    setExpanded(false);
+                                                }}
+                                                onClear={() => {
+                                                    clearStart();
+                                                    focusControl("setup-start");
+                                                }}
+                                            />
+                                        </GameTab>
+                                    ) : tab === "border" ? (
+                                        <BorderTab
+                                            draft={draft}
+                                            fit={fit}
+                                            edgeCount={edgeStops.length}
+                                            onReviewEdge={() => {
+                                                setTab("stops");
+                                                setExpanded(true);
+                                                requestAnimationFrame(() =>
+                                                    document
+                                                        .getElementById(
+                                                            "edge-title",
+                                                        )
+                                                        ?.focus({
+                                                            preventScroll: true,
+                                                        }),
+                                                );
+                                            }}
+                                            onBorder={startBorder}
+                                        />
+                                    ) : tab === "routes" ? (
+                                        <RoutePicker
+                                            routes={pickerRoutes}
+                                            chosen={draft.routeIds}
+                                            counts={routeCounts}
+                                            inactive={inactiveIds}
+                                            onToggle={(ids, on) =>
+                                                dispatch({
+                                                    type: "routes",
+                                                    ids,
+                                                    on,
+                                                })
+                                            }
+                                            onNone={() =>
+                                                dispatch({ type: "noRoutes" })
+                                            }
+                                        >
+                                            {fit?.stops === "above" ? (
+                                                <div className="notice">
+                                                    <p>
+                                                        That&apos;s more stops
+                                                        than the {sizeLabel}{" "}
+                                                        guide.
+                                                    </p>
+                                                    <button
+                                                        type="button"
+                                                        className="secondary compact"
+                                                        onClick={openSuggest}
+                                                    >
+                                                        Suggest stops
+                                                    </button>
+                                                </div>
+                                            ) : null}
+                                        </RoutePicker>
+                                    ) : (
+                                        <StopPicker
+                                            inside={inside}
+                                            outside={outside}
+                                            edge={edgeStops}
+                                            excluded={excludedStops}
+                                            statusOf={statusOf}
+                                            routeById={catalog.routeById}
+                                            suggested={draft.suggested !== null}
+                                            onExclude={exclude}
+                                            onShow={(stop) =>
+                                                inspect(
+                                                    stop,
+                                                    stop.routeIds.length > 1,
                                                 )
                                             }
-                                            problem={
-                                                gameStart &&
-                                                !stopById.has(gameStart.id)
-                                                    ? `No RTD service here on ${formatDate(state.lastValidDate, true)}. Choose another start or clear it.`
-                                                    : undefined
-                                            }
-                                            onFind={findStart}
-                                            onShow={() => {
-                                                if (!gameStart) return;
-                                                focusOn(gameStart);
-                                                setExpanded(false);
-                                            }}
-                                            onClear={() => {
-                                                clearStart();
-                                                showField("start");
-                                            }}
-                                        />
-                                    </GameTab>
-                                ) : tab === "border" ? (
-                                    <BorderTab
-                                        draft={draft}
-                                        fit={fit}
-                                        edgeCount={edgeStops.length}
-                                        onReviewEdge={() => {
-                                            setTab("stops");
-                                            setExpanded(true);
-                                            requestAnimationFrame(() =>
-                                                document
-                                                    .getElementById(
-                                                        "edge-title",
-                                                    )
-                                                    ?.focus({
-                                                        preventScroll: true,
-                                                    }),
-                                            );
-                                        }}
-                                        onBorder={startBorder}
-                                    />
-                                ) : tab === "routes" ? (
-                                    <RoutePicker
-                                        routes={pickerRoutes}
-                                        chosen={draft.routeIds}
-                                        counts={routeCounts}
-                                        inactive={inactiveIds}
-                                        onToggle={(ids, on) =>
-                                            dispatch({
-                                                type: "routes",
-                                                ids,
-                                                on,
-                                            })
-                                        }
-                                        onNone={() =>
-                                            dispatch({ type: "noRoutes" })
-                                        }
-                                    >
-                                        {fit?.stops === "above" ? (
-                                            <div className="notice">
-                                                <p>
-                                                    That&apos;s more stops than
-                                                    the {sizeLabel} guide.
-                                                </p>
-                                                <button
-                                                    type="button"
-                                                    className="secondary compact"
-                                                    onClick={openSuggest}
-                                                >
-                                                    Suggest stops
-                                                </button>
-                                            </div>
-                                        ) : null}
-                                    </RoutePicker>
-                                ) : (
-                                    <StopPicker
-                                        inside={inside}
-                                        outside={outside}
-                                        edge={edgeStops}
-                                        excluded={excludedStops}
-                                        statusOf={statusOf}
-                                        routeById={catalog.routeById}
-                                        suggested={draft.suggested !== null}
-                                        onExclude={exclude}
-                                        onShow={(stop) =>
-                                            inspect(
-                                                stop,
-                                                stop.routeIds.length > 1,
-                                            )
-                                        }
-                                    >
-                                        <SuggestStatus
-                                            state={state}
-                                            onSuggest={openSuggest}
-                                            onUndo={undoSuggest}
-                                        />
-                                    </StopPicker>
-                                )}
-                            </div>
-                            <footer className="panel-foot">
-                                {error ? (
-                                    <p
-                                        className="foot-message is-error"
-                                        role="alert"
-                                    >
-                                        {error}
-                                    </p>
-                                ) : blocking ? (
-                                    <p
-                                        className="foot-message"
-                                        id="setup-blocking"
-                                    >
-                                        {blocking}
-                                        {startBlocks ? (
-                                            <>
-                                                {" "}
-                                                <button
-                                                    type="button"
-                                                    className="foot-link"
-                                                    onClick={() =>
-                                                        showField("start")
-                                                    }
-                                                >
-                                                    Fix
-                                                    <span className="sr-only">
-                                                        {" "}
-                                                        the start
-                                                    </span>
-                                                </button>
-                                            </>
-                                        ) : null}
-                                    </p>
-                                ) : outdated && tab !== "stops" ? (
-                                    <p className="foot-message" role="status">
-                                        Suggested stops are out of date.{" "}
-                                        <button
-                                            type="button"
-                                            className="foot-link"
-                                            onClick={() => {
-                                                setTab("stops");
-                                                focusControl("setup-suggest");
-                                            }}
                                         >
-                                            Review
-                                        </button>
-                                    </p>
-                                ) : null}
-                                <button
-                                    type="button"
-                                    className="primary"
-                                    disabled={creating}
-                                    data-blocked={blocking ? "" : undefined}
-                                    aria-describedby={
-                                        blocking ? "setup-blocking" : undefined
-                                    }
-                                    onClick={create}
-                                >
-                                    {creating ? (
-                                        <>
-                                            <LoaderCircle
-                                                aria-hidden
-                                                size={18}
-                                                className="spin"
+                                            <SuggestStatus
+                                                game={game}
+                                                onSuggest={openSuggest}
+                                                onUndo={undoSuggest}
                                             />
-                                            Creating game…
-                                        </>
-                                    ) : (
-                                        "Create game"
+                                        </StopPicker>
                                     )}
-                                </button>
-                            </footer>
-                        </>
-                    )}
-                </aside>
-            </main>
-        </div>
+                                </div>
+                                <footer className="panel-foot">
+                                    {error || refused ? (
+                                        <p
+                                            className="foot-message is-error"
+                                            role="alert"
+                                        >
+                                            {refused ?? error}
+                                        </p>
+                                    ) : blocking ? (
+                                        <p
+                                            className="foot-message"
+                                            id="setup-blocking"
+                                        >
+                                            {blocking}
+                                            {startBlocks ? (
+                                                <>
+                                                    {" "}
+                                                    <button
+                                                        type="button"
+                                                        className="foot-link"
+                                                        onClick={() =>
+                                                            showField(
+                                                                "setup-start",
+                                                            )
+                                                        }
+                                                    >
+                                                        Fix
+                                                        <span className="sr-only">
+                                                            {" "}
+                                                            the start
+                                                        </span>
+                                                    </button>
+                                                </>
+                                            ) : null}
+                                        </p>
+                                    ) : outdated && tab === "stops" ? (
+                                        <p
+                                            className="foot-message"
+                                            id="setup-blocking"
+                                        >
+                                            Suggest again or undo to create this
+                                            game.
+                                        </p>
+                                    ) : outdated ? (
+                                        <p
+                                            className="foot-message"
+                                            id="setup-blocking"
+                                            role="status"
+                                        >
+                                            Suggested stops are out of date.{" "}
+                                            <button
+                                                type="button"
+                                                className="foot-link"
+                                                onClick={() => {
+                                                    setTab("stops");
+                                                    focusControl(
+                                                        "setup-suggest",
+                                                    );
+                                                }}
+                                            >
+                                                Review
+                                            </button>
+                                        </p>
+                                    ) : null}
+                                    <button
+                                        type="button"
+                                        className="primary"
+                                        disabled={creating}
+                                        data-blocked={blocked ? "" : undefined}
+                                        aria-describedby={
+                                            blocked && !error
+                                                ? "setup-blocking"
+                                                : undefined
+                                        }
+                                        onClick={create}
+                                    >
+                                        {creating ? (
+                                            <>
+                                                <LoaderCircle
+                                                    aria-hidden
+                                                    size={18}
+                                                    className="spin"
+                                                />
+                                                Creating game…
+                                            </>
+                                        ) : (
+                                            "Create game"
+                                        )}
+                                    </button>
+                                </footer>
+                            </>
+                        )}
+                    </aside>
+                </main>
+            </div>
+            {serviceFrom && serviceDayShown ? (
+                <ServicePanel
+                    catalog={catalog}
+                    day={serviceDayShown}
+                    boundary={draft.border.ring}
+                    stops={preview.stops}
+                    start={preview.startStop}
+                    hidingMinutes={hidingMinutes ?? 0}
+                    onClose={closeService}
+                />
+            ) : null}
+            {review ? (
+                <DayReview
+                    {...review}
+                    purpose="create"
+                    onBack={leaveReview}
+                    onApprove={approve}
+                    renderService={dayService}
+                />
+            ) : null}
+        </>
     );
 }
