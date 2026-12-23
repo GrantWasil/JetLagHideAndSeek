@@ -9,7 +9,7 @@ import {
     test,
 } from "@playwright/test";
 
-import type { CreateRequest } from "@/live/api";
+import type { CreateRequest, Snapshot } from "@/live/api";
 import { type Board, starterSetup } from "@/live/board";
 import { type DirectoryPage, type Listing, listingId } from "@/live/directory";
 import { inviteLink, newCreateRequest } from "@/live/session/invite";
@@ -986,6 +986,121 @@ test("an earlier version's planned creation shows every agreed detail before it 
     await button(page, "Finish creating").click();
     expect((await sent).postDataJSON()).toEqual(request);
     await expect(main).toContainText("Anyone can see “New Year test”");
+});
+
+const LIFETIME_MS = 21 * 24 * 60 * 60 * 1000;
+const inDenver = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+});
+
+async function viewFor(page: Page, gameId: string, token: string) {
+    const response = await page.request.get(`/api/games/${gameId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(response.status()).toBe(200);
+    return ((await response.json()) as Snapshot).view;
+}
+
+test("the host learns what is fixed and when the game ends, and both teams get its stored time", async ({
+    page,
+    context,
+    baseURL,
+}) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.clock.setFixedTime(new Date("2026-12-22T05:30:00Z"));
+    const name = `Late ${randomBytes(2).toString("hex")}`;
+    const late = catalog.validTo;
+    await prepareGame(page, name, late);
+    await create(page).click();
+    const dialog = page.getByRole("alertdialog");
+    const about = (text: RegExp) =>
+        expect(dialog).toHaveAccessibleDescription(text);
+    await about(/Anyone can see this name .* until the game is removed\./);
+    await about(
+        /You can’t change the name later\. Joining takes a team link\./,
+    );
+    await about(
+        /removed 21 days after you create it, about Mon, Jan 11, 10:30 PM Denver time\./,
+    );
+    await about(/The game will be removed before play starts on /);
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+        0,
+    );
+    const request = page.waitForRequest("**/api/games");
+    const before = Date.now();
+    await confirm(page, "Create game");
+    await expect(handoff(page)).toBeVisible();
+    const after = Date.now();
+    const { gameId, tokens } = (await request).postDataJSON() as CreateRequest;
+
+    const first = await viewFor(page, gameId, tokens.a);
+    const { expiresAt = 0, plan, revision } = first;
+    expect(expiresAt).toBeGreaterThanOrEqual(before + LIFETIME_MS);
+    expect(expiresAt).toBeLessThanOrEqual(after + LIFETIME_MS);
+    const saved = await page.request.post(`/api/games/${gameId}/commands`, {
+        headers: { Authorization: `Bearer ${tokens.b}` },
+        data: {
+            command: {
+                id: crypto.randomUUID(),
+                expectedRevision: revision,
+                type: "save-day",
+                day: { date: "2026-12-26", startMinute: 600, endMinute: 1020 },
+                expectedPlanVersion: plan?.version,
+                feedVersion: catalog.feedVersion,
+            },
+        },
+    });
+    expect(saved.status()).toBe(200);
+    expect(((await saved.json()) as Snapshot).view.expiresAt).toBe(expiresAt);
+
+    await button(page, "I'm on Team A").click();
+    await button(page, "Open Team A anyway").click();
+    const other = await context.newPage();
+    await stubTiles(other);
+    await other.goto(
+        inviteLink(new URL(baseURL ?? "").origin, { gameId, token: tokens.b }),
+    );
+    for (const phone of [page, other]) {
+        await tab(phone, "Game");
+        await expect(
+            phone.getByRole("region", { name: "Play days" }),
+        ).toContainText(
+            `This game will be removed ${inDenver.format(expiresAt)} Denver time, before play starts on `,
+        );
+    }
+
+    let listed: object | undefined;
+    await expect
+        .poll(async () => {
+            const response = await page.request.get("/api/directory");
+            const { games } = (await response.json()) as DirectoryPage;
+            listed = games.find((game) => game.name === name);
+            return listed;
+        })
+        .toBeDefined();
+    expect(Object.keys(listed ?? {}).sort()).toEqual([
+        "listingId",
+        "name",
+        "status",
+    ]);
+});
+
+test("a room without planned days keeps its original view", async ({
+    page,
+    context,
+    baseURL,
+}) => {
+    const { gameId, tokens } = await createdGame(context, baseURL, "Old room");
+    for (const token of [tokens.a, tokens.b]) {
+        const view = await viewFor(page, gameId, token);
+        expect(view).not.toHaveProperty("plan");
+        expect(view).not.toHaveProperty("expiresAt");
+    }
 });
 
 test("a failed list still leaves create, join and saved games, then recovers", async ({

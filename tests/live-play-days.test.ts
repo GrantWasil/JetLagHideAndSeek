@@ -239,6 +239,36 @@ describe("confirming an edit", () => {
         );
     });
 
+    test.each([
+        ["10 PM the night before", "2027-01-09T05:00:00Z", "starts"],
+        ["midnight as the day begins", "2027-01-09T07:00:00Z", "starts"],
+        ["the start time", "2027-01-09T16:00:00Z", "starts"],
+        ["a minute after the start", "2027-01-09T16:01:00Z", "ends"],
+        ["a minute before midnight", "2027-01-10T06:59:59Z", "ends"],
+        ["midnight as the day ends", "2027-01-10T07:00:00Z", null],
+    ])("a day that lasts to midnight, removed at %s", (_, time, cut) => {
+        const view = viewOf({ expiresAt: at(time) });
+        const { warning, confirm } = saveReview(view, null, input, 9);
+        expect(confirm).toBe("Add day");
+        if (cut) expect(warning).toContain(`before play ${cut} on Sat, Jan 9.`);
+        else expect(warning).toBeUndefined();
+    });
+
+    test("the warning gives the removal time in Denver, also in summer time", () => {
+        const day = { date: "2027-03-20", startMinute: 600, endMinute: 1020 };
+        const removed = (time: string) =>
+            saveReview(viewOf({ expiresAt: at(time) }), null, day, 9).warning;
+        expect(removed("2027-03-20T22:59:59Z")).toBe(
+            "This game will be removed Sat, Mar 20, 4:59 PM Denver time, before play ends on Sat, Mar 20. To play then, create a game closer to that day.",
+        );
+        expect(removed("2027-03-20T23:00:00Z")).toBeUndefined();
+    });
+
+    test("a game that doesn't say when it's removed gives no warning", () => {
+        const review = saveReview(viewOf({}), null, input, 9);
+        expect(review.warning).toBeUndefined();
+    });
+
     test("removing the day in play says the round keeps it", () => {
         const review = removeReview(viewOf({ phase: "hiding" }), SATURDAY);
         expect(review.title).toBe("Remove Sat, Dec 26?");
