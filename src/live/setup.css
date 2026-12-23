@@ -646,8 +646,23 @@
     padding: 0 6px;
 }
 
-.game-tab > fieldset {
+.size-field {
     margin-block: -4px -10px;
+}
+
+.size-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+}
+
+.size-row .segmented {
+    grid-template-columns: auto auto;
+}
+
+.size-row > .secondary {
+    padding: 0 12px;
 }
 
 .setup-actions {
@@ -664,8 +679,19 @@
 }
 
 @media (max-width: 479px) {
-    .game-tab > fieldset {
+    .size-field {
         margin-block: -8px -14px;
+    }
+
+    .size-row > .secondary {
+        gap: 5px;
+        padding: 0 8px;
+        font-size: clamp(0.8125rem, 3.6vw, 0.9375rem);
+    }
+
+    .size-row .start-star {
+        width: 18px;
+        height: 18px;
     }
 
     .setup-actions > .secondary {
@@ -1019,6 +1045,15 @@
 .stop-glyph .is-dim {
     fill: rgb(76 90 106 / 0.55);
     stroke: none;
+}
+
+.stop-glyph .is-reached {
+    fill: #007f26;
+    stroke: none;
+}
+
+.map-legend.is-reach {
+    top: 54px;
 }
 
 .map-legend {

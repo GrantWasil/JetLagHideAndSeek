@@ -39,12 +39,14 @@ export interface LatLng {
     lng: number;
 }
 
+/** `stops` fits those stops together with the border. */
+export type MapFocus = FocusRequest | { stops: readonly LatLng[] };
+
 export function useMapFocus() {
     return useReducer(
-        (
-            _current: FocusRequest | undefined,
-            next: FocusRequest,
-        ): FocusRequest => ({ ...next }),
+        (_current: MapFocus | undefined, next: MapFocus): MapFocus => ({
+            ...next,
+        }),
         undefined,
     );
 }
@@ -64,9 +66,11 @@ export interface GameMapProps {
     line?: MapLine;
     onCloseLine?: () => void;
     preview?: boolean;
-    focusRequest?: FocusRequest;
+    focusRequest?: MapFocus;
     children?: ReactNode;
     excludedIds?: ReadonlySet<string>;
+    /** Stops to mark as in reach when they aren't in `possibleIds`. */
+    reachedIds?: ReadonlySet<string>;
     editingBorder?: boolean;
     editRing?: Ring;
     hideOutside?: boolean;
@@ -111,6 +115,7 @@ function StopLayer({
     stops,
     possibleIds,
     excludedIds,
+    reachedIds,
     selectedId,
     line,
     onStop,
@@ -121,6 +126,7 @@ function StopLayer({
     | "stops"
     | "possibleIds"
     | "excludedIds"
+    | "reachedIds"
     | "selectedId"
     | "line"
     | "onStop"
@@ -165,13 +171,14 @@ function StopLayer({
             stops,
             (stop) => {
                 if (excludedIds?.has(stop.id)) return "excluded";
-                if (possibleIds && !possibleIds.has(stop.id)) return "dim";
+                if (possibleIds && !possibleIds.has(stop.id))
+                    return reachedIds?.has(stop.id) ? "reached" : "dim";
                 return stop.mode;
             },
             boardSelection,
             excludedIds ? DIM_ZOOM : 0,
         );
-    }, [board, stops, possibleIds, excludedIds, boardSelection]);
+    }, [board, stops, possibleIds, excludedIds, reachedIds, boardSelection]);
 
     useEffect(() => {
         onLine.show(
@@ -199,7 +206,7 @@ function ViewKeeper({
     bounds: L.LatLngBounds;
     fitBounds: L.LatLngBounds;
     editingBorder: boolean;
-    focusRequest?: FocusRequest;
+    focusRequest?: MapFocus;
     line?: MapLine;
 }) {
     const map = useMapEvents({ movestart: () => camera.onMoveStart() });
@@ -239,6 +246,11 @@ function ViewKeeper({
         if (!focusRequest) return;
         if ("wholeBorder" in focusRequest)
             camera.showWhole(fitBounds, editingBorder);
+        else if ("stops" in focusRequest)
+            camera.showWhole(
+                L.latLngBounds([...focusRequest.stops]).extend(fitBounds),
+                editingBorder,
+            );
         else camera.focus(focusRequest);
     }, [camera, focusRequest]);
 
@@ -406,6 +418,7 @@ export function GameMap({
     focusRequest,
     children,
     excludedIds,
+    reachedIds,
     editingBorder = false,
     editRing,
     hideOutside = false,
@@ -608,6 +621,7 @@ export function GameMap({
                     stops={stops}
                     possibleIds={possibleIds}
                     excludedIds={excludedIds}
+                    reachedIds={reachedIds}
                     selectedId={selectedId}
                     line={line}
                     onStop={editingBorder ? undefined : onStop}

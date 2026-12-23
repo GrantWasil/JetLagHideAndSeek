@@ -14,6 +14,7 @@ import { dayHours } from "@/live/setup/DayFields";
 import {
     formatCount,
     formatDate,
+    sameRing,
     searchStops,
     type SetupState,
     SIZE_LABEL,
@@ -26,8 +27,9 @@ import {
     usedSuggestion,
 } from "@/live/setup/game-draft";
 import { sentenceList } from "@/live/setup/GameTab";
+import type { Found } from "@/live/setup/start-plan";
 import { describe } from "@/live/setup/StopPicker";
-import type { Sample, Start, Suggestion } from "@/live/setup/suggest";
+import type { Sample, Start } from "@/live/setup/suggest";
 import {
     findStops,
     planSuggestion,
@@ -42,10 +44,17 @@ export type SuggestRun =
     | {
           status: "ready";
           start: Start;
-          suggestion: Suggestion;
+          suggestion: Found;
           kept: number;
           action: SuggestAction;
+          view: "reach" | "stops";
       };
+type ReadyRun = Extract<SuggestRun, { status: "ready" }>;
+
+const VIEWS = [
+    { view: "reach", label: "All in reach" },
+    { view: "stops", label: "Hiding stops" },
+] as const;
 
 const clock = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
@@ -116,18 +125,55 @@ function Trips({
     );
 }
 
+function ViewPicker({
+    view,
+    onView,
+}: {
+    view: ReadyRun["view"];
+    onView: (view: ReadyRun["view"]) => void;
+}) {
+    return (
+        <fieldset className="field">
+            <legend className="sr-only">Stops on the map</legend>
+            <div className="segmented">
+                {VIEWS.map((option) => (
+                    <label key={option.view}>
+                        <input
+                            type="radio"
+                            name="suggest-view"
+                            checked={view === option.view}
+                            onChange={() => onView(option.view)}
+                        />
+                        <span>{option.label}</span>
+                    </label>
+                ))}
+            </div>
+            <p className="help">
+                {view === "reach"
+                    ? "Small green dots are in reach but aren’t hiding stops."
+                    : "The map shows only the hiding stops."}
+            </p>
+        </fieldset>
+    );
+}
+
 function Reach({
-    run: { start, suggestion, kept, action },
+    run,
     minutes,
+    onRun,
     onService,
     children,
 }: {
-    run: Extract<SuggestRun, { status: "ready" }>;
+    run: ReadyRun;
     minutes: string;
+    onRun: (run: SuggestRun) => void;
     onService: () => void;
     children: ReactNode;
 }) {
-    const { ids, reachableCandidateCount } = suggestion;
+    const { start, suggestion, kept, action } = run;
+    const { ids, reachableCandidateCount, reach: all, proposal } = suggestion;
+    const runIds = new Set(all?.runIds);
+    const byRun = ids.filter((id) => runIds.has(id)).length;
     const samples = [...suggestion.samples].sort(
         (a, b) => a.reachedCount - b.reachedCount,
     );
@@ -144,14 +190,34 @@ function Reach({
                 ? "the suggested stop"
                 : `all ${total} suggested stops`
             : `${range} of the ${total} suggested ${ids.length === 1 ? "stop" : "stops"}`;
+    const inReach = all ? all.rideIds.length + all.runIds.length : 0;
+    const reached = proposal
+        ? `${formatCount(inReach)} ${inReach === 1 ? "stop" : "stops"}`
+        : reach;
     return (
-        <section className="reach num" aria-label="Suggested stops">
+        <section
+            className="reach num"
+            aria-label={proposal ? "Suggested border" : "Suggested stops"}
+        >
+            {proposal ? (
+                <ViewPicker
+                    view={run.view}
+                    onView={(view) => onRun({ ...run, view })}
+                />
+            ) : null}
             <p>
                 {start.kind === "fixed"
-                    ? `Leaving ${start.stop.name} at ${formatTime(start.departureMinutes)} Denver time, hiders could reach ${reach} in ${minutes} min.`
-                    : `Hiders could reach ${reach} in ${minutes} min, depending on where and when they start.`}
+                    ? `Leaving ${start.stop.name} at ${formatTime(start.departureMinutes)} Denver time, hiders could reach ${reached} in ${minutes} min.`
+                    : `Hiders could reach ${reached} in ${minutes} min, depending on where and when they start.`}
+                {proposal &&
+                    ` This border keeps ${total} of them as hiding stops and leaves ${formatCount(proposal.beyond)} outside.`}
+                {byRun > 0 &&
+                    ` ${formatCount(byRun)} of the hiding stops ${byRun === 1 ? "needs" : "need"} a final run.`}
                 {kept > 0 &&
                     ` The map also keeps ${formatCount(kept)} extra ${kept === 1 ? "stop" : "stops"} you added.`}
+                {proposal &&
+                    proposal.leftOut > 0 &&
+                    ` ${formatCount(proposal.leftOut)} ${proposal.leftOut === 1 ? "stop you added is" : "stops you added are"} outside this border.`}
             </p>
             {children}
             <button
@@ -166,7 +232,14 @@ function Reach({
             {start.kind === "varied" ? (
                 <Trips samples={samples} pool={reachableCandidateCount} />
             ) : null}
+            {start.kind === "fixed" ? (
+                <p className="help">
+                    In Check service, open Reach to compare every minute with
+                    and without a final run.
+                </p>
+            ) : null}
             <p className="help">
+                {proposal && "You can edit the border after you use it. "}
                 {action.routeIds.length > 0 &&
                     "Using these stops also selects every RTD route. "}
                 Times come from RTD’s published schedule. They leave out delays,
@@ -311,6 +384,7 @@ export function SuggestPanel({
     const job = useRef<AbortController>(null);
     useEffect(() => () => job.current?.abort(), [form]);
 
+    const planning = form.mode === "fromStart";
     const ready = run.status === "ready";
     const working = run.status === "working";
     const title = useRef<HTMLHeadingElement>(null);
@@ -349,23 +423,25 @@ export function SuggestPanel({
             () => null,
         );
         if (controller.signal.aborted) return;
-        if (!suggestion) onRun({ status: "unavailable" });
-        else if (!suggestion.ids.length) onRun({ status: "empty" });
-        else
-            onRun({
-                status: "ready",
-                start,
-                suggestion,
-                kept,
-                action: {
-                    type: "suggest",
-                    stopIds: suggestion.ids,
-                    routeIds,
-                    ...(start.kind === "fixed" && {
-                        startStopId: start.stop.id,
-                    }),
-                },
-            });
+        if (!suggestion) return onRun({ status: "unavailable" });
+        if (!suggestion.ids.length) return onRun({ status: "empty" });
+        const { proposal } = suggestion;
+        onRun({
+            status: "ready",
+            start,
+            suggestion,
+            kept: kept - (proposal?.leftOut ?? 0),
+            view: proposal ? "reach" : "stops",
+            action: {
+                type: "suggest",
+                stopIds: suggestion.ids,
+                routeIds,
+                ...(start.kind === "fixed" && {
+                    startStopId: start.stop.id,
+                }),
+                ...(proposal && { border: proposal.border }),
+            },
+        });
     }
 
     const messageId = useId();
@@ -373,7 +449,7 @@ export function SuggestPanel({
         run.status === "unavailable"
             ? "Couldn't work out stops from the RTD schedule. Check your connection and try again."
             : run.status === "empty"
-              ? `No stop has a scheduled arrival within ${draft.hidingMinutes} min. Change the start or allow more hiding time.`
+              ? `No stop is in reach within ${draft.hidingMinutes} min. Change the start or allow more hiding time.`
               : null;
     const note = plan.ok
         ? working
@@ -391,7 +467,7 @@ export function SuggestPanel({
     const gameStart = stopNamed(draft.startStopId);
     const startText =
         chosen && chosen.id !== gameStart?.id
-            ? `If you use these stops, ${chosen.name} becomes the start both teams see.`
+            ? `If you use ${planning ? "this border" : "these stops"}, ${chosen.name} becomes the start both teams see.`
             : gameStart &&
               `${gameStart.name} ${chosen ? "is" : "stays"} the start both teams see.`;
     const startNote = startText ? (
@@ -406,7 +482,7 @@ export function SuggestPanel({
             <div className="panel-head">
                 <div>
                     <h2 id="suggest-title" ref={title} tabIndex={-1}>
-                        Suggest stops
+                        {planning ? "Plan from start" : "Suggest stops"}
                     </h2>
                     {ready ? (
                         <div ref={counts} tabIndex={-1}>
@@ -423,30 +499,37 @@ export function SuggestPanel({
                         <Reach
                             run={run}
                             minutes={draft.hidingMinutes}
+                            onRun={onRun}
                             onService={onService}
                         >
                             {startNote}
                         </Reach>
                     ) : null}
                     <fieldset className="field">
-                        <legend>Where hiders start</legend>
-                        <div className="segmented">
-                            {(["varied", "fixed"] as const).map((start) => (
-                                <label key={start}>
-                                    <input
-                                        type="radio"
-                                        name="suggest-from"
-                                        checked={form.start === start}
-                                        onChange={() => change({ start })}
-                                    />
-                                    <span>
-                                        {start === "varied"
-                                            ? "Different starts"
-                                            : "One start"}
-                                    </span>
-                                </label>
-                            ))}
-                        </div>
+                        <legend>
+                            {planning
+                                ? "Where you meet each round"
+                                : "Where hiders start"}
+                        </legend>
+                        {planning ? null : (
+                            <div className="segmented">
+                                {(["varied", "fixed"] as const).map((start) => (
+                                    <label key={start}>
+                                        <input
+                                            type="radio"
+                                            name="suggest-from"
+                                            checked={form.start === start}
+                                            onChange={() => change({ start })}
+                                        />
+                                        <span>
+                                            {start === "varied"
+                                                ? "Different starts"
+                                                : "One start"}
+                                        </span>
+                                    </label>
+                                ))}
+                            </div>
+                        )}
                         {form.start === "varied" ? (
                             <p className="help">
                                 For role swaps, try starts across the map on{" "}
@@ -462,7 +545,19 @@ export function SuggestPanel({
                                 onChoose={(startId) => change({ startId })}
                             />
                         )}
+                        {planning && !chosen ? (
+                            <p className="help">
+                                Search, or tap a stop on the map, then Use as
+                                start.
+                            </p>
+                        ) : null}
                         {ready ? null : startNote}
+                        {planning && !ready ? (
+                            <p className="help">
+                                This looks past your current border. Nothing
+                                changes until you use the new one.
+                            </p>
+                        ) : null}
                     </fieldset>
                     {form.start === "fixed" ? (
                         <div className="field">
@@ -481,8 +576,11 @@ export function SuggestPanel({
                             />
                             <p className="help">
                                 Use Denver time. This is also when your game
-                                starts on {formatDate(day.date)}. Each suggested
-                                stop needs a scheduled ride from this start.
+                                starts on {formatDate(day.date)}.
+                            </p>
+                            <p className="help">
+                                Hiders can finish with one run of up to half a
+                                mile, estimated at 12 minutes a mile.
                             </p>
                         </div>
                     ) : null}
@@ -579,9 +677,15 @@ export function SuggestPanel({
                                 Finding stops…
                             </>
                         ) : ready ? (
-                            "Use these stops"
+                            planning ? (
+                                "Use border and stops"
+                            ) : (
+                                "Use these stops"
+                            )
                         ) : run.status === "unavailable" ? (
                             "Try again"
+                        ) : planning ? (
+                            "Preview border"
                         ) : (
                             "Find stops"
                         )}
@@ -601,9 +705,11 @@ export function SuggestStatus({
     onSuggest: () => void;
     onUndo: () => void;
 }) {
-    const { suggested, size, startStopId } = game.setup.draft;
+    const { suggested, size, border, startStopId } = game.setup.draft;
     const changes = staleReasons(game);
     const restored = ["routes", "stops"];
+    if (suggested && !sameRing(suggested.before.border.ring, border.ring))
+        restored.unshift("border");
     if (suggested && suggested.before.startStopId !== startStopId)
         restored.push("start");
     const startBefore = usedSuggestion(game)?.startBefore;

@@ -15,6 +15,7 @@ import {
     NAME_FIELD,
 } from "@/live/setup/game-draft";
 import { GameDays } from "@/live/setup/GameDays";
+import { StartStar } from "@/live/StartStar";
 import type { Catalog } from "@/live/transit";
 
 const LOST_TEXT: Record<Custom, string> = {
@@ -155,6 +156,7 @@ export function GameTab({
     problems,
     fit,
     dispatch,
+    onPlan,
     onSuggest,
     onService,
     onReviewAgain,
@@ -165,6 +167,7 @@ export function GameTab({
     problems: readonly FieldProblem[];
     fit: Fit | null;
     dispatch: (action: GameAction) => void;
+    onPlan: () => void;
     onSuggest: () => void;
     onService: () => void;
     onReviewAgain: () => void;
@@ -176,23 +179,37 @@ export function GameTab({
         problems.find((problem) => problem.fieldId === fieldId)?.text;
     return (
         <div className="game-tab">
-            <fieldset className="field">
-                <legend className="sr-only">Size</legend>
-                <div className="segmented">
-                    {(["small", "medium"] as const).map((size) => (
-                        <label key={size}>
-                            <input
-                                type="radio"
-                                name="setup-size"
-                                value={size}
-                                checked={draft.size === size}
-                                onChange={() =>
-                                    dispatch({ type: "size", size })
-                                }
-                            />
-                            <span>{SIZE_LABEL[size]}</span>
-                        </label>
-                    ))}
+            <div className="field size-field">
+                <div className="size-row">
+                    <fieldset className="field">
+                        <legend className="sr-only">Size</legend>
+                        <div className="segmented">
+                            {(["small", "medium"] as const).map((size) => (
+                                <label key={size}>
+                                    <input
+                                        type="radio"
+                                        name="setup-size"
+                                        value={size}
+                                        checked={draft.size === size}
+                                        onChange={() =>
+                                            dispatch({ type: "size", size })
+                                        }
+                                    />
+                                    <span>{SIZE_LABEL[size]}</span>
+                                </label>
+                            ))}
+                        </div>
+                    </fieldset>
+                    <button
+                        type="button"
+                        className="secondary tinted"
+                        id="setup-plan"
+                        aria-describedby="setup-plan-help"
+                        onClick={onPlan}
+                    >
+                        <StartStar />
+                        Plan from start
+                    </button>
                 </div>
                 {replaced ? (
                     <div className="notice" role="status">
@@ -212,7 +229,7 @@ export function GameTab({
                         </button>
                     </div>
                 ) : null}
-            </fieldset>
+            </div>
 
             <div className="field">
                 <div className="button-row setup-actions">
@@ -235,6 +252,9 @@ export function GameTab({
                         Check service
                     </button>
                 </div>
+                <p className="help" id="setup-plan-help">
+                    Plan from start maps your reach, then a border.
+                </p>
                 {draft.startStopId ? null : (
                     <p className="help">
                         You can also tap a stop on the map, then Use as start.

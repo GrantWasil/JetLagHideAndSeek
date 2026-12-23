@@ -137,22 +137,31 @@ async function applySuggestion(page: Page) {
     ).toBeFocused();
 }
 
-async function excludedMarks(page: Page): Promise<number> {
+/** Counts map pixels in one stop color: `red` crosses or `green` dots. */
+async function markPixels(page: Page, color: "red" | "green") {
     return page
         .locator(".leaflet-live-stops-pane canvas")
-        .evaluateAll((tiles) => {
-            let red = 0;
+        .evaluateAll((tiles, color) => {
+            let count = 0;
             for (const tile of tiles as HTMLCanvasElement[]) {
                 const { data } = tile
                     .getContext("2d")!
                     .getImageData(0, 0, tile.width, tile.height);
-                for (let i = 0; i < data.length; i += 4)
-                    if (data[i] > 180 && data[i + 1] < 70 && data[i + 3] > 200)
-                        red += 1;
+                for (let i = 0; i < data.length; i += 4) {
+                    const [r, g, b, a] = data.subarray(i, i + 4);
+                    const match =
+                        color === "red"
+                            ? r > 180 && g < 70
+                            : r < 40 && g > 100 && b < 80;
+                    if (match && a > 200) count += 1;
+                }
             }
-            return red;
-        });
+            return count;
+        }, color);
 }
+
+const excludedMarks = (page: Page) => markPixels(page, "red");
+const reachedMarks = (page: Page) => markPixels(page, "green");
 
 const PHONES = [
     { width: 320, height: 568 },
@@ -1932,6 +1941,212 @@ test("plans from the game's start and publishes a new one only when it is used",
     await expect(stale).toContainText("You changed the start.");
 });
 
+const planButton = (page: Page) =>
+    page.getByRole("button", { name: "Plan from start" });
+const plannedBorder = (page: Page) =>
+    page.getByRole("region", { name: "Suggested border" });
+const usePlan = (page: Page) =>
+    page.getByRole("button", { name: "Use border and stops" });
+
+async function pickPlanStart(page: Page, name: string) {
+    await page.getByLabel("Search starting stops").fill(name);
+    await page
+        .getByRole("list", { name: "Matching starts" })
+        .getByRole("button")
+        .filter({ hasText: "Rail" })
+        .first()
+        .click();
+    await expect(star(page, name, "Trial start")).toBeInViewport({ ratio: 1 });
+}
+
+async function previewPlan(page: Page) {
+    await page.getByRole("button", { name: "Preview border" }).click();
+    await expect(usePlan(page)).toBeInViewport({ ratio: 1, timeout: 45_000 });
+}
+
+const ENGLEWOOD = { id: "33712", name: "Englewood Station" };
+
+/** Plans a Small game from a station that the Small preset leaves out. */
+async function planFromEnglewood(page: Page) {
+    await page.getByRole("radio", { name: "Small" }).check();
+    await planButton(page).click();
+    await pickPlanStart(page, ENGLEWOOD.name);
+    await previewPlan(page);
+}
+
+test("plans a border and stops from a start outside the old border", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    const starter = await stopCount(page);
+    await planButton(page).click();
+    await expect(
+        page.getByRole("heading", { name: "Plan from start" }),
+    ).toBeFocused();
+    await expect(page.getByLabel("Stop limit")).toHaveValue("45");
+    await expect(page.getByRole("radio", { name: "One start" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Preview border" }).click();
+    await expect(page.getByLabel("Search starting stops")).toBeFocused();
+    await expect(page.getByText("Choose where hiders start.")).toBeVisible();
+
+    await pickPlanStart(page, ENGLEWOOD.name);
+    await previewPlan(page);
+    const result = plannedBorder(page);
+    const count = await stopCount(page);
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThanOrEqual(45);
+    await expect(result).toContainText(
+        /Leaving Englewood Station at 10:00 AM Denver time, hiders could reach \d+ stops in 30 min\./,
+    );
+    await expect(result).toContainText(
+        new RegExp(
+            `This border keeps ${count} of them as hiding stops and leaves \\d+ outside\\.`,
+        ),
+    );
+    await expect(
+        page.getByRole("radio", { name: "All in reach" }),
+    ).toBeChecked();
+    await expect.poll(() => reachedMarks(page)).toBeGreaterThan(0);
+    await shot(page, "plan-in-reach");
+    await page.getByRole("radio", { name: "Hiding stops" }).check();
+    await expect.poll(() => reachedMarks(page)).toBe(0);
+    await expectWholeBorder(page);
+    await shot(page, "plan-hiding-stops");
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(planButton(page)).toBeFocused();
+    await expect(page.locator(".start-pin")).toHaveCount(0);
+    await expectWholeBorder(page);
+    expect(await stopCount(page)).toBe(starter);
+    await createGame(page).click();
+
+    await planButton(page).click();
+    await pickPlanStart(page, ENGLEWOOD.name);
+    await previewPlan(page);
+    const shown = await page.locator(".summary__count").innerText();
+    await usePlan(page).click();
+    await expect(page.getByRole("tab", { name: "Border" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await expect(
+        page.getByRole("button", { name: "Edit border" }),
+    ).toBeFocused();
+    await expect(page.locator(".summary__count")).toHaveText(shown, {
+        useInnerText: true,
+    });
+    await expect(star(page, ENGLEWOOD.name)).toHaveCount(1);
+    await expectWholeBorder(page);
+    await shot(page, "plan-used");
+    await createGame(page).click();
+
+    await page.getByRole("button", { name: "Undo suggested stops" }).click();
+    await expect(
+        page.getByRole("button", { name: "Edit border" }),
+    ).toBeFocused();
+    expect(await stopCount(page)).toBe(starter);
+    await createGame(page).click();
+
+    const [cancelled, planned, undone] = await requests(page);
+    expect(cancelled.setup.boundary).toEqual(SMALL_BOUNDARY);
+    expect(cancelled.setup.startStopId).toBeUndefined();
+    expect(undone).toEqual(cancelled);
+
+    const { setup, plan } = planned;
+    const day = serviceDay(catalog, setup.date).stops;
+    const inBorder = (ring: Setup["boundary"]) =>
+        new Set(stopsInside(day, ring).map(({ id }) => id));
+    expect(inBorder(SMALL_BOUNDARY)).not.toContain(ENGLEWOOD.id);
+    expect(inBorder(setup.boundary)).toContain(ENGLEWOOD.id);
+    expect(setup.startStopId).toBe(ENGLEWOOD.id);
+    expect(plan.days[0].stopIds).toHaveLength(count);
+    expect(shown).toContain(formatArea(ringAreaSqMi(setup.boundary)));
+    expect(createBoard(catalog, setup).ok).toBe(true);
+});
+
+test("keeps a planned border that was edited when suggesting again", async ({
+    page,
+}) => {
+    await open(page);
+    await planFromEnglewood(page);
+    await usePlan(page).click();
+    await page.getByRole("button", { name: "Edit border" }).click();
+    await expect(
+        page.getByRole("radio", { name: "Major roads" }),
+    ).toBeChecked();
+    await page.getByRole("button", { name: "Fit to 100 sq mi" }).click();
+    await expect(page.locator(".border-bar__stats")).toHaveText(
+        /stops · (9[8-9](\.\d)?|100) sq mi/,
+    );
+    await page.getByRole("button", { name: "Finish" }).click();
+    await expect(
+        page.getByText("You changed the border. No new stops were added."),
+    ).toBeVisible();
+    await shot(page, "plan-edited");
+    const area = async () =>
+        (await page.locator(".summary__count").innerText()).split(" · ")[1];
+    const edited = await area();
+
+    await page.getByRole("button", { name: "Suggest again" }).click();
+    await expect(page.getByRole("radio", { name: "One start" })).toBeChecked();
+    await expect(page.getByLabel("Stop limit")).toHaveValue("45");
+    await findStops(page);
+    await expect(plannedBorder(page)).toHaveCount(0);
+    expect(await area()).toBe(edited);
+    await page.getByRole("button", { name: "Use these stops" }).click();
+    await createGame(page).click();
+    await page.getByRole("button", { name: "Undo suggested stops" }).click();
+    await createGame(page).click();
+    const [again, undone] = await created(page);
+    expect(again.startStopId).toBe(ENGLEWOOD.id);
+    expect(`${formatArea(ringAreaSqMi(again.boundary))} sq mi`).toBe(edited);
+    expect(undone.boundary).toEqual(again.boundary);
+    expect(undone.startStopId).toBeUndefined();
+});
+
+test("keeps the old map when a plan finds nothing or can't load", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    const starter = await stopCount(page);
+    await planButton(page).click();
+    await tapPlace(page, hasTouch, W.lakewood);
+    await stopCard(page).getByRole("button", { name: "Use as start" }).click();
+    await expect(
+        star(page, "Lakewood-Wadsworth Station", "Trial start"),
+    ).toHaveCount(1);
+
+    const preview = page.getByRole("button", { name: "Preview border" });
+    await page.getByLabel("Leaving at").fill("02:30");
+    await preview.click();
+    await expect(page.getByRole("alert")).toHaveText(
+        "No stop is in reach within 30 min. Change the start or allow more hiding time.",
+    );
+    await expect(page.locator(".map-badge")).toHaveCount(0);
+    await shot(page, "plan-empty");
+
+    await page.getByLabel("Leaving at").fill("10:00");
+    const data = (url: URL) =>
+        url.hostname === "127.0.0.1" && !url.pathname.endsWith(".js");
+    await page.route(data, (route) => route.abort());
+    await preview.click();
+    await expect(page.getByRole("alert")).toContainText(
+        "Couldn't work out stops from the RTD schedule.",
+    );
+    await page.unroute(data);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(usePlan(page)).toBeVisible({ timeout: 45_000 });
+    await page.keyboard.press("Escape");
+    expect(await stopCount(page)).toBe(starter);
+    await createGame(page).click();
+    const [setup] = await created(page);
+    expect(setup.boundary).toEqual(SMALL_BOUNDARY);
+    expect(setup.startStopId).toBeUndefined();
+});
+
 test("a start tapped while stops are being found replaces the search", async ({
     page,
     hasTouch,
@@ -2714,6 +2929,9 @@ test("offers a start, suggested stops, service and the days before any scrolling
         await expect(sizes).toHaveCount(2);
         for (const size of await sizes.all())
             await expect(size).toBeInViewport({ ratio: 1 });
+        await expect(planButton(page)).toBeInViewport({ ratio: 1 });
+        const plan = (await planButton(page).boundingBox())!;
+        expect(plan.height).toBeGreaterThanOrEqual(44);
         await expect(editDays(page)).toBeInViewport({ ratio: 1 });
         const days = (await editDays(page).boundingBox())!;
         expect(days.height).toBeGreaterThanOrEqual(44);

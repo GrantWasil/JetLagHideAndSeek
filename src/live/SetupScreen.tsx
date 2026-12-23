@@ -84,7 +84,7 @@ import {
     StopPicker,
     type StopStatus,
 } from "@/live/setup/StopPicker";
-import type { SuggestForm } from "@/live/setup/suggest-request";
+import type { SuggestForm, SuggestMode } from "@/live/setup/suggest-request";
 import {
     SuggestPanel,
     type SuggestRun,
@@ -131,6 +131,34 @@ function issueText(issues: Issue[]): string | null {
     if (issue.code === "invalidBoundary")
         return "The border is not a closed shape. Edit or draw it again.";
     return "This setup no longer matches the schedule. Reload the page and try again.";
+}
+
+function reachedIn(run: SuggestRun | null): ReadonlySet<string> | undefined {
+    if (run?.status !== "ready" || run.view !== "reach") return undefined;
+    const { reach } = run.suggestion;
+    return reach && new Set([...reach.rideIds, ...reach.runIds]);
+}
+
+function ReachLegend() {
+    return (
+        <ul className="map-legend is-reach" aria-label="Map key">
+            <li>
+                <StopGlyph mode="rail" />
+                <StopGlyph mode="bus" />
+                Hiding stop
+            </li>
+            <li>
+                <svg
+                    className="stop-glyph"
+                    viewBox="0 0 12 12"
+                    aria-hidden="true"
+                >
+                    <circle cx="6" cy="6" r="3" className="is-reached" />
+                </svg>
+                In reach only
+            </li>
+        </ul>
+    );
 }
 
 function Legend() {
@@ -188,6 +216,7 @@ export function SetupScreen({
         [catalog, state, suggesting],
     );
     const { draft } = shown;
+    const reachedIds = useMemo(() => reachedIn(suggesting), [suggesting]);
     const [review, setReview] = useState<ReviewGame | null>(null);
     const [serviceFrom, setServiceFrom] = useState<string | null>(null);
     const createButton = useRef<HTMLButtonElement>(null);
@@ -370,27 +399,51 @@ export function SetupScreen({
         )?.fieldId;
     }
 
-    function openSuggest() {
+    function openSuggest(mode: SuggestMode) {
         const field = firstDayProblem();
         if (field) return showField(field);
-        setForm(openForm(game));
-        setTab("stops");
+        setForm(openForm(game, mode));
+        if (mode === "inside") setTab("stops");
         setSuggesting({ status: "idle" });
     }
+    const suggestInside = () => openSuggest("inside");
 
     function closeSuggest() {
         setSuggesting(null);
-        focusControl("setup-suggest");
+        focusControl(
+            form.mode === "fromStart" ? "setup-plan" : "setup-suggest",
+        );
+    }
+
+    function applySuggest(suggest: SuggestAction) {
+        dispatch({
+            type: "useSuggestion",
+            suggest,
+            settings: {
+                limit: Number(form.limit),
+                chosenRoutesOnly: form.chosenRoutesOnly,
+                start: form.start,
+            },
+            start: form.start === "fixed" ? form.time : start,
+        });
+        if (!suggest.border) return closeSuggest();
+        setSuggesting(null);
+        setTab("border");
+        focusControl("setup-edit");
+        focusOn({ wholeBorder: true });
     }
 
     function undoSuggest() {
         dispatch({ type: "undoSuggestion" });
-        focusControl("setup-suggest");
+        focusControl(tab === "border" ? "setup-edit" : "setup-suggest");
     }
 
     function editForm(next: SuggestForm) {
         setForm(next);
         setSuggesting({ status: "idle" });
+        if (next.startId === form.startId) return;
+        const chosen = day.stops.find(({ id }) => id === next.startId);
+        if (chosen) focusOn({ ...chosen, onlyIfOffscreen: true });
     }
 
     function runSuggest(run: SuggestRun) {
@@ -398,7 +451,12 @@ export function SetupScreen({
         setSuggesting(run);
         if (run.status !== "ready") return;
         setExpanded(false);
-        focusOn({ wholeBorder: true });
+        const reached = reachedIn(run);
+        focusOn(
+            reached
+                ? { stops: day.stops.filter(({ id }) => reached.has(id)) }
+                : { wholeBorder: true },
+        );
     }
 
     function chooseStart(stop: TransitStop) {
@@ -722,6 +780,7 @@ export function SetupScreen({
                             }
                             possibleIds={possibleIds}
                             excludedIds={excludedIds}
+                            reachedIds={reachedIds}
                             selectedId={inspected?.id}
                             radiusMiles={radius}
                             onStop={inspect}
@@ -766,7 +825,11 @@ export function SetupScreen({
                                 ? `${gameStart.name} is the start for both teams.`
                                 : null}
                         </p>
-                        {editor || previewing || line ? null : <Legend />}
+                        {line || editor ? null : !previewing ? (
+                            <Legend />
+                        ) : reachedIds ? (
+                            <ReachLegend />
+                        ) : null}
                     </div>
                     <aside className="setup-panel" aria-label="Game setup">
                         {editor ? (
@@ -816,23 +879,7 @@ export function SetupScreen({
                                 onForm={editForm}
                                 onField={focusControl}
                                 onRun={runSuggest}
-                                onApply={(suggest: SuggestAction) => {
-                                    dispatch({
-                                        type: "useSuggestion",
-                                        suggest,
-                                        settings: {
-                                            limit: Number(form.limit),
-                                            chosenRoutesOnly:
-                                                form.chosenRoutesOnly,
-                                            start: form.start,
-                                        },
-                                        start:
-                                            form.start === "fixed"
-                                                ? form.time
-                                                : start,
-                                    });
-                                    closeSuggest();
-                                }}
+                                onApply={applySuggest}
                                 onService={() =>
                                     checkService("suggest-service")
                                 }
@@ -903,7 +950,10 @@ export function SetupScreen({
                                             problems={problems}
                                             fit={fit}
                                             dispatch={dispatch}
-                                            onSuggest={openSuggest}
+                                            onPlan={() =>
+                                                openSuggest("fromStart")
+                                            }
+                                            onSuggest={suggestInside}
                                             onService={() =>
                                                 checkService("setup-service")
                                             }
@@ -955,7 +1005,15 @@ export function SetupScreen({
                                                 );
                                             }}
                                             onBorder={startBorder}
-                                        />
+                                        >
+                                            {draft.suggested ? (
+                                                <SuggestStatus
+                                                    game={game}
+                                                    onSuggest={suggestInside}
+                                                    onUndo={undoSuggest}
+                                                />
+                                            ) : null}
+                                        </BorderTab>
                                     ) : tab === "routes" ? (
                                         <RoutePicker
                                             routes={pickerRoutes}
@@ -983,7 +1041,7 @@ export function SetupScreen({
                                                     <button
                                                         type="button"
                                                         className="secondary compact"
-                                                        onClick={openSuggest}
+                                                        onClick={suggestInside}
                                                     >
                                                         Suggest stops
                                                     </button>
@@ -1009,7 +1067,7 @@ export function SetupScreen({
                                         >
                                             <SuggestStatus
                                                 game={game}
-                                                onSuggest={openSuggest}
+                                                onSuggest={suggestInside}
                                                 onUndo={undoSuggest}
                                             />
                                         </StopPicker>
@@ -1050,7 +1108,8 @@ export function SetupScreen({
                                                 </>
                                             ) : null}
                                         </p>
-                                    ) : outdated && tab === "stops" ? (
+                                    ) : outdated &&
+                                      (tab === "stops" || tab === "border") ? (
                                         <p
                                             className="foot-message"
                                             id="setup-blocking"
