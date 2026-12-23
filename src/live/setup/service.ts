@@ -5,6 +5,7 @@ const PICKUP = 1;
 const DAY_MINUTES = 24 * 60;
 const SAMPLE_STEP_MINUTES = 5;
 const MAX_SAMPLES = 24;
+const MAX_STOPS = 65_535;
 
 export type ServiceQuery = {
     date: string;
@@ -37,7 +38,28 @@ export type LineService = {
 
 export type ReachSample = { departureMinutes: number; reachedIds: string[] };
 
-export type ServiceReport = { lines: LineService[]; samples: ReachSample[] };
+/** Which of `stopIds` each whole departure minute in the hours reaches. */
+export type ReachProfile = {
+    startMinute: number;
+    stopIds: string[];
+    /** For each stop, the number of departure minutes that reach it. */
+    hits: Uint16Array;
+    /** For each minute from `startMinute`, the number of stops it reaches. */
+    counts: Uint16Array;
+    /**
+     * Read it with `reachAt`. Each minute has a row of whole bytes with one bit
+     * per stop, lowest bit first.
+     */
+    reached: Uint8Array;
+};
+
+export type ServiceReport = {
+    lines: LineService[];
+    /** Chart points. Only `profile` tells whether every departure reaches a stop. */
+    samples: ReachSample[];
+    /** Present when the query has an origin. */
+    profile?: ReachProfile;
+};
 
 type Hours = Pick<ServiceQuery, "startMinute" | "endMinute">;
 type Pickups = { stopId: string; direction: 0 | 1; seconds: Set<number> };
@@ -155,6 +177,50 @@ function sampleDepartures({ startMinute, endMinute }: Hours): number[] {
     });
 }
 
+function profileReach(
+    timetable: Timetable,
+    { startMinute, endMinute, hidingMinutes, stopIds }: ServiceQuery,
+    origin: NonNullable<ServiceQuery["origin"]>,
+): ReachProfile {
+    if (stopIds.length > MAX_STOPS)
+        throw new RangeError(`Can't count more than ${MAX_STOPS} stops`);
+    const rowBytes = Math.ceil(stopIds.length / 8);
+    const hits = new Uint16Array(stopIds.length);
+    const counts = new Uint16Array(endMinute - startMinute);
+    const reached = new Uint8Array(counts.length * rowBytes);
+    for (let minute = 0; minute < counts.length; minute++) {
+        const arrivals = reachableStops(timetable, {
+            origin,
+            departureMinutes: startMinute + minute,
+            hidingMinutes,
+        });
+        stopIds.forEach((id, stop) => {
+            if (!arrivals.has(id)) return;
+            hits[stop]++;
+            counts[minute]++;
+            reached[minute * rowBytes + (stop >> 3)] |= 1 << (stop & 7);
+        });
+    }
+    return { startMinute, stopIds, hits, counts, reached };
+}
+
+/** Throws a `RangeError` unless `departureMinutes` is a whole minute in the hours. */
+export function reachAt(
+    { startMinute, stopIds, counts, reached }: ReachProfile,
+    departureMinutes: number,
+): ReachSample {
+    const minute = departureMinutes - startMinute;
+    if (counts[minute] === undefined)
+        throw new RangeError(`No departure at minute ${departureMinutes}`);
+    const row = minute * (reached.length / counts.length);
+    return {
+        departureMinutes,
+        reachedIds: stopIds.filter(
+            (_, stop) => reached[row + (stop >> 3)] & (1 << (stop & 7)),
+        ),
+    };
+}
+
 /**
  * `timetable` must cover the hours plus `hidingMinutes`, including the
  * neighboring dates that `loadTimetable` adds for that window.
@@ -163,15 +229,19 @@ export function analyzeService(
     timetable: Timetable,
     query: ServiceQuery,
 ): ServiceReport {
-    const { startMinute, endMinute, hidingMinutes, origin } = query;
+    const { startMinute, endMinute, origin } = query;
     if (
         !(
+            Number.isInteger(startMinute) &&
+            Number.isInteger(endMinute) &&
             startMinute >= 0 &&
             startMinute < endMinute &&
             endMinute <= DAY_MINUTES
         )
     )
-        throw new RangeError("The hours must start and end on the same date");
+        throw new RangeError(
+            "The hours must start and end at whole minutes on the same date",
+        );
     const lines = [...pickupsByLine(timetable, query.boundary, query)]
         .map(([routeId, stops]) => measureLine(routeId, stops.values(), query))
         .sort(
@@ -182,16 +252,9 @@ export function analyzeService(
                 ) || compareIds(a.routeId, b.routeId),
         );
     if (!origin) return { lines, samples: [] };
-    const samples = sampleDepartures(query).map((departureMinutes) => {
-        const reached = reachableStops(timetable, {
-            origin,
-            departureMinutes,
-            hidingMinutes,
-        });
-        return {
-            departureMinutes,
-            reachedIds: query.stopIds.filter((id) => reached.has(id)),
-        };
-    });
-    return { lines, samples };
+    const profile = profileReach(timetable, query, origin);
+    const samples = sampleDepartures(query).map((departureMinutes) =>
+        reachAt(profile, departureMinutes),
+    );
+    return { lines, samples, profile };
 }

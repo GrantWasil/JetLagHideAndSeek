@@ -12,7 +12,7 @@ import {
 } from "vitest";
 
 import { MEDIUM_BOUNDARY } from "@/live/board";
-import type { ServiceQuery } from "@/live/setup/service";
+import { reachAt, type ServiceQuery } from "@/live/setup/service";
 import { requestService } from "@/live/setup/service-request";
 
 const readPublic = (path: string) =>
@@ -91,7 +91,7 @@ const request = (change: Partial<ServiceQuery> = {}, signal?: AbortSignal) =>
 
 describe("requestService", () => {
     test("measures the published schedule in a worker and then stops it", async () => {
-        const { lines, samples } = await request();
+        const { lines, samples, profile } = await request();
         expect(lines.find(({ routeId }) => routeId === "103W")).toMatchObject({
             longestMinutes: 20,
         });
@@ -101,6 +101,17 @@ describe("requestService", () => {
                 reachedIds: ["34237"],
             })),
         );
+        expect(profile).toMatchObject({
+            startMinute: 600,
+            stopIds: ["34237", "nowhere"],
+            hits: new Uint16Array([20, 0]),
+            counts: new Uint16Array(20).fill(1),
+        });
+        if (!profile) throw new Error("The report has no profile");
+        expect(reachAt(profile, 619)).toEqual({
+            departureMinutes: 619,
+            reachedIds: ["34237"],
+        });
         expect(PageWorker.created).toHaveLength(1);
         const [worker] = PageWorker.created;
         expect(fileURLToPath(worker.url)).toMatch(
