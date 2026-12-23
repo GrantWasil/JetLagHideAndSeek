@@ -539,8 +539,8 @@ export function ReachNotes({ total }: { total: number }) {
                     game, with up to three rides.
                 </li>
                 <li>
-                    We check trips with at least one ride. By default, we count
-                    only drop-offs at the hiding stop.
+                    Trips need at least one ride. With the final run off, we
+                    count only drop-offs at the hiding stop.
                 </li>
                 <li>
                     With a final run, you can get off elsewhere and run to the

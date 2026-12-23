@@ -2399,6 +2399,38 @@ test("moves the day's start only when stops for a new leaving time are used", as
     await expect(start).toHaveValue("10:00");
 });
 
+test("Reach opens with the same final run estimate as a fixed-start list", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.getByLabel("Game date").fill("2026-12-22");
+    await page.getByLabel("End time").fill("10:27");
+    await chooseStart(page, "Union Station", "Rail");
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+    await page.getByLabel("Leaving at").fill("10:26");
+    await findStops(page);
+    const panel = servicePanel(page);
+    const run = panel.getByRole("checkbox", { name: "Add a final run" });
+    const checkReach = async () => {
+        await page.getByRole("button", { name: "Check service" }).click();
+        await panel.getByRole("tab", { name: "Reach" }).click();
+        await expect(run).toBeChecked({ timeout: 20_000 });
+        const chart = panel.getByRole("group", {
+            name: /^Hiding stops in reach/,
+        });
+        await expect(chart).toContainText("100 of 100");
+        await run.uncheck();
+        await panel
+            .getByRole("button", { name: "Close service check" })
+            .click();
+    };
+    await checkReach();
+    await page.getByRole("button", { name: "Use these stops" }).click();
+    await page.getByRole("tab", { name: "Game" }).click();
+    await checkReach();
+});
+
 test("a final run changes Reach for this minute without changing the hiding list", async ({
     page,
 }) => {

@@ -136,6 +136,7 @@ export function ServicePanel({
     start,
     hidingMinutes,
     showHeat = false,
+    initialFinalRun = false,
     onClose,
 }: {
     catalog: Catalog;
@@ -145,6 +146,7 @@ export function ServicePanel({
     start?: StartStop;
     hidingMinutes: number;
     showHeat?: boolean;
+    initialFinalRun?: boolean;
     onClose: () => void;
 }) {
     const { date, startMinute, endMinute } = day;
@@ -175,7 +177,7 @@ export function ServicePanel({
     const [expanded, setExpanded] = useState(false);
     const [reachOpened, setReachOpened] = useState(false);
     const [trial, setTrial] = useState<Origin>();
-    const [finalRun, setFinalRun] = useState(false);
+    const [finalRun, setFinalRun] = useState(initialFinalRun);
     const [located, setLocated] = useState<Place & { label?: string }>();
     const [focusRequest, focusOn] = useMapFocus();
 

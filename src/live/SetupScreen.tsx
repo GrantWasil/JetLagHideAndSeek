@@ -610,6 +610,7 @@ export function SetupScreen({
             stops={board.stops}
             start={board.startStop}
             hidingMinutes={board.setup.hidingMinutes}
+            initialFinalRun={review?.suggestion?.start === "fixed"}
             onClose={onClose}
         />
     );
@@ -1131,6 +1132,11 @@ export function SetupScreen({
                     start={preview.startStop}
                     hidingMinutes={hidingMinutes ?? 0}
                     showHeat={serviceFrom === "border-service"}
+                    initialFinalRun={
+                        (previewing
+                            ? form.start
+                            : usedSuggestion(game)?.settings.start) === "fixed"
+                    }
                     onClose={closeService}
                 />
             ) : null}
