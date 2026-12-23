@@ -3084,18 +3084,20 @@ test("approving the last day moves focus into one confirmation, and one Back clo
 }) => {
     await open(page, "?confirm");
     await addSunday(page);
+    const setupEntry = await historyEntry(page);
     await createGame(page).click();
     const use = page.getByRole("button", { name: "Use these stops" });
     await use.click();
     await expect(dayReview(page)).toContainText("Day 2 of 2");
+    const reviewEntry = await historyEntry(page);
     await use.click();
     await expectFocusStays(
-        page,
         confirmation(page).getByRole("button", { name: "Cancel" }),
+        reviewEntry,
     );
     await page.goBack();
     await expect(confirmation(page)).toHaveCount(0);
-    await expectFocusStays(page, createGame(page));
+    await expectFocusStays(createGame(page), setupEntry);
     await page.goBack();
     await expect(page).toHaveURL("about:blank");
 });
