@@ -138,7 +138,7 @@ export const FAILURES = {
     },
     "changed-day": {
         status: 409,
-        error: "The transit schedule changed since that date was saved. Go to Game > Play days > Change, review the stops and save it, then start.",
+        error: "The RTD schedule changed. In Game, tap the pencil next to this date under Play days. Review and save the stops, then start again.",
     },
     "schedule-unavailable": {
         status: 503,

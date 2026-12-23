@@ -1881,7 +1881,7 @@ const WITHOUT_MONDAY = publish({
 function assertNeedsReview(response) {
     assertError(response, 409);
     const { error } = response.json;
-    assert.match(error, /Game > Play days > Change/);
+    assert.match(error, /Game.*pencil.*Play days.*save/i);
     assert.ok(error.length <= 160, "a phone hides a longer message");
 }
 
