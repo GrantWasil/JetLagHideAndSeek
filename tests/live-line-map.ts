@@ -29,6 +29,8 @@ export const W = {
     redRocks: place("34240"),
     golden: place("34241"),
 };
+export const OSAGE = place("34109");
+export const NO_STOP_NEARBY = { lat: 39.76, lng: -105.18 };
 
 export async function spotOf(page: Page, { lat, lng }: Place) {
     return page.locator(".game-map").evaluate(

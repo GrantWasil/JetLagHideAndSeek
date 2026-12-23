@@ -17,6 +17,8 @@ import {
     expectWholeLine,
     linePath,
     markAt,
+    NO_STOP_NEARBY,
+    OSAGE,
     tapPlace,
     W,
 } from "./live-line-map";
@@ -697,6 +699,52 @@ test("one tap on a suggested stop shows the whole W and crosses out what the gam
     expect(result.board.stops).toHaveLength(total);
     expect(asked).toEqual(["/live/denver-lines.json"]);
     expect(outside).toEqual([]);
+});
+
+test("the first map tap on an open line goes back to the suggested stops, wherever it lands", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await previewSmall(page);
+    const card = stopCard(page);
+    const before = await streetView(page);
+    for (const place of [OSAGE, W.garrison, W.golden, NO_STOP_NEARBY]) {
+        await tapPlace(page, hasTouch, W.lakewood);
+        await expectWholeLine(page);
+        await tapPlace(page, hasTouch, place);
+        await expect(card).toHaveCount(0);
+        await expect(linePath(page)).toHaveCount(0);
+        await expectSameView(page, before);
+        await expect(
+            page.getByRole("button", { name: "Use these stops" }),
+        ).toBeVisible();
+    }
+    await tapPlace(page, hasTouch, W.garrison);
+    await expect(card.getByRole("heading")).toHaveText("Garrison Station");
+});
+
+test("one map tap closes a line that is still loading or failed to load", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await starterSmall(page);
+    const card = stopCard(page);
+    const release = await holdLines(page);
+    await tapPlace(page, hasTouch, W.lakewood);
+    await expect(card).toContainText("Loading the whole W Line…");
+    await tapPlace(page, hasTouch, W.garrison);
+    await expect(card).toHaveCount(0);
+
+    await page.route("**/live/denver-lines.json", (route) => route.abort());
+    release();
+    await page.reload();
+    await starterSmall(page);
+    await tapPlace(page, hasTouch, W.lakewood);
+    await expect(card).toContainText("Couldn’t load the whole W Line.");
+    await tapPlace(page, hasTouch, OSAGE);
+    await expect(card).toHaveCount(0);
 });
 
 test("a hub offers its lines by name, keeps the chosen one along the way and hands the search back", async ({

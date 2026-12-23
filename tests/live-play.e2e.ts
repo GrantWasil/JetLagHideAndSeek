@@ -8,6 +8,8 @@ import {
     expectWholeLine,
     linePath,
     markAt,
+    NO_STOP_NEARBY,
+    OSAGE,
     tapPlace,
     W,
 } from "./live-line-map";
@@ -1016,4 +1018,21 @@ test("hiders can look at a line without changing their pick or missing a questio
     await expect(
         page.getByRole("button", { name: "Send answer" }),
     ).toBeInViewport();
+});
+
+test("the first map tap on an open line in the game only closes it", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page, "b");
+    const card = stopCard(page);
+    for (const place of [OSAGE, W.garrison, W.golden, NO_STOP_NEARBY]) {
+        await findInGame(page, "Lakewood-Wadsworth");
+        await expectWholeLine(page);
+        await tapPlace(page, hasTouch, place);
+        await expect(card).toHaveCount(0);
+        await expect(linePath(page)).toHaveCount(0);
+        await expect(gameSearch(page)).toHaveValue("Lakewood-Wadsworth");
+    }
+    expect(await sent(page)).toEqual([]);
 });
