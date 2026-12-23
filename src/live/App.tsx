@@ -324,11 +324,10 @@ export default function App() {
                 const pending = store
                     .creations()
                     .find((other) => other.request.gameId === request.gameId);
-                if (resuming) {
-                    if (!pending) openGames();
-                } else if (pending && !pending.created) {
-                    store.forgetCreation(request.gameId);
-                }
+                // Without an answer the game may exist, and nothing else holds
+                // its team links.
+                if (pending) go(creationRoute(pending));
+                else if (resuming) openGames();
             });
         },
         [api, store, confirmer, go, openGames],
