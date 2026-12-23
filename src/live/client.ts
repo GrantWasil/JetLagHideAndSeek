@@ -83,10 +83,19 @@ async function readJson(response: Response): Promise<unknown> {
     }
 }
 
-async function rejection(response: Response): Promise<Failure> {
+/** The game never sends these. A rate limiter or proxy in front of it does. */
+const NOT_FROM_GAME = new Set([408, 425, 429]);
+
+async function rejection(
+    response: Response,
+    provenOnly = false,
+): Promise<Failure> {
     const { status } = response;
     if (status >= 500) return { kind: "server", status };
     const body = apiErrorSchema.safeParse(await readJson(response));
+    if (provenOnly && (!body.success || NOT_FROM_GAME.has(status))) {
+        return { kind: "server", status };
+    }
     const message =
         body.success && body.data.error.length <= 160
             ? body.data.error
@@ -101,6 +110,8 @@ type Call = {
     body?: unknown;
     timeoutMs: number;
     signal?: AbortSignal;
+    /** Counts a refusal only when the game itself wrote it. */
+    provenOnly?: boolean;
 };
 
 export function createClient(base = ""): GameApi {
@@ -137,7 +148,10 @@ export function createClient(base = ""): GameApi {
                 signal: controller.signal,
             });
             if (!response.ok) {
-                return { ok: false, failure: await rejection(response) };
+                return {
+                    ok: false,
+                    failure: await rejection(response, call.provenOnly),
+                };
             }
             const value = await read(response);
             if (value === undefined) {
@@ -283,6 +297,7 @@ export function createClient(base = ""): GameApi {
                     path: "/api/games",
                     body: request,
                     timeoutMs: TIMEOUT_MS.create,
+                    provenOnly: true,
                 },
                 async (response) => {
                     const body = await parsed(createdSchema)(response);

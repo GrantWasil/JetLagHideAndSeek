@@ -127,10 +127,19 @@ export function createOperation(
     request: CreateRequest,
     review: Review,
 ): Operation {
+    const { gameId } = request;
+    const confirmed = () =>
+        store
+            .creations()
+            .some((other) => other.created && other.request.gameId === gameId);
     return {
         review,
         async run() {
-            store.saveCreation({ request, created: false });
+            // Another tab may have finished this game since the last try.
+            const joined = store
+                .savedGames()
+                .some(({ invite }) => invite.gameId === gameId);
+            if (!joined) store.saveCreation({ request, created: confirmed() });
             const result = await api.create(request);
             if (result.ok) {
                 store.saveCreation({ request, created: true });
@@ -138,7 +147,7 @@ export function createOperation(
             }
             const message = failureText(result.failure);
             if (result.failure.kind === "rejected") {
-                store.forgetCreation(request.gameId);
+                if (!confirmed()) store.forgetCreation(gameId);
                 return { kind: "failed", message };
             }
             return { kind: "retry", message };
