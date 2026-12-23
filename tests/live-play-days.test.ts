@@ -14,6 +14,7 @@ import {
     saveReview,
     startReview,
 } from "@/live/play/days";
+import { noticeBetween } from "@/live/play/notices";
 import type { TeamView } from "@/live/protocol";
 import { parseCatalog } from "@/live/transit";
 
@@ -244,5 +245,26 @@ describe("confirming an edit", () => {
         expect(review.confirm).toBe("Remove day");
         expect(review.detail).toContain("10 AM – 5 PM Denver time · 412 stops");
         expect(review.detail).toContain("Round 2 keeps its own day");
+    });
+});
+
+describe("notices about the shown day", () => {
+    const onSunday = planOf([SUNDAY], SUNDAY, 1);
+
+    test("a lobby says when its map moved to another day", () => {
+        expect(noticeBetween(viewOf({}), viewOf({ plan: onSunday }))).toEqual({
+            kind: "day",
+        });
+        expect(
+            noticeBetween(
+                viewOf({}),
+                viewOf({ plan: planOf([SATURDAY], SATURDAY, 1) }),
+            ),
+        ).toBeNull();
+    });
+
+    test("a start on another day is one notice", () => {
+        const started = viewOf({ phase: "hiding", plan: onSunday });
+        expect(noticeBetween(viewOf({}), started)).toEqual({ kind: "started" });
     });
 });

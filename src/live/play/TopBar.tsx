@@ -1,8 +1,9 @@
-import { Users } from "lucide-react";
+import { ChevronLeft, Users } from "lucide-react";
 
 import type { TeamView } from "@/live/protocol";
 
 import { roundClock } from "./clock";
+import { dayName } from "./days";
 import { teamName } from "./teams";
 
 export function TopBar({
@@ -10,21 +11,46 @@ export function TopBar({
     now,
     hidingMinutes,
     onTeam,
+    onGames,
 }: {
     view: TeamView;
     now: number;
     hidingMinutes: number;
     onTeam: () => void;
+    onGames: (() => void) | undefined;
 }) {
     const clock = roundClock(view, now, hidingMinutes);
     const role = view.role === "hider" ? "Hiding" : "Seeking";
+    const day = view.phase === "lobby" ? undefined : view.plan?.current;
     return (
-        <header className="play-top">
+        <header
+            className="play-top"
+            data-games={onGames ? "" : undefined}
+            data-named={view.publicName ? "" : undefined}
+        >
+            {onGames ? (
+                <button
+                    type="button"
+                    className="secondary play-top__games"
+                    onClick={onGames}
+                >
+                    <ChevronLeft aria-hidden size={18} />
+                    <span>Games</span>
+                </button>
+            ) : null}
             <div className="play-top__who">
                 <h1>
-                    {teamName(view.team)} · {role}
+                    {teamName(view.team)}
+                    <span className="play-top__dot"> · </span>
+                    <span className="play-top__role">{role}</span>
                 </h1>
-                <p className="num">Round {view.roundNumber}</p>
+                <p className="play-top__game num">
+                    {view.publicName ? (
+                        <strong>{view.publicName}</strong>
+                    ) : null}
+                    <span>Round {view.roundNumber}</span>
+                    {day ? <span>{dayName(day.date)}</span> : null}
+                </p>
             </div>
             <div
                 className="play-top__clock"

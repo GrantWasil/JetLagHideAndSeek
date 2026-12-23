@@ -26,6 +26,7 @@ export interface RoundScreenProps {
         photo?: string,
     ) => Promise<boolean>;
     onTeam: () => void;
+    /** Opens the list of games. This game stays saved on the phone. */
     onGames?: () => void;
     loadPhoto: (id: string) => Promise<Blob>;
 }

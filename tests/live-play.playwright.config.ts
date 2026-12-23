@@ -4,7 +4,7 @@ const port = Number(process.env.LIVE_PLAY_PORT ?? 4331);
 
 export default defineConfig({
     testDir: ".",
-    testMatch: "live-play.e2e.ts",
+    testMatch: ["live-play.e2e.ts", "live-play-days.e2e.ts"],
     outputDir: "../test-results/live-play",
     timeout: 90_000,
     fullyParallel: true,

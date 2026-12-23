@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import {
     type KeyboardEvent,
     memo,
+    type ReactNode,
     useCallback,
     useDeferredValue,
     useEffect,
@@ -20,6 +21,7 @@ import { type StopState, useInspection } from "@/live/inspection";
 import { AnswerForm } from "@/live/play/AnswerForm";
 import { BoardTab } from "@/live/play/BoardTab";
 import { elapsed } from "@/live/play/clock";
+import { dated, dayName, dayToStart, startReview } from "@/live/play/days";
 import {
     type DraftEnv,
     initialPlan,
@@ -35,8 +37,15 @@ import {
 import { HidePicker } from "@/live/play/HidePicker";
 import { HistoryTab, type Shown } from "@/live/play/HistoryTab";
 import { useAnalysis, useLocate, usePhotoDraft } from "@/live/play/hooks";
-import { type Notice, noticeBetween, sameNotice } from "@/live/play/notices";
+import {
+    type Notice,
+    noticeBetween,
+    noticeText,
+    type RoundNotice,
+    sameNotice,
+} from "@/live/play/notices";
 import { type PlanPreview, PlanTab } from "@/live/play/PlanTab";
+import { type DayActions, PlayDays } from "@/live/play/PlayDays";
 import { type PlayActions, PlayTab } from "@/live/play/PlayTab";
 import {
     answerFor,
@@ -58,6 +67,7 @@ import {
     type ReplyDraft,
 } from "@/live/play/reply";
 import { ReplyPhoto } from "@/live/play/ReplyPhoto";
+import { SeekersDay, StartDay } from "@/live/play/StartDay";
 import {
     formatCount,
     formatMiles,
@@ -71,6 +81,8 @@ import {
     teamName,
 } from "@/live/play/teams";
 import { TopBar } from "@/live/play/TopBar";
+import { useDaySettings } from "@/live/play/useDaySettings";
+import { type Tab, useKept } from "@/live/play/useKept";
 import {
     type CommandType,
     MAX_QUESTIONS_PER_ROUND,
@@ -79,8 +91,6 @@ import {
 import type { CommandBody, Review, RoundScreenProps } from "@/live/screen";
 import { StopCard } from "@/live/StopCard";
 import type { TransitStop } from "@/live/transit";
-
-type Tab = "play" | "plan" | "history" | "game";
 
 const TABS: { id: Tab; label: string }[] = [
     { id: "play", label: "Play" },
@@ -98,25 +108,52 @@ const STATUS_TEXT: Record<RoundStopState, string> = {
 
 const StableMap = memo(GameMap);
 
-type RoundNotice = Notice & { discarded: boolean };
-
 function useStable<A extends unknown[]>(fn: (...args: A) => void) {
     const ref = useRef(fn);
     ref.current = fn;
     return useCallback((...args: A) => ref.current(...args), []);
 }
 
-export function RoundScreen({
+export function RoundScreen(props: RoundScreenProps) {
+    const { view, connected, busy, onCommand } = props;
+    const kept = useKept(view);
+    const blocked = !connected
+        ? "You're offline. Shared actions come back when you reconnect."
+        : busy
+          ? "Wait for the last action to finish."
+          : null;
+    const days = useDaySettings(dated(view), blocked, onCommand);
+    return (
+        <>
+            <Round
+                key={view.plan?.current.key}
+                {...props}
+                blocked={blocked}
+                kept={kept}
+                dayActions={days.actions}
+            />
+            {days.editor}
+        </>
+    );
+}
+
+function Round({
     board,
     view,
     photoIds,
     now,
-    connected,
-    busy,
+    blocked: waiting,
+    kept,
+    dayActions,
     onCommand,
     onTeam,
+    onGames,
     loadPhoto,
-}: RoundScreenProps) {
+}: RoundScreenProps & {
+    blocked: string | null;
+    kept: ReturnType<typeof useKept>;
+    dayActions: DayActions;
+}) {
     const { analysis, areas, status: placesStatus, retry } = useAnalysis(board);
     const atlas = useMemo(() => atlasOf(board, areas), [board, areas]);
     const routes = atlas.routeById;
@@ -132,7 +169,11 @@ export function RoundScreen({
         view.deadline !== undefined &&
         now >= view.deadline;
 
-    const [tab, setTab] = useState<Tab>("play");
+    const { tab, setTab, latest, setLatest, own, setOwn } = kept;
+    const { previous, trialCount } = kept;
+    const datedView = dated(view);
+    const startDay =
+        datedView && dayToStart(datedView.plan, kept.pickedDate, now);
     const [expanded, setExpanded] = useState(false);
     const [plan, dispatchPlan] = useReducer(reducePlan, board, initialPlan);
     const [candidateId, setCandidateId] = useState<string>();
@@ -146,10 +187,7 @@ export function RoundScreen({
     const [hideLocating, locateHide] = useLocate();
     const [answerLocating, locateAnswer, forgetAnswerFix] = useLocate();
     const [running, setRunning] = useState<CommandType | null>(null);
-    const [latest, setLatest] = useState<RoundNotice | null>(null);
-    const [own, setOwn] = useState<Notice | null>(null);
     const notice = sameNotice(latest, own) ? null : latest;
-    const previous = useRef(view);
     const draftState = useRef({ reply, hasPhoto: photo.photo !== null });
     draftState.current = { reply, hasPhoto: photo.photo !== null };
     const nowRef = useRef(now);
@@ -171,14 +209,21 @@ export function RoundScreen({
         const { reply: draft, hasPhoto } = draftState.current;
         const fresh = noticeBetween(before, view);
         if (!fresh) return;
+        const lostAnswer =
+            fresh.kind === "answered" &&
+            draft.seq === fresh.seq &&
+            (draft.touched || hasPhoto);
+        const lostTrials =
+            trialCount.current > 0 &&
+            before.plan?.current.key !== view.plan?.current.key;
         setLatest({
             ...fresh,
-            discarded:
-                fresh.kind === "answered" &&
-                draft.seq === fresh.seq &&
-                (draft.touched || hasPhoto),
+            cleared: lostAnswer ? "answer" : lostTrials ? "trials" : undefined,
         });
-    }, [view]);
+    }, [view, previous, setLatest, trialCount]);
+    useEffect(() => {
+        trialCount.current = plan.trials.length;
+    }, [trialCount, plan.trials]);
 
     const confirmed = useMemo(
         () => confirmedEvidence(view.exchanges),
@@ -378,11 +423,14 @@ export function RoundScreen({
         if (!inspecting.current) focusOn(found);
     });
 
-    const blocked = !connected
-        ? "You're offline. Shared actions come back when you reconnect."
-        : busy
-          ? "Wait for the last action to finish."
-          : null;
+    const opening =
+        startDay &&
+        view.phase === "lobby" &&
+        own?.kind === "started" &&
+        running === null;
+    const blocked = opening
+        ? `The countdown is on. Loading the ${dayName(startDay.date)} map…`
+        : waiting;
 
     async function run(
         body: CommandBody,
@@ -496,12 +544,27 @@ export function RoundScreen({
         running,
         start: () =>
             void run(
-                { type: "start" },
                 {
-                    title: "Start hiding?",
-                    detail: `The ${hidingMinutes}-minute countdown starts for both teams. ${seekers} can ask questions once it ends and you've locked a stop.`,
-                    confirm: "Start hiding",
+                    type: "start",
+                    ...(datedView &&
+                        startDay && {
+                            dayKey: startDay.key,
+                            expectedPlanVersion: datedView.plan.version,
+                        }),
                 },
+                datedView && startDay
+                    ? startReview({
+                          day: startDay,
+                          shown: datedView.plan.current,
+                          now: nowRef.current,
+                          hidingMinutes,
+                          seekers,
+                      })
+                    : {
+                          title: "Start hiding?",
+                          detail: `The ${hidingMinutes}-minute countdown starts for both teams. ${seekers} can ask questions once it ends and you've locked a stop.`,
+                          confirm: "Start hiding",
+                      },
                 { own: { kind: "started" } },
             ),
         lock: () => {
@@ -559,33 +622,6 @@ export function RoundScreen({
         }
     };
 
-    const noticeText = (notice: RoundNotice): string => {
-        const exchange = view.exchanges.find((item) => item.seq === notice.seq);
-        switch (notice.kind) {
-            case "asked":
-                return hider
-                    ? `New question ${notice.seq} from ${seekers}.`
-                    : `A teammate sent question ${notice.seq} to ${hiders}.`;
-            case "answered":
-                if (hider) {
-                    return `A teammate answered question ${notice.seq}.${notice.discarded ? " Your unsent answer was cleared." : ""}`;
-                }
-                return exchange?.reply
-                    ? `${hiders} answered question ${notice.seq}: ${answerText(exchange.question, exchange.reply.answer)}.`
-                    : `${hiders} answered question ${notice.seq}.`;
-            case "started":
-                return hider
-                    ? "Your team started hiding. The countdown is on."
-                    : `${hiders} started hiding. The countdown is on.`;
-            case "locked":
-                return "Your team locked its hiding stop.";
-            case "seeking":
-                return "Seeking has started.";
-            case "found":
-                return `Round ${view.roundNumber} is over.`;
-        }
-    };
-
     const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
         const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
         if (!step) return;
@@ -595,6 +631,21 @@ export function RoundScreen({
         setTab(next);
         document.getElementById(`play-tab-${next}`)?.focus();
     };
+
+    let lobbyDay: ReactNode = null;
+    if (datedView && startDay) {
+        lobbyDay = hider ? (
+            <StartDay
+                plan={datedView.plan}
+                day={startDay}
+                pickedDate={kept.pickedDate}
+                now={now}
+                onPick={kept.pickDate}
+            />
+        ) : (
+            <SeekersDay plan={datedView.plan} hiders={hiders} />
+        );
+    }
 
     const photoSet = useMemo(() => new Set(photoIds), [photoIds]);
     const count = possibleIds.size;
@@ -614,6 +665,7 @@ export function RoundScreen({
                 now={now}
                 hidingMinutes={hidingMinutes}
                 onTeam={onTeam}
+                onGames={onGames}
             />
             <div className="play-body">
                 <div className="play-map">
@@ -693,7 +745,7 @@ export function RoundScreen({
                         <ul className="play-notices" aria-live="polite">
                             {notice && (
                                 <li>
-                                    <span>{noticeText(notice)}</span>
+                                    <span>{noticeText(notice, view)}</span>
                                     {notice.kind === "asked" ||
                                     notice.kind === "answered" ||
                                     notice.kind === "found" ? (
@@ -818,6 +870,7 @@ export function RoundScreen({
                                 }
                                 answerProblem={answerProblem}
                                 actions={actions}
+                                lobbyDay={lobbyDay}
                                 hidePicker={
                                     <HidePicker
                                         stops={board.stops}
@@ -906,6 +959,17 @@ export function RoundScreen({
                         ) : (
                             <BoardTab
                                 board={board}
+                                name={view.publicName}
+                                days={
+                                    datedView && (
+                                        <PlayDays
+                                            view={datedView}
+                                            now={now}
+                                            blocked={blocked}
+                                            actions={dayActions}
+                                        />
+                                    )
+                                }
                                 routes={routes}
                                 inspectedId={inspected?.id}
                                 placesStatus={placesStatus}

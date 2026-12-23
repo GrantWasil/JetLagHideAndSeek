@@ -103,6 +103,7 @@ export function PlayTab({
     answeredPhoto,
     answerProblem,
     actions,
+    lobbyDay,
     hidePicker,
     answerForm,
 }: {
@@ -121,6 +122,7 @@ export function PlayTab({
     answeredPhoto: ReactNode;
     answerProblem: string | null;
     actions: PlayActions;
+    lobbyDay: ReactNode;
     hidePicker: ReactNode;
     answerForm: ReactNode;
 }) {
@@ -150,6 +152,7 @@ export function PlayTab({
                             ? "Your team hides this round"
                             : `${hiders} hides this round`}
                     </h2>
+                    {lobbyDay}
                     <p>
                         {hider
                             ? `When your team is ready, start the ${hidingMinutes}-minute countdown. Then choose a stop and tap I'm here once you're in its zone.`

@@ -15,6 +15,8 @@ import { RoundScreen } from "@/live/RoundScreen";
 import type { CommandBody, Review } from "@/live/screen";
 import { CATALOG_PATH, parseCatalog } from "@/live/transit";
 
+import { DaysHarness } from "./live-play-days-harness";
+
 interface Sent {
     team: TeamId;
     body: CommandBody;
@@ -44,6 +46,8 @@ declare global {
             setConnected: (connected: boolean) => void;
             failPhotos: number;
             view: (team: TeamId) => TeamView;
+            /** Only games with planned days load boards more than once. */
+            delayBoards?: (ms: number) => void;
         };
     }
 }
@@ -186,10 +190,12 @@ function Screen({
     game,
     team,
     board,
+    onGames,
 }: {
     game: Game;
     team: TeamId;
     board: Board;
+    onGames?: () => void;
 }) {
     const now = useNow(game);
     const view = useSyncExternalStore(game.subscribe, () => game.view(team));
@@ -279,6 +285,7 @@ function Screen({
                         confirm: "",
                     })
                 }
+                onGames={onGames}
                 loadPhoto={loadPhoto}
             />
             {pending ? (
@@ -289,8 +296,16 @@ function Screen({
 }
 
 export default function App() {
+    const [params] = useState(() => new URLSearchParams(location.search));
+    return params.has("days") ? (
+        <DaysHarness params={params} />
+    ) : (
+        <OneDateHarness params={params} />
+    );
+}
+
+function OneDateHarness({ params }: { params: URLSearchParams }) {
     const [game, setGame] = useState<{ game: Game; board: Board } | null>(null);
-    const params = new URLSearchParams(location.search);
     const team = (params.get("team") === "b" ? "b" : "a") as TeamId;
     const startStopId = params.get("start") ?? undefined;
 
@@ -335,7 +350,21 @@ export default function App() {
                 .harness-dialog div { display: flex; gap: 8px; justify-content: flex-end; }
                 .harness-banner { position: fixed; top: 64px; left: 8px; right: 8px; z-index: 4000; padding: 8px 12px; background: #fff4d6; border-radius: 8px; }
             `}</style>
-            <Screen game={game.game} team={team} board={game.board} />
+            <Screen
+                game={game.game}
+                team={team}
+                board={game.board}
+                onGames={
+                    params.has("games")
+                        ? () =>
+                              window.livePlay?.reviews.push({
+                                  title: "games",
+                                  detail: "",
+                                  confirm: "",
+                              })
+                        : undefined
+                }
+            />
         </>
     );
 }
