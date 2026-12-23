@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 
 import type { Point, Ring } from "@/live/board";
 import {
+    type SuggestHours,
     type Suggestion,
     type SuggestionInput,
     suggestStops,
@@ -282,6 +283,117 @@ describe("varied starts", () => {
             );
         }
     });
+});
+
+describe("chosen hours", () => {
+    const NINE_TO_FIVE = { startMinute: 9 * 60, endMinute: 17 * 60 };
+    const stops = line(80, 400);
+    const varied = (hours?: SuggestHours) =>
+        suggest(stops, () => every(stops), { hours }).samples;
+    const minutesOf = (samples: Suggestion["samples"]) =>
+        samples.map((sample) => sample.departureMinutes).sort((a, b) => a - b);
+    const widestGap = (minutes: number[], from: number, to: number) =>
+        Math.max(
+            ...[...minutes, to].map((minute, i) =>
+                i === 0 ? minute - from : minute - minutes[i - 1],
+            ),
+        );
+
+    test("tests the usual 16 places early and late in the day's hours", () => {
+        const samples = varied(NINE_TO_FIVE);
+        const places = new Set(samples.map(({ origin }) => origin.id));
+        expect(samples).toHaveLength(32);
+        expect(places).toEqual(
+            new Set(varied().map(({ origin }) => origin.id)),
+        );
+        for (const place of places) {
+            const [early, late, ...rest] = minutesOf(
+                samples.filter(({ origin }) => origin.id === place),
+            );
+            expect(rest).toEqual([]);
+            expect(early).toBeLessThan(13 * 60);
+            expect(late).toBeGreaterThanOrEqual(13 * 60);
+        }
+        const minutes = minutesOf(samples);
+        expect(new Set(minutes).size).toBe(32);
+        expect(minutes[0]).toBe(9 * 60);
+        expect(varied(NINE_TO_FIVE)).toEqual(samples);
+    });
+
+    test.each([
+        [9 * 60, 10 * 60],
+        [10 * 60, 12 * 60],
+        [9 * 60, 13 * 60],
+        [9 * 60, 17 * 60],
+        [6 * 60 + 30, 22 * 60],
+        [0, 24 * 60],
+    ])(
+        "covers minutes %i to %i without following a bus headway",
+        (startMinute, endMinute) => {
+            const minutes = minutesOf(varied({ startMinute, endMinute }));
+            const share = (endMinute - startMinute) / 32;
+            expect(minutes[0]).toBeGreaterThanOrEqual(startMinute);
+            expect(widestGap(minutes, startMinute, endMinute)).toBeLessThan(
+                2 * share,
+            );
+            for (const headway of [15, 30, 60]) {
+                const waits = minutes
+                    .map((minute) => minute % headway)
+                    .sort((a, b) => a - b);
+                expect(widestGap(waits, 0, headway)).toBeLessThan(headway / 3);
+            }
+        },
+    );
+
+    test.each([1, 2, 3, 7, 16, 31, 32, 33])(
+        "never repeats a place and minute in a %i-minute window before midnight",
+        (length) => {
+            const startMinute = 24 * 60 - length;
+            const samples = varied({ startMinute, endMinute: 24 * 60 });
+            const trials = samples.map(
+                ({ origin, departureMinutes }) =>
+                    `${origin.id} ${departureMinutes}`,
+            );
+            expect(new Set(trials).size).toBe(trials.length);
+            expect(trials).toHaveLength(length === 1 ? 16 : 32);
+            const minutes = minutesOf(samples);
+            expect(minutes.every(Number.isInteger)).toBe(true);
+            expect(minutes[0]).toBe(startMinute);
+            expect(minutes[minutes.length - 1]).toBeLessThan(24 * 60);
+            expect(new Set(minutes).size).toBe(Math.min(length, 32));
+        },
+    );
+
+    test.each([
+        ["a full window", 600, 660, [600, 605, 610, 615]],
+        ["the last minute left out", 600, 615, [600, 605, 610]],
+        ["one minute", 600, 601, [600]],
+        ["midnight", 23 * 60 + 53, 24 * 60, [1433, 1438]],
+    ])(
+        "a fixed start leaves at the first minute and checks later ones inside %s",
+        (_, startMinute, endMinute, departures) => {
+            const places = [stop("quick", 0, 0), stop("frequent", 10, 0)];
+            const { ids, queries, samples } = suggest(
+                places,
+                ({ departureMinutes }): Arrivals =>
+                    departureMinutes === startMinute
+                        ? { quick: 500, frequent: 900 }
+                        : { frequent: 900 },
+                { start: FIXED, hours: { startMinute, endMinute }, limit: 1 },
+            );
+            expect(queries.map((query) => query.departureMinutes)).toEqual(
+                departures,
+            );
+            expect(samples).toEqual([
+                {
+                    origin: start,
+                    departureMinutes: startMinute,
+                    reachedCount: 1,
+                },
+            ]);
+            expect(ids).toEqual([departures.length > 1 ? "frequent" : "quick"]);
+        },
+    );
 });
 
 describe("choosing within the limit", () => {

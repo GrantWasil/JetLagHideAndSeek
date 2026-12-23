@@ -9,6 +9,7 @@ const DEPARTURES = [
     { from: 9 * 60, step: 73 },
     { from: 13 * 60 + 15, step: 67 },
 ];
+const GOLDEN_RATIO = (Math.sqrt(5) - 1) / 2;
 const TRIP_MASK_BITS = 32;
 const MAX_HUBS = Math.floor(TRIP_MASK_BITS / DEPARTURES.length);
 const HUB_METERS = 350;
@@ -21,6 +22,9 @@ export type Start =
     | { kind: "varied" }
     | { kind: "fixed"; stop: DayStop; departureMinutes: number };
 
+/** Denver minutes of one date. `endMinute` is the first minute left out. */
+export type SuggestHours = { startMinute: number; endMinute: number };
+
 export interface SuggestionInput {
     candidates: readonly DayStop[];
     boundary: Ring;
@@ -28,6 +32,7 @@ export interface SuggestionInput {
     hidingMinutes: number;
     limit: number;
     start: Start;
+    hours?: SuggestHours;
 }
 
 type Trip = { origin: DayStop; departureMinutes: number };
@@ -135,17 +140,62 @@ export function suggestionWindow(
     };
 }
 
+export function travelWindow({ start, hours, hidingMinutes }: SuggestionInput) {
+    if (start.kind === "fixed")
+        return suggestionWindow(
+            hours?.startMinute ?? start.departureMinutes,
+            hidingMinutes,
+        );
+    return (
+        hours && {
+            startMinute: hours.startMinute,
+            endMinute: hours.endMinute + hidingMinutes,
+        }
+    );
+}
+
+/**
+ * Gives a hub one minute in each half of the hours. Each hub gets its own part
+ * of the half, and the offset inside that part varies. Even spacing would meet
+ * a 15-minute bus at the same point of its headway on every trip.
+ */
+function departuresWithin(
+    { startMinute, endMinute }: SuggestHours,
+    hub: number,
+    hubCount: number,
+): number[] {
+    const middle = Math.ceil((startMinute + endMinute) / 2);
+    return [
+        { from: startMinute, length: middle - startMinute },
+        { from: middle, length: endMinute - middle },
+    ]
+        .filter(({ length }) => length > 0)
+        .map(({ from, length }, half) => {
+            const first = Math.floor((hub * length) / hubCount);
+            const next = Math.floor(((hub + 1) * length) / hubCount);
+            const offset = ((2 * hub + half) * GOLDEN_RATIO) % 1;
+            return from + first + Math.floor(offset * (next - first));
+        });
+}
+
 function sampleTrips(
-    start: Start,
+    { start, hours }: SuggestionInput,
     places: readonly Place[],
     connections: number[],
 ): Trip[] {
     if (start.kind === "fixed") {
-        return [
-            { origin: start.stop, departureMinutes: start.departureMinutes },
-        ];
+        const departureMinutes = hours?.startMinute ?? start.departureMinutes;
+        return [{ origin: start.stop, departureMinutes }];
     }
-    return pickHubs(places, connections).flatMap((origin, i) =>
+    const hubs = pickHubs(places, connections);
+    if (hours)
+        return hubs.flatMap((origin, i) =>
+            departuresWithin(hours, i, hubs.length).map((departureMinutes) => ({
+                origin,
+                departureMinutes,
+            })),
+        );
+    return hubs.flatMap((origin, i) =>
         DEPARTURES.map(({ from, step }) => ({
             origin,
             departureMinutes: from + ((i * step) % 210),
@@ -270,14 +320,14 @@ function pickStops(
 }
 
 export function suggestStops(input: SuggestionInput, reach: Reach): Suggestion {
-    const { boundary, hidingMinutes, limit, start } = input;
+    const { boundary, hidingMinutes, limit, start, hours } = input;
     const project = projection(boundary);
     const places = input.candidates
         .map((stop) => ({ stop, ...project(stop.lng, stop.lat) }))
         .sort((a, b) => (a.stop.id < b.stop.id ? -1 : 1));
     const connections =
         start.kind === "varied" ? nearbyRouteCounts(places) : [];
-    const trips = sampleTrips(start, places, connections);
+    const trips = sampleTrips(input, places, connections);
     const options: Option[] = places.map((place, i) => ({
         ...place,
         trips: 0,
@@ -308,7 +358,8 @@ export function suggestStops(input: SuggestionInput, reach: Reach): Suggestion {
     const reachable = options.filter((option) => option.trips !== 0);
     if (start.kind === "fixed" && reachable.length > limit) {
         for (const [i, delay] of START_DELAYS.entries()) {
-            const departureMinutes = start.departureMinutes + delay;
+            const departureMinutes = trips[0].departureMinutes + delay;
+            if (hours && departureMinutes >= hours.endMinute) break;
             measure({ origin: start.stop, departureMinutes }, i + 1, reachable);
         }
     }
