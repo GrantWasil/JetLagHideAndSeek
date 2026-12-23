@@ -14,6 +14,7 @@ import { createPlan } from "@/live/plan";
 import { formatArea, stopsInside } from "@/live/setup/draft";
 import { parseCatalog, serviceDay } from "@/live/transit";
 
+import { expectFocusStays, historyEntry } from "./live-focus";
 import {
     expectWholeLine,
     linePath,
@@ -2051,11 +2052,6 @@ function mediumLines(date: string): string[] {
     return [...routeIds].map((id) => catalog.routeById.get(id)!.code).sort();
 }
 
-async function expectFocusStays(page: Page, locator: Locator) {
-    await page.waitForTimeout(250);
-    await expect(locator).toBeFocused();
-}
-
 async function expectService(
     page: Page,
     { date, when, stops }: { date: string; when: string; stops: number },
@@ -2369,6 +2365,7 @@ test("checks service from setup, a preview and a day's review without losing any
     const saturday = "Sat, Jan 2 · 10 AM to 5 PM · 60 min to hide";
 
     const starter = await stopCount(page);
+    const setupEntry = await historyEntry(page);
     await press(check);
     await expectService(page, {
         date: SATURDAY,
@@ -2387,7 +2384,7 @@ test("checks service from setup, a preview and a day's review without losing any
     ).toContainText(new RegExp(`of ${starter}(?!\\d)`), { timeout: 20_000 });
     await press(close);
     await expect(panel).toHaveCount(0);
-    await expectFocusStays(page, check);
+    await expectFocusStays(check, setupEntry);
     await expect(setStart(page)).toBeVisible();
     await expect(page.getByLabel("Game date")).toHaveValue(SATURDAY);
     await expect(page.getByLabel("Day 2 date")).toHaveValue(SUNDAY);
@@ -2407,7 +2404,7 @@ test("checks service from setup, a preview and a day's review without losing any
     await expect(lineRow(page, "W")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
-    await expectFocusStays(page, check);
+    await expectFocusStays(check, setupEntry);
     expect(await stopCount(page)).toBe(found);
     await expect(page.locator(".map-badge")).toHaveText("Preview");
     await page.getByRole("button", { name: "Use these stops" }).click();
@@ -2415,6 +2412,7 @@ test("checks service from setup, a preview and a day's review without losing any
     await createGame(page).click();
     await expect(dayReview(page)).toContainText("Day 2 of 2");
     const sunday = await reviewedStops(page);
+    const reviewEntry = await historyEntry(page);
     await press(check);
     await expectService(page, {
         date: SUNDAY,
@@ -2428,7 +2426,7 @@ test("checks service from setup, a preview and a day's review without losing any
     await expect(lineRow(page, "W")).toBeFocused();
     await press(close);
     await expect(panel).toHaveCount(0);
-    await expectFocusStays(page, check);
+    await expectFocusStays(check, reviewEntry);
     await expect(dayReview(page)).toContainText("Day 2 of 2");
     expect(await reviewedStops(page)).toBe(sunday);
     expect(await requests(page)).toEqual([]);
@@ -2438,7 +2436,7 @@ test("checks service from setup, a preview and a day's review without losing any
     await expect(lineTitle).toBeFocused();
     await press(close);
     await expect(panel).toHaveCount(0);
-    await expectFocusStays(page, check);
+    await expectFocusStays(check, reviewEntry);
     await page.goBack();
     await expect(dayReview(page)).toContainText("Day 1 of 2");
     await page.goBack();

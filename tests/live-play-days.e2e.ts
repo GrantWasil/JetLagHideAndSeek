@@ -7,6 +7,8 @@ import type { CommandBody } from "@/live/screen";
 import { stopsInside } from "@/live/setup/draft";
 import { parseCatalog, serviceDay } from "@/live/transit";
 
+import { expectFocusStays, historyEntry } from "./live-focus";
+
 const TILE = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN48/4TAAWYAs6Ajxp/AAAAAElFTkSuQmCC",
     "base64",
@@ -88,11 +90,6 @@ function smallLines(date: string): string[] {
     const inside = stopsInside(serviceDay(catalog, date).stops, SMALL_BOUNDARY);
     const routeIds = new Set(inside.flatMap((stop) => stop.routeIds));
     return [...routeIds].map((id) => catalog.routeById.get(id)!.code).sort();
-}
-
-async function expectFocusStays(page: Page, locator: Locator) {
-    await page.waitForTimeout(250);
-    await expect(locator).toBeFocused();
 }
 
 async function confirm(page: Page, title: string, verb: string) {
@@ -411,6 +408,7 @@ test("adding a day recovers from a failed schedule, checks the date, and saves o
     expect(schedules).toBe(2);
 
     const check = review(page).getByRole("button", { name: "Check service" });
+    const reviewEntry = await historyEntry(page);
     await press(check);
     const service = page.getByRole("dialog", { name: "Check service" });
     await expect(service.getByRole("heading", { level: 1 })).toBeFocused();
@@ -438,7 +436,7 @@ test("adding a day recovers from a failed schedule, checks the date, and saves o
     ).toContainText(new RegExp(`of ${MON_STOPS}(?!\\d)`), { timeout: 20_000 });
     await press(service.getByRole("button", { name: "Close service check" }));
     await expect(service).toHaveCount(0);
-    await expectFocusStays(page, check);
+    await expectFocusStays(check, reviewEntry);
     await expect(review(page)).toContainText(`${MON_STOPS} stops`);
     const afterCheck = schedules;
     await review(page).getByRole("button", { name: "Review change" }).click();
@@ -638,11 +636,13 @@ test("a service check returns to its button and takes its Back steps with it", a
         .getByRole("list", { name: "Lines by frequency" })
         .getByRole("button", { name: /^W / });
 
+    await expect(check).toBeVisible();
+    const reviewEntry = await historyEntry(page);
     await press(check);
     await expect(lineW).toBeVisible({ timeout: 20_000 });
     await page.goBack();
     await expect(service).toHaveCount(0);
-    await expectFocusStays(page, check);
+    await expectFocusStays(check, reviewEntry);
 
     await press(check);
     await press(lineW);
@@ -651,7 +651,7 @@ test("a service check returns to its button and takes its Back steps with it", a
     ).toBeFocused();
     await press(service.getByRole("button", { name: "Close service check" }));
     await expect(service).toHaveCount(0);
-    await expectFocusStays(page, check);
+    await expectFocusStays(check, reviewEntry);
 
     await review(page).getByRole("button", { name: "Review change" }).click();
     await cancel(page);
