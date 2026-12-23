@@ -2399,6 +2399,56 @@ test("moves the day's start only when stops for a new leaving time are used", as
     await expect(start).toHaveValue("10:00");
 });
 
+test("a final run changes Reach for this minute without changing the hiding list", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Medium" }).check();
+    await page.getByLabel("Game date").fill("2026-12-22");
+    await page.getByLabel("Hiding time").fill("30");
+    await page.getByLabel("Start time").fill("10:25");
+    await page.getByLabel("End time").fill("10:27");
+    const stops = await stopCount(page);
+    await page.getByRole("button", { name: "Check service" }).click();
+    const panel = servicePanel(page);
+    await panel.getByRole("tab", { name: "Reach" }).click();
+    await panel.getByLabel("Search starts").fill("Union Station");
+    await panel
+        .getByRole("list", { name: "Matching starts" })
+        .getByRole("button", { name: /Rail/ })
+        .first()
+        .click();
+
+    const run = panel.getByRole("checkbox", { name: "Add a final run" });
+    const chart = panel.getByRole("group", { name: /^Hiding stops in reach/ });
+    await expect(run).toBeVisible({ timeout: 20_000 });
+    await expect(run).not.toBeChecked();
+    await chart.getByRole("slider").press("End");
+    await expect(chart).toContainText("10:26 AM");
+    await expect(chart).toContainText(`46 of ${stops}`);
+    await run.check();
+    await expect(chart).toContainText(`62 of ${stops}`);
+    await expect(panel).toContainText("Adds 16 stops leaving at 10:26 AM");
+    const extra = panel
+        .locator("details")
+        .filter({ hasText: "Only with a run" });
+    await extra.locator("summary").click();
+    const westminster = extra.getByRole("button", {
+        name: /^Westminster Station /,
+    });
+    await westminster.click();
+    const pin = panel.locator(".service-located");
+    await expect(pin).toContainText("In reach with a final run");
+    await chart.getByRole("button", { name: "One minute earlier" }).click();
+    await expect(pin).toContainText("Out of reach leaving at 10:25 AM");
+    await expect(westminster).toHaveCount(0);
+    await run.uncheck();
+    await expect(extra).toHaveCount(0);
+    await panel.getByRole("button", { name: "Close service check" }).click();
+    expect(await stopCount(page)).toBe(stops);
+    await expect(setStart(page)).toBeVisible();
+});
+
 test("checks service from setup, a preview and a day's review without losing anything", async ({
     page,
     hasTouch,

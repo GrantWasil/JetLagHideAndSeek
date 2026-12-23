@@ -539,13 +539,13 @@ export function ReachNotes({ total }: { total: number }) {
                     game, with up to three rides.
                 </li>
                 <li>
-                    A stop counts when a ride gets you there. One you can walk
-                    to from the start may still show as missed.
+                    We check trips with at least one ride. By default, we count
+                    only drop-offs at the hiding stop.
                 </li>
                 <li>
-                    A final run is one run after a ride, measured like our
-                    walks. It’s an estimate for planning. Your game’s stops and
-                    rules stay the same.
+                    With a final run, you can get off elsewhere and run to the
+                    hiding stop before time runs out. The estimate leaves out
+                    street crossings. Your game’s stops stay the same.
                 </li>
                 <li>
                     Every whole minute in the hours counts as one departure,
