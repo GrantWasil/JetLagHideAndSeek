@@ -1686,110 +1686,152 @@ async function reopenDatedGames(call, story) {
     );
 }
 
-const SLOW_SCHEDULE = `
+const SCHEDULE_CONTROL = "/api/test-schedule";
+const SCHEDULE_WORKER = `
 import worker, { Game, GameDirectory } from "./worker/index";
 
-class SlowGame extends Game {
+let schedule = {};
+let reads = 0;
+
+class TestGame extends Game {
     constructor(ctx, env) {
         const fetch = async (...args) => {
-            await new Promise((resolve) => setTimeout(resolve, 150));
-            return env.ASSETS.fetch(...args);
+            const { delay, status, text } = schedule;
+            reads++;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            return text === undefined
+                ? env.ASSETS.fetch(...args)
+                : new Response(text, { status });
         };
         super(ctx, { ...env, ASSETS: { fetch } });
     }
 }
 
-export { GameDirectory, SlowGame as Game };
-export default worker;
+export { GameDirectory, TestGame as Game };
+export default {
+    async fetch(request, env, ctx) {
+        if (new URL(request.url).pathname !== "${SCHEDULE_CONTROL}") {
+            return worker.fetch(request, env, ctx);
+        }
+        if (request.method === "PUT") schedule = await request.json();
+        return Response.json({ reads });
+    },
+};
 `;
 
-async function startSlowWorker() {
-    const project = join(scratch, "slow");
+async function startScheduleWorker() {
+    const project = join(scratch, "schedule");
     mkdirSync(join(project, "scripts"), { recursive: true });
     for (const name of ["dist-live", "node_modules", "src", "worker"]) {
         symlinkSync(join(ROOT, name), join(project, name));
     }
     const config = readFileSync(join(ROOT, "wrangler.jsonc"), "utf8");
-    const main = config.replace("worker/index.ts", "slow.mjs");
+    const main = config.replace("worker/index.ts", "schedule.mjs");
     assert.notEqual(main, config);
     writeFileSync(join(project, "wrangler.jsonc"), main);
-    writeFileSync(join(project, "slow.mjs"), SLOW_SCHEDULE);
+    writeFileSync(join(project, "schedule.mjs"), SCHEDULE_WORKER);
     const launcher = join(project, "scripts/live-test-server.mjs");
     copyFileSync(join(ROOT, "scripts/live-test-server.mjs"), launcher);
     const { startWorker: start } = await import(pathToFileURL(launcher).href);
     return start(project);
 }
 
-async function raceSlowSchedule() {
-    const slow = await startSlowWorker();
-    try {
-        const call = client(slow.base);
-        const { view, board, act, send } = datedClient(call);
-        const open = async () => {
-            const plan = { days: [day(setup.date)] };
-            const game = newGame({ plan });
+function scheduleClient(call) {
+    const control = async (method, body) => {
+        const response = await call(method, SCHEDULE_CONTROL, { body });
+        assert.equal(response.status, 200, response.text);
+        return response.json.reads;
+    };
+    const serve = (schedule) => control("PUT", schedule);
+    return {
+        serve,
+        /** Resolves while the request still waits for the schedule. Later requests don't wait. */
+        async beginSlowly(send) {
+            const before = await serve({ delay: 1000 });
+            let settled = false;
+            const response = send().finally(() => (settled = true));
+            while (!settled && (await control("GET")) === before) {
+                await sleep(10);
+            }
+            await serve({});
+            return { response };
+        },
+        async open(plan, template = { ...setup, date: plan.days[0].date }) {
+            const game = newGame({ setup: template, plan });
             const made = await call("POST", "/api/games", { body: game });
             assert.equal(made.status, 201, made.text);
+            const { view } = datedClient(call);
             return { game, plan: (await view(game, "a")).plan };
-        };
+        },
+    };
+}
 
-        await check("a start survives an edit that began first", async () => {
-            const { game, plan } = await open();
-            const edit = act(game, "b", "save-day", 0, saveDay(plan, day(SUN)));
-            await sleep(50);
-            const fields = startOn(plan, setup.date);
-            const start = await act(game, "a", "start", 0, fields);
-            assert.equal(snapshotOf(start).view.phase, "hiding");
-            assertError(await edit, 409);
-            const after = await view(game, "a");
-            assert.equal(after.phase, "hiding");
-            assert.deepEqual(after.plan, plan);
-        });
+async function raceDateEdits(call) {
+    const { view, board, act, send } = datedClient(call);
+    const { serve, beginSlowly, open } = scheduleClient(call);
+    const oneDay = { days: [day(setup.date)] };
 
-        await check("overlapping date edits apply once", async () => {
-            const { game, plan } = await open();
-            const add = command("save-day", 0, saveDay(plan, day(SUN)));
-            const other = command("save-day", 0, saveDay(plan, day(MON)));
-            const [first, repeat, rival] = await Promise.all([
-                send(game, "a", add),
-                send(game, "a", add),
-                send(game, "b", other),
-            ]);
-            assert.equal(first.status, repeat.status);
-            winners([first, rival]);
-            const { plan: saved } = await view(game, "b");
-            const date = first.status === 200 ? SUN : MON;
-            assert.equal(saved.version, 1);
-            assert.deepEqual(
-                saved.days.map((planned) => planned.date),
-                [setup.date, date],
-            );
+    await check("a start survives an edit that began first", async () => {
+        const { game, plan } = await open(oneDay);
+        const edit = await beginSlowly(() =>
+            act(game, "b", "save-day", 0, saveDay(plan, day(SUN))),
+        );
+        const fields = startOn(plan, setup.date);
+        const start = await act(game, "a", "start", 0, fields);
+        assert.equal(snapshotOf(start).view.phase, "hiding");
+        assertError(await edit.response, 409);
+        const after = await view(game, "a");
+        assert.equal(after.phase, "hiding");
+        assert.deepEqual(after.plan, plan);
+    });
 
-            const late = act(
-                game,
-                "a",
-                "save-day",
-                0,
-                saveDay(saved, day(TUE)),
-            );
-            await sleep(50);
-            const fields = removeDay(saved, date);
-            const removed = await act(game, "b", "remove-day", 0, fields);
-            assert.deepEqual(snapshotOf(removed).view.plan.days, plan.days);
-            assertError(await late, 409);
-            assertError(await board(game, "a", `2-${TUE}`), 409);
-        });
+    await check("overlapping date edits apply once", async () => {
+        const { game, plan } = await open(oneDay);
+        const add = command("save-day", 0, saveDay(plan, day(SUN)));
+        const other = command("save-day", 0, saveDay(plan, day(MON)));
+        await serve({ delay: 150 });
+        const [first, repeat, rival] = await Promise.all([
+            send(game, "a", add),
+            send(game, "a", add),
+            send(game, "b", other),
+        ]);
+        assert.equal(first.status, repeat.status);
+        winners([first, rival]);
+        const { plan: saved } = await view(game, "b");
+        const date = first.status === 200 ? SUN : MON;
+        assert.equal(saved.version, 1);
+        assert.deepEqual(
+            saved.days.map((planned) => planned.date),
+            [setup.date, date],
+        );
+
+        const late = await beginSlowly(() =>
+            act(game, "a", "save-day", 0, saveDay(saved, day(TUE))),
+        );
+        const fields = removeDay(saved, date);
+        const removed = await act(game, "b", "remove-day", 0, fields);
+        assert.deepEqual(snapshotOf(removed).view.plan.days, plan.days);
+        assertError(await late.response, 409);
+        assertError(await board(game, "a", `2-${TUE}`), 409);
+    });
+}
+
+async function checkSchedules() {
+    const controlled = await startScheduleWorker();
+    try {
+        const call = client(controlled.base);
+        await raceDateEdits(call);
     } finally {
-        await slow.stop();
+        await controlled.stop();
     }
 }
 
 let worker;
 let failed = false;
-let races;
+let schedules;
 try {
-    races = raceSlowSchedule();
-    races.catch(() => {});
+    schedules = checkSchedules();
+    schedules.catch(() => {});
     worker = await startWorker(scratch);
     let call = client(worker.base);
     const visible = await openDirectory(call);
@@ -1802,7 +1844,7 @@ try {
     const planned = await openDatedGames(call);
     const context = await firstRun(call);
     await finishListedGames(call, listed);
-    await races;
+    await schedules;
     await finishDatedGames(call, planned);
     await worker.stop();
     rewriteListings(listed);
@@ -1821,7 +1863,7 @@ try {
     if (worker) console.error(`wrangler output:\n${worker.log().slice(-4000)}`);
 } finally {
     await worker?.stop();
-    await races?.catch(() => {});
+    await schedules?.catch(() => {});
     rmSync(scratch, { recursive: true, force: true });
 }
 process.exitCode = failed ? 1 : 0;
