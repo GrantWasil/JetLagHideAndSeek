@@ -456,9 +456,10 @@ describe("a board for each day", () => {
         ).toEqual(["dateOutsideFeed date"]);
     });
 
+    const renamed = (rows: unknown[][], from: string, to: string) =>
+        rows.map((row) => (row[0] === from ? [to, ...row.slice(1)] : row));
+
     describe("after RTD publishes a newer schedule", () => {
-        const renamed = (rows: unknown[][], from: string, to: string) =>
-            rows.map((row) => (row[0] === from ? [to, ...row.slice(1)] : row));
         const next = parseCatalog({
             ...raw,
             feedVersion: "next-feed",
@@ -499,6 +500,119 @@ describe("a board for each day", () => {
                 anyRoute,
             );
             expect(ids(board)).toEqual(lonely);
+        });
+    });
+
+    describe("after RTD replaces ids without a new schedule version", () => {
+        const W = "103W";
+        const NEW_W = "103W_2";
+        const revised = parseCatalog({
+            ...raw,
+            routes: renamed(raw.routes, W, NEW_W),
+            stops: renamed(raw.stops, SATURDAY_ONLY_STOP, "11103_2"),
+        });
+        const day = { date: SAT, ...hours };
+        const chosenOnly = { ...anyRoute, chosenRoutesOnly: true };
+        const survivors = small().routeIds.filter((id) => id !== W);
+        const stopsOn = (routeIds: string[]) => {
+            const result = createBoard(revised, small({ routeIds }));
+            if (!result.ok) throw new Error(JSON.stringify(result.issues));
+            return ids(result.board);
+        };
+        const onlyNewW = stopsOn([NEW_W]).filter(
+            (id) => !stopsOn(survivors).includes(id),
+        );
+
+        it("rebuilds a manual day from the lines and exclusions left", () => {
+            const template = small({
+                excludedStopIds: [SATURDAY_ONLY_STOP, UNION],
+            });
+            const board = dayBoard(revised, template, day);
+            expect(board.setup).toEqual({
+                ...template,
+                routeIds: survivors,
+                excludedStopIds: [UNION],
+            });
+            expect(ids(board)).toEqual(
+                stopsOn(survivors).filter((id) => id !== UNION),
+            );
+            expect(onlyNewW.length).toBeGreaterThan(0);
+        });
+
+        it("keeps suggested picks on the chosen lines left", () => {
+            const good = stopsOn(survivors).slice(0, 5);
+            const pick = (stopIds: string[]) =>
+                dayIssues(revised, small(), { ...day, stopIds }, chosenOnly);
+            expect(pick(good)).toEqual([]);
+            expect(pick([...good, onlyNewW[0]])).toEqual([
+                "unknownStop stopIds",
+            ]);
+        });
+
+        it("lets a game that takes any line use the replacement", () => {
+            const board = dayBoard(
+                revised,
+                everyRoute(),
+                { ...day, stopIds: onlyNewW },
+                anyRoute,
+            );
+            expect(ids(board)).toEqual(onlyNewW);
+        });
+
+        it("adds no lines when only an exclusion is gone", () => {
+            const template = small({
+                routeIds: survivors,
+                excludedStopIds: [SATURDAY_ONLY_STOP],
+            });
+            const pick = (stopIds: string[]) =>
+                dayIssues(revised, template, { ...day, stopIds }, anyRoute);
+            expect(pick(stopsOn(survivors).slice(0, 5))).toEqual([]);
+            expect(pick(onlyNewW)).toEqual(
+                onlyNewW.map(() => "unknownStop stopIds"),
+            );
+        });
+
+        it("uses the one chosen line left, and refuses a day with none", () => {
+            const oneLeft = small({ routeIds: ["A", W] });
+            const noneLeft = small({ routeIds: [W] });
+            const picks = { ...day, stopIds: [UNION] };
+            expect(ids(dayBoard(revised, oneLeft, day))).toEqual(
+                stopsOn(["A"]),
+            );
+            expect(dayIssues(revised, oneLeft, picks, chosenOnly)).toEqual([]);
+            expect(dayIssues(revised, noneLeft, day)).toEqual([
+                "emptyGame stops",
+            ]);
+            expect(dayIssues(revised, noneLeft, picks, chosenOnly)).toEqual([
+                "emptyGame stops",
+            ]);
+        });
+
+        it("refuses a meeting stop that is gone", () => {
+            const template = small({ startStopId: SATURDAY_ONLY_STOP });
+            expect(dayIssues(revised, template, day)).toEqual([
+                "unknownStop startStopId",
+            ]);
+        });
+
+        it("starts a round only after the changed day is saved again", () => {
+            const { plan, boards } = planned(small(), { days: [day] });
+            const before = boards.get(plan.current.key)!;
+            expect(isDayCurrent(revised, plan, before)).toBe(false);
+            const repaired = dayBoard(revised, plan.template, day);
+            expect(isDayCurrent(revised, plan, repaired)).toBe(true);
+        });
+
+        it("still refuses a new game that names missing ids", () => {
+            const template = small({ excludedStopIds: [SATURDAY_ONLY_STOP] });
+            const result = createPlan(revised, template, { days: [day] });
+            expect(result).toMatchObject({
+                ok: false,
+                issues: [
+                    { code: "unknownRoute", path: "routeIds" },
+                    { code: "unknownStop", path: "excludedStopIds" },
+                ],
+            });
         });
     });
 });
