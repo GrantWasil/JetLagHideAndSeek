@@ -616,6 +616,10 @@ function GameScreen(props: GameScreenProps) {
         return () => clearTimeout(timer);
     }, [isReady, session]);
 
+    const savedPrefs = useCallback(
+        () => (team ? store.prefs(invite.gameId, team) : null),
+        [store, invite.gameId, team],
+    );
     const savePrefs = useCallback(
         (next: Prefs) => {
             if (!team) return;
@@ -631,6 +635,7 @@ function GameScreen(props: GameScreenProps) {
         ready?.snapshot.applicationServerKey ?? null,
         prefs,
         savePrefs,
+        savedPrefs,
     );
 
     const onCommand = useCallback(
