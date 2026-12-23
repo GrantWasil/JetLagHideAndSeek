@@ -50,7 +50,7 @@ const create = (page: Page) =>
 
 async function waitForBoard(page: Page, date: string) {
     const response = await page.waitForResponse(
-        `**/api/games/*/board?key=0-${date}`,
+        `**/api/games/*/board?key=*-${date}`,
     );
     expect(response.headers()["cache-control"]).toContain("no-store");
     const board = (await response.json()) as Board;
