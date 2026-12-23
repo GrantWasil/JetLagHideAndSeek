@@ -317,10 +317,7 @@ export class Game extends DurableObject<Env> {
         return this.#apply(digest, input, push, dayBoard);
     }
 
-    /**
-     * Stays synchronous so that no other command can land between reading the game and saving it.
-     * `dayBoard` holds the board to save with a day, or null when a start can use the saved one.
-     */
+    /** Stays synchronous so that no other command can land between reading the game and saving it. */
     #apply(
         digest: string,
         input: CommandInput,

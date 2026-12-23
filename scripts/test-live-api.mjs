@@ -1753,7 +1753,6 @@ function scheduleClient(call) {
     const serve = (schedule) => control("PUT", schedule);
     return {
         serve,
-        /** Resolves while the request still waits for the schedule. Later requests don't wait. */
         async beginSlowly(send) {
             const before = await serve({ delay: 1000 });
             let settled = false;

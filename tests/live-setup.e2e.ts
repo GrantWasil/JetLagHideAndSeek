@@ -2110,7 +2110,6 @@ test("names the game for everyone to see and refuses a link in it", async ({
 test("says which Denver hours a game created now wouldn't last for, and still creates it", async ({
     page,
 }) => {
-    // The clock reads 10:30 PM on December 21 in Denver.
     await open(page);
     const date = page.getByLabel("Game date");
     const start = page.getByLabel("Start time");

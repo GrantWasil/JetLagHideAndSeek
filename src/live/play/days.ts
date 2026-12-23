@@ -77,7 +77,6 @@ export function removalTime(at: number): string {
     return `${dayName(denverTime(at).date)}, ${clockTime(at)} Denver time`;
 }
 
-/** Names the days with hours left when the game is removed. */
 export function removalWarning(
     lead: string,
     days: readonly PlayDay[],

@@ -212,13 +212,11 @@ function mapText(board: Board): string {
     return JSON.stringify([stops, routes, startStop]);
 }
 
-/** Whether the schedule still gives a saved day the map that players reviewed. */
 export function isDayCurrent(
     catalog: Catalog,
     { template, suggestion }: GamePlan,
     saved: Board,
 ): boolean {
-    // Line paths load only for the schedule version named on the board.
     if (saved.feedVersion !== catalog.feedVersion) return false;
     const { date } = saved.setup;
     const stopIds = suggestion && saved.stops.map((stop) => stop.id);

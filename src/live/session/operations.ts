@@ -180,7 +180,6 @@ function clockTime(minute: number): string {
 export interface PlannedReview {
     publicName?: string;
     days: readonly (PlayDay & { count?: number })[];
-    /** Left out for a retry, because the game may already exist. */
     now?: number;
 }
 
