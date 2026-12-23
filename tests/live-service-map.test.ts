@@ -158,6 +158,8 @@ describe("loadServiceLines", () => {
             line("DAY", "MAIN"),
         ]);
         expect([...known.keys()]).toEqual(["DAY"]);
+        const lost = [line("LOST", "MAIN")];
+        expect((await loadServiceLines(catalog, SUNDAY, lost)).size).toBe(0);
         const firstDate = await loadServiceLines(catalog, SATURDAY, [
             line("DAY", "MAIN", "NOWHERE"),
         ]);
@@ -202,6 +204,26 @@ describe("loadServiceLines", () => {
             expect(shapes.size).toBe(lines.length);
         }
     });
+
+    test.each([
+        ["the date", ["XX"]],
+        ["the night before", ["SU", "XX"]],
+    ])(
+        "fails when one line's data is broken for %s, then loads on a retry",
+        async (_, services) => {
+            const [day] = linesFile.lines;
+            const fork = ["FORK", [[services, path(500)]], []];
+            const lines = [line("DAY", "MAIN"), line("FORK", "MAIN", "ELM")];
+            respond = () => Response.json({ ...linesFile, lines: [day, fork] });
+            await expect(
+                loadServiceLines(catalog, SUNDAY, lines),
+            ).rejects.toThrow();
+            respond = () => Response.json(linesFile);
+            const shapes = await loadServiceLines(catalog, SUNDAY, lines);
+            expect([...shapes.keys()]).toEqual(["DAY", "FORK"]);
+            expect(stopIds(shapes.get("FORK"))).toContain("ELM");
+        },
+    );
 
     test("rejects a date outside the schedule", async () => {
         await expect(

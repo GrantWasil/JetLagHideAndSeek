@@ -1,12 +1,12 @@
 import { type Point, type Ring, ringContains } from "@/live/board";
-import { loadLine, type TransitLine } from "@/live/lines";
+import { findLine, type TransitLine } from "@/live/lines";
 import {
     type LineService,
     reachAt,
     type ReachProfile,
     type StopService,
 } from "@/live/setup/service";
-import { type Catalog, dateProblem, serviceDay } from "@/live/transit";
+import { type Catalog, dateProblem } from "@/live/transit";
 
 type Path = TransitLine["paths"][number];
 type Band = { label: string; color: string };
@@ -24,34 +24,22 @@ async function linesOn(
     date: string,
     lines: readonly LineService[],
 ): Promise<Map<string, TransitLine>> {
-    const { routes } = serviceDay({ ...catalog }, date);
-    const running = new Set(routes.map(({ id }) => id));
-    const loads = await Promise.allSettled(
-        lines
-            .filter(({ routeId }) => running.has(routeId))
-            .map(({ routeId }) =>
-                loadLine({
-                    catalog,
-                    feedVersion: catalog.feedVersion,
-                    date,
-                    routeId,
-                }),
-            ),
+    const { feedVersion } = catalog;
+    const found = await Promise.all(
+        lines.map(({ routeId }) =>
+            findLine({ catalog, feedVersion, date, routeId }),
+        ),
     );
-    const loaded = new Map<string, TransitLine>();
-    for (const load of loads)
-        if (load.status === "fulfilled")
-            loaded.set(load.value.routeId, load.value);
-    const failed = loads.find((load) => load.status === "rejected");
-    if (failed && loaded.size === 0) throw failed.reason;
-    return loaded;
+    return new Map(
+        found.flatMap((line) => (line ? [[line.routeId, line]] : [])),
+    );
 }
 
 /**
  * Trips from the night before can use a line, branch or stop that the date
  * itself doesn't have. Those lines also get the shapes of the date before.
- * A line without a shape on either date is left out. Rejects when the line
- * map can't load or belongs to another schedule.
+ * A line without a shape on either date is left out. Rejects when the shapes
+ * of either date can't load, are broken or belong to another schedule.
  */
 export async function loadServiceLines(
     catalog: Catalog,
@@ -65,10 +53,7 @@ export async function loadServiceLines(
     });
     const before = dateBefore(date);
     if (late.length === 0 || dateProblem(catalog, before)) return shapes;
-    const earlier = await linesOn(catalog, before, late).catch((error) => {
-        if (shapes.size > 0) return new Map<string, TransitLine>();
-        throw error;
-    });
+    const earlier = await linesOn(catalog, before, late);
     for (const [routeId, { paths, stops }] of earlier) {
         const own = shapes.get(routeId);
         const byId = new Map(

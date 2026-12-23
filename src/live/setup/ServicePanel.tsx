@@ -46,7 +46,7 @@ import { OWN_ESCAPE } from "@/live/setup/ServiceSearch";
 import {
     type Catalog,
     dateProblem,
-    serviceDay,
+    peekServiceDay,
     type TransitStop,
 } from "@/live/transit";
 
@@ -281,9 +281,7 @@ export function ServicePanel({
     );
     const dayStops = useMemo(
         () =>
-            covered && reachOpened
-                ? serviceDay({ ...catalog }, date).stops
-                : [],
+            covered && reachOpened ? peekServiceDay(catalog, date).stops : [],
         [covered, reachOpened, catalog, date],
     );
     const points = useMemo(() => (located ? [located] : undefined), [located]);
