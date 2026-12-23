@@ -483,6 +483,37 @@ describe("loadTimetable", () => {
         }
     });
 
+    test("keeps lines and directions apart when their trips match", async () => {
+        const trip = ride("HOME", "B", "10:05");
+        const timetable = await loadPatterns(
+            [...trip, "103W", 0],
+            [...trip, "103W", 1],
+            [...trip, "15", 0],
+            [...trip, "15", null],
+        );
+        expect(
+            timetable.patterns.map(({ routeId, direction, starts }) => [
+                routeId,
+                direction,
+                [...starts],
+            ]),
+        ).toEqual([
+            ["103W", 0, [at("10:05")]],
+            ["103W", 1, [at("10:05")]],
+            ["15", 0, [at("10:05")]],
+            ["15", null, [at("10:05")]],
+        ]);
+        expect(reach(timetable)).toEqual({ B: 900 });
+    });
+
+    test("routes rows that predate lines and directions", async () => {
+        const timetable = await loadPatterns(ride("HOME", "B", "10:05"));
+        expect(timetable.patterns).toMatchObject([
+            { routeId: null, direction: null },
+        ]);
+        expect(reach(timetable)).toEqual({ B: 900 });
+    });
+
     test.each([
         ["another service", { service: "SU" }],
         ["no patterns", { patterns: [] }],
@@ -511,6 +542,18 @@ describe("loadTimetable", () => {
                 ],
             },
         ],
+        ["a route but no direction", { patterns: [[[1, 0, 0], [0], "103W"]] }],
+        [
+            "a route the catalog doesn't list",
+            { patterns: [[[1, 0, 0], [0], "NOPE", 0]] },
+        ],
+        ["a numeric route", { patterns: [[[1, 0, 0], [0], 15, 0]] }],
+        ["a direction but no route", { patterns: [[[1, 0, 0], [0], null, 0]] }],
+        [
+            "a direction other than 0 or 1",
+            { patterns: [[[1, 0, 0], [0], "103W", 2]] },
+        ],
+        ["a text direction", { patterns: [[[1, 0, 0], [0], "103W", "0"]] }],
     ])("rejects a service with %s", async (_, change) => {
         respond = (url) =>
             Response.json(file(url, url.includes("service-") ? change : {}));
