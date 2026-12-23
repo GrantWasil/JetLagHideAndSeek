@@ -56,6 +56,8 @@ type Line = {
 };
 
 type Pattern = Line & {
+    /** Days from the timetable's date to the date these trips belong to. */
+    dayOffset: number;
     platforms: Int32Array;
     flags: Uint8Array;
     arrivals: Int32Array;
@@ -154,6 +156,7 @@ function parsePattern(
     const length = calls.length / 3;
     const pattern: Pattern = {
         ...parseLine(line, routes),
+        dayOffset,
         platforms: new Int32Array(length),
         flags: new Uint8Array(length),
         arrivals: new Int32Array(length),

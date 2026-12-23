@@ -3,8 +3,6 @@ import { reachableStops, type Timetable } from "@/live/setup/timetable";
 
 const PICKUP = 1;
 const DAY_MINUTES = 24 * 60;
-/** RTD starts a date's trips from 2:23 a.m. until 2:09 a.m. the next day. */
-const FIRST_START_MINUTES = 2 * 60 + 15;
 const SAMPLE_STEP_MINUTES = 5;
 const MAX_SAMPLES = 24;
 
@@ -52,19 +50,15 @@ function pickupsByLine(
     const inside = platforms.map(({ lng, lat }) =>
         ringContains(boundary, [lng, lat]),
     );
-    const startsOnDate = (second: number) =>
-        second >= FIRST_START_MINUTES * 60 &&
-        second < (FIRST_START_MINUTES + DAY_MINUTES) * 60;
     const lines = new Map<string, Map<string, Pickups>>();
     for (const pattern of patterns) {
-        const { routeId, direction, starts } = pattern;
-        const runsOnDate = starts.some(startsOnDate);
+        const { routeId, direction, dayOffset, starts } = pattern;
         pattern.platforms.forEach((platform, call) => {
             if (!inside[platform] || !(pattern.flags[call] & PICKUP)) return;
             const inHours = starts
                 .map((start) => start + pattern.departures[call])
                 .filter((s) => s >= startMinute * 60 && s < endMinute * 60);
-            if (!runsOnDate && inHours.length === 0) return;
+            if (dayOffset !== 0 && inHours.length === 0) return;
             if (routeId === null || direction === null)
                 throw new Error(
                     "The RTD timetable does not name every trip's line and direction",
