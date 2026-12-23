@@ -493,136 +493,22 @@ const toAway: Call[] = [
     ["AWAY", ALIGHT, 20],
 ];
 
-describe("sampled departures", () => {
-    const minutes = async (from: string, to: string) =>
-        (
-            await analyze({ from, to, query: { origin: MAIN_STREET } })
-        ).samples.map((sample) => sample.departureMinutes - at(from));
-
-    test("run every five minutes for up to two hours", async () => {
-        expect(await minutes("10:00", "10:01")).toEqual([0]);
-        expect(await minutes("10:00", "10:05")).toEqual([0]);
-        expect(await minutes("10:00", "10:12")).toEqual([0, 5, 10]);
-        expect(await minutes("10:03", "12:03")).toEqual(
-            Array.from({ length: 24 }, (_, i) => i * 5),
-        );
+test("answers a query with a start with its reach and any other with the lines", async () => {
+    const input: Case = {
+        to: "10:03",
+        saturday: [trips(["15", 0], toAway, "10:02")],
+    };
+    expect(await analyze({ ...input, query: { stopIds: ["AWAY"] } })).toEqual({
+        lines: [expect.objectContaining({ routeId: "15" })],
     });
-
-    test.each([
-        ["10:00", "12:01"],
-        ["9:30", "17:00"],
-        ["0:00", "24:00"],
-    ])("spread 24 over %s to %s", async (from, to) => {
-        const departures = await minutes(from, to);
-        const length = at(to) - at(from);
-        expect(departures).toHaveLength(24);
-        expect(departures[0]).toBe(0);
-        departures.forEach((minute, i) => {
-            expect(Number.isInteger(minute)).toBe(true);
-            expect(minute).toBeGreaterThanOrEqual(
-                Math.floor((i * length) / 24),
-            );
-            expect(minute).toBeLessThan(((i + 1) * length) / 24);
-        });
-    });
-
-    test("don't keep step with an hourly bus", async () => {
-        const hourly = (minute: string) =>
-            Array.from({ length: 24 }, (_, hour) => `${hour}:${minute}`);
-        for (const minute of ["00", "15", "30", "45"]) {
-            const { samples } = await analyze({
-                from: "0:00",
-                to: "24:00",
-                saturday: [
-                    trips(
-                        ["15", 0],
-                        [
-                            ["MAIN", BOARD],
-                            ["AWAY", ALIGHT, 9],
-                        ],
-                        ...hourly(minute),
-                    ),
-                ],
-                query: { origin: MAIN_STREET, stopIds: ["AWAY"] },
-            });
-            const reached = samples.filter((s) => s.reachedIds.length > 0);
-            // Leaving 1 to 21 minutes before the bus works, so 21 of 60 do.
-            expect(reached.length / 24).toBeGreaterThan(0.15);
-            expect(reached.length / 24).toBeLessThan(0.55);
-        }
-    });
-});
-
-describe("reach from a start", () => {
-    test("lists the requested stops that each departure reaches", async () => {
-        const { samples } = await analyze({
-            to: "10:15",
-            saturday: [
-                trips(["15", 0], toAway, "10:06"),
-                trips(
-                    ["16", 0],
-                    [
-                        ["MAIN", BOARD],
-                        ["TRACK1", ALIGHT, 5],
-                        ["OAK", ALIGHT, 5],
-                    ],
-                    "10:03",
-                    "10:12",
-                ),
-            ],
-            query: {
-                origin: MAIN_STREET,
-                stopIds: ["STATION", "MAIN", "AWAY"],
-            },
-        });
-        expect(samples).toEqual([
-            { departureMinutes: 600, reachedIds: ["STATION", "AWAY"] },
-            { departureMinutes: 605, reachedIds: ["STATION", "AWAY"] },
-            { departureMinutes: 610, reachedIds: ["STATION"] },
-        ]);
-    });
-
-    test("gives the last departure its full hiding time", async () => {
-        const { samples } = await analyze({
-            to: "10:01",
-            saturday: [trips(["15", 0], toAway, "10:10")],
+    expect(
+        await analyze({
+            ...input,
             query: { origin: MAIN_STREET, stopIds: ["AWAY"] },
-        });
-        expect(samples).toEqual([
-            { departureMinutes: 600, reachedIds: ["AWAY"] },
-        ]);
-    });
-
-    test("rides the neighboring dates' trips around midnight", async () => {
-        const reached = async (from: string, to: string, rows: Partial<Case>) =>
-            (
-                await analyze({
-                    from,
-                    to,
-                    ...rows,
-                    query: { origin: MAIN_STREET, stopIds: ["AWAY"] },
-                })
-            ).samples.map((sample) => sample.reachedIds);
-        expect(
-            await reached("23:59", "24:00", {
-                sunday: [trips(["15", 0], toAway, "0:05")],
-            }),
-        ).toEqual([["AWAY"]]);
-        expect(
-            await reached("0:00", "0:01", {
-                friday: [trips(["15", 0], toAway, "24:05")],
-            }),
-        ).toEqual([["AWAY"]]);
-    });
-
-    test("has no samples or profile without a start and still measures the lines", async () => {
-        const report = await analyze({
-            saturday: [trips(["15", 0], toAway, "10:10")],
-            query: { stopIds: ["AWAY"] },
-        });
-        expect(report.samples).toEqual([]);
-        expect(report.profile).toBeUndefined();
-        expect(report.lines).toHaveLength(1);
+        }),
+    ).toEqual({
+        lines: [],
+        profile: expect.objectContaining({ hits: Uint16Array.of(2) }),
     });
 });
 
@@ -642,8 +528,31 @@ describe("reach at every departure minute", () => {
             (_, i) => reachAt(profile, profile.startMinute + i).reachedIds,
         );
 
-    test("finds the misses and the chances between samples", async () => {
-        const input: Case = {
+    test("lists only the requested stops, in the order requested", async () => {
+        const profile = await profileOf({
+            to: "10:11",
+            saturday: [
+                trips(["15", 0], toAway, "10:06"),
+                trips(
+                    ["16", 0],
+                    [
+                        ["MAIN", BOARD],
+                        ["TRACK1", ALIGHT, 5],
+                        ["OAK", ALIGHT, 5],
+                    ],
+                    "10:03",
+                    "10:12",
+                ),
+            ],
+            query: { stopIds: ["STATION", "MAIN", "AWAY"] },
+        });
+        expect(reachAt(profile, 600).reachedIds).toEqual(["STATION", "AWAY"]);
+        expect(reachAt(profile, 605).reachedIds).toEqual(["STATION", "AWAY"]);
+        expect(reachAt(profile, 610).reachedIds).toEqual(["STATION"]);
+    });
+
+    test("finds a one-minute miss and a three-minute chance", async () => {
+        const profile = await profileOf({
             to: "10:10",
             saturday: [
                 trips(["15", 0], toAway, "10:01", "10:15"),
@@ -656,16 +565,8 @@ describe("reach at every departure minute", () => {
                     "10:04",
                 ),
             ],
-            query: {
-                origin: MAIN_STREET,
-                stopIds: ["OAK", "nowhere", "AWAY"],
-            },
-        };
-        expect((await analyze(input)).samples).toEqual([
-            { departureMinutes: 600, reachedIds: ["AWAY"] },
-            { departureMinutes: 605, reachedIds: ["AWAY"] },
-        ]);
-        const profile = await profileOf(input);
+            query: { stopIds: ["OAK", "nowhere", "AWAY"] },
+        });
         expect(profile.startMinute).toBe(600);
         expect(profile.stopIds).toEqual(["OAK", "nowhere", "AWAY"]);
         expect([...profile.hits]).toEqual([3, 0, 6]);
@@ -774,6 +675,8 @@ describe("the published timetable", () => {
         );
         return { timetable, report: analyzeService(timetable, query) };
     }
+    const everyFiveMinutes = <T>(minutes: ArrayLike<T>) =>
+        Array.from(minutes).filter((_, minute) => minute % 5 === 0);
 
     test("shows the W Line every 15 minutes in town and every 30 in the west", async () => {
         const { report } = await published({
@@ -807,7 +710,7 @@ describe("the published timetable", () => {
         ]);
     });
 
-    test("reaches 33 of 100 suggested stops at every departure from Union Station", async () => {
+    test("reaches 26 of 100 suggested stops at every departure from Union Station", async () => {
         const date = "2026-12-26";
         const day = serviceDay(catalog, date);
         const { boundary, hidingMinutes, radiusMiles } = starterSetup(
@@ -843,17 +746,18 @@ describe("the published timetable", () => {
             },
             (reach) => reachableStops(timetable, reach),
         );
-        const { samples } = analyzeService(timetable, {
+        const { profile } = analyzeService(timetable, {
             ...query,
             stopIds: ids,
         });
-        expect(samples.map((sample) => sample.reachedIds.length)).toEqual([
+        if (!profile) throw new Error("The report has no profile");
+        const { hits, counts } = profile;
+        expect(everyFiveMinutes(counts)).toEqual([
             100, 55, 59, 64, 41, 53, 75, 41, 45, 60, 44, 59,
         ]);
-        const always = ids.filter((id) =>
-            samples.every((sample) => sample.reachedIds.includes(id)),
+        expect(hits.filter((count) => count === counts.length)).toHaveLength(
+            26,
         );
-        expect(always).toHaveLength(33);
     });
 
     test.each([
@@ -861,8 +765,8 @@ describe("the published timetable", () => {
             date: "2026-12-26",
             from: "10:00",
             to: "12:00",
-            sampled: { every: 784, never: 1418 },
-            allMinutes: { every: 683, never: 1256 },
+            everyFive: { every: 784, never: 1418 },
+            everyMinute: { every: 683, never: 1256 },
             fewest: 2018,
             most: 2544,
         },
@@ -870,13 +774,13 @@ describe("the published timetable", () => {
             date: "2027-01-03",
             from: "0:00",
             to: "2:10",
-            sampled: { every: 0, never: 4700 },
-            allMinutes: { every: 0, never: 4679 },
+            everyFive: { every: 0, never: 4686 },
+            everyMinute: { every: 0, never: 4679 },
             fewest: 0,
             most: 530,
         },
     ])(
-        "finds what the samples miss from Union Station on $date from $from to $to",
+        "finds what a check every five minutes misses from Union Station on $date from $from to $to",
         async ({ date, from, to, ...expected }) => {
             const { stops } = serviceDay(catalog, date);
             const origin = stops.find((stop) => stop.id === "33727");
@@ -893,38 +797,44 @@ describe("the published timetable", () => {
                 origin,
             };
             const { timetable, report } = await published(query);
-            const { samples, profile } = report;
+            const { profile } = report;
+            if (!profile) throw new Error("The report has no profile");
+            const reached = Array.from(profile.counts, (_, i) => {
+                const departureMinutes = query.startMinute + i;
+                const arrivals = reachableStops(timetable, {
+                    ...query,
+                    departureMinutes,
+                });
+                const reachedIds = query.stopIds.filter((id) =>
+                    arrivals.has(id),
+                );
+                expect(reachAt(profile, departureMinutes)).toEqual({
+                    departureMinutes,
+                    reachedIds,
+                });
+                return reachedIds;
+            });
+
+            const { hits, counts } = profile;
+            expect(counts).toHaveLength(query.endMinute - query.startMinute);
+            expect([...counts]).toEqual(reached.map((ids) => ids.length));
             const summarize = (hits: number[], departures: number) => ({
                 every: hits.filter((count) => count === departures).length,
                 never: hits.filter((count) => count === 0).length,
             });
-
-            const sampledHits = new Map(query.stopIds.map((id) => [id, 0]));
-            for (const id of samples.flatMap((sample) => sample.reachedIds))
-                sampledHits.set(id, (sampledHits.get(id) ?? 0) + 1);
-            expect(
-                summarize([...sampledHits.values()], samples.length),
-            ).toEqual(expected.sampled);
-
-            if (!profile) throw new Error("The report has no profile");
-            const { hits, counts } = profile;
-            expect(counts).toHaveLength(query.endMinute - query.startMinute);
             expect(summarize([...hits], counts.length)).toEqual(
-                expected.allMinutes,
+                expected.everyMinute,
             );
             expect(Math.min(...counts)).toBe(expected.fewest);
             expect(Math.max(...counts)).toBe(expected.most);
-            counts.forEach((_, i) => {
-                const departureMinutes = query.startMinute + i;
-                const reached = reachableStops(timetable, {
-                    ...query,
-                    departureMinutes,
-                });
-                expect(reachAt(profile, departureMinutes)).toEqual({
-                    departureMinutes,
-                    reachedIds: query.stopIds.filter((id) => reached.has(id)),
-                });
-            });
+
+            const checks = everyFiveMinutes(reached);
+            const found = new Map(query.stopIds.map((id) => [id, 0]));
+            for (const id of checks.flat())
+                found.set(id, (found.get(id) ?? 0) + 1);
+            expect(summarize([...found.values()], checks.length)).toEqual(
+                expected.everyFive,
+            );
         },
     );
 });

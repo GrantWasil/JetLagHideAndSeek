@@ -192,7 +192,7 @@ describe("reach", () => {
         ]);
     });
 
-    test("finds the minutes between samples from Union Station", async () => {
+    test("counts every departure minute from Union Station", async () => {
         const inside = stopsInside(
             serviceDay(catalog, DAY.date).stops,
             MEDIUM_BOUNDARY,

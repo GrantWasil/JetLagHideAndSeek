@@ -90,17 +90,17 @@ const request = (change: Partial<ServiceQuery> = {}, signal?: AbortSignal) =>
     );
 
 describe("requestService", () => {
-    test("measures the published schedule in a worker and then stops it", async () => {
-        const { lines, samples, profile } = await request();
+    test("measures the published lines", async () => {
+        const { lines, profile } = await request({ origin: undefined });
         expect(lines.find(({ routeId }) => routeId === "103W")).toMatchObject({
             longestMinutes: 20,
         });
-        expect(samples).toEqual(
-            [600, 605, 610, 615].map((departureMinutes) => ({
-                departureMinutes,
-                reachedIds: ["34237"],
-            })),
-        );
+        expect(profile).toBeUndefined();
+    });
+
+    test("measures reach in a worker and then stops it", async () => {
+        const { lines, profile } = await request();
+        expect(lines).toEqual([]);
         expect(profile).toMatchObject({
             startMinute: 600,
             stopIds: ["34237", "nowhere"],
@@ -161,7 +161,7 @@ describe("requestService", () => {
         [
             "the timetable has no lines",
             /line and direction/,
-            {},
+            { origin: undefined },
             (url) => {
                 const file = JSON.parse(readPublic(url));
                 if (url.includes("service-"))

@@ -105,13 +105,11 @@ After midnight, the map can include a line or branch that ran only the night bef
 
 ### Reach
 
-Reach takes one start and a list of hiding stops, such as the reviewed list for a date. It repeats the [travel estimate](#travel-times) for a departure at every whole minute of the hours. The first minute counts and the end time doesn't, so 10 a.m. to noon has 120 departures. Each departure gets the full hiding time, including the last. The hider can ride any RTD line, including lines the host didn't select. Without a start, the report has no reach results.
+Reach takes one start and a list of hiding stops, such as the reviewed list for a date. It repeats the [travel estimate](#travel-times) for a departure at every whole minute of the hours. The first minute counts and the end time doesn't, so 10 a.m. to noon has 120 departures. Each departure gets the full hiding time, including the last. The hider can ride any RTD line, including lines the host didn't select.
 
-The report's `profile` counts how many departures reach each stop. A stop is within reach throughout the hours only if every departure reaches it.
+A query with a start returns only a `profile`, and one without a start returns only line frequency. The `profile` holds the stops that each departure reaches and the number of departures that reach each stop. `reachAt` lists the stops for one departure. A stop is within reach throughout the hours only if every departure reaches it.
 
-The report also has up to 24 `samples`, which are points for a chart. They come from the same results. Hours of two hours or less get a point every five minutes. Longer hours get one in each of 24 equal parts. A stop can be in reach at every point and out of reach in between, so use `profile` to check a stop.
-
-On December 26, 2026, the Medium border has 5,586 stops with a scheduled drop-off. From Union Station between 10 a.m. and noon, 683 of them are within 60 minutes at all 120 departures, and 1,256 are never within reach. The 24 chart points all reach 784 stops, and 101 of those are out of reach for at least one departure.
+On December 26, 2026, the Medium border has 5,586 stops with a scheduled drop-off. From Union Station between 10 a.m. and noon, 683 of them are within 60 minutes at all 120 departures, and 1,256 are never within reach. A check every five minutes would miss some gaps. It finds 784 stops within reach every time, but 101 of those are out of reach for at least one departure.
 
 ### Example on the W Line
 

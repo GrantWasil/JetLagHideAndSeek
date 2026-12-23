@@ -3,8 +3,6 @@ import { reachableStops, type Timetable } from "@/live/setup/timetable";
 
 const PICKUP = 1;
 const DAY_MINUTES = 24 * 60;
-const SAMPLE_STEP_MINUTES = 5;
-const MAX_SAMPLES = 24;
 const MAX_STOPS = 65_535;
 
 export type ServiceQuery = {
@@ -36,8 +34,6 @@ export type LineService = {
     points: StopService[];
 };
 
-export type ReachSample = { departureMinutes: number; reachedIds: string[] };
-
 /** Which of `stopIds` each whole departure minute in the hours reaches. */
 export type ReachProfile = {
     startMinute: number;
@@ -53,11 +49,9 @@ export type ReachProfile = {
     reached: Uint8Array;
 };
 
+/** With an origin, `lines` is empty and `profile` is present. */
 export type ServiceReport = {
     lines: LineService[];
-    /** Chart points. Only `profile` tells whether every departure reaches a stop. */
-    samples: ReachSample[];
-    /** Present when the query has an origin. */
     profile?: ReachProfile;
 };
 
@@ -157,26 +151,6 @@ function measureLine(
     };
 }
 
-/**
- * Longer hours get one departure in each of 24 equal parts. The squares keep
- * the position inside a part from repeating in step with a headway.
- */
-function sampleDepartures({ startMinute, endMinute }: Hours): number[] {
-    const length = endMinute - startMinute;
-    const steps = Math.ceil(length / SAMPLE_STEP_MINUTES);
-    if (steps <= MAX_SAMPLES)
-        return Array.from(
-            { length: steps },
-            (_, i) => startMinute + i * SAMPLE_STEP_MINUTES,
-        );
-    return Array.from({ length: MAX_SAMPLES }, (_, i) => {
-        const from = Math.floor((i * length) / MAX_SAMPLES);
-        const to = Math.floor(((i + 1) * length) / MAX_SAMPLES);
-        const position = (i * i * Math.SQRT2) % 1;
-        return startMinute + from + Math.floor((to - from) * position);
-    });
-}
-
 function profileReach(
     timetable: Timetable,
     { startMinute, endMinute, hidingMinutes, stopIds }: ServiceQuery,
@@ -208,7 +182,7 @@ function profileReach(
 export function reachAt(
     { startMinute, stopIds, counts, reached }: ReachProfile,
     departureMinutes: number,
-): ReachSample {
+): { departureMinutes: number; reachedIds: string[] } {
     const minute = departureMinutes - startMinute;
     if (counts[minute] === undefined)
         throw new RangeError(`No departure at minute ${departureMinutes}`);
@@ -242,6 +216,8 @@ export function analyzeService(
         throw new RangeError(
             "The hours must start and end at whole minutes on the same date",
         );
+    if (origin)
+        return { lines: [], profile: profileReach(timetable, query, origin) };
     const lines = [...pickupsByLine(timetable, query.boundary, query)]
         .map(([routeId, stops]) => measureLine(routeId, stops.values(), query))
         .sort(
@@ -251,10 +227,5 @@ export function analyzeService(
                     { ...b, count: b.points[0].count },
                 ) || compareIds(a.routeId, b.routeId),
         );
-    if (!origin) return { lines, samples: [] };
-    const profile = profileReach(timetable, query, origin);
-    const samples = sampleDepartures(query).map((departureMinutes) =>
-        reachAt(profile, departureMinutes),
-    );
-    return { lines, samples, profile };
+    return { lines };
 }
