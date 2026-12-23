@@ -486,6 +486,11 @@
     padding: 0 12px;
 }
 
+/* iOS forces its own box sizing and minimum size on native date controls. */
+.field input:is([type="date"], [type="time"]) {
+    appearance: none;
+}
+
 .field input[aria-invalid="true"],
 .unit-input:has(input[aria-invalid="true"]) {
     border-color: var(--danger);
