@@ -422,7 +422,6 @@ describe("a proxy in front of the game", () => {
     const refusal = (status: number) => () =>
         Response.json({ error: "The game said no." }, { status });
 
-    /** A phone on the real client. `replies` go first; null lets the game answer. */
     function online() {
         const server = new FakeServer();
         const env = new FakeEnvironment(server);

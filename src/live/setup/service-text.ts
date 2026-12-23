@@ -31,7 +31,6 @@ export function formatHours({ startMinute, endMinute }: PlayDay): string {
     return `${short(startMinute)} to ${short(endMinute)}`;
 }
 
-/** Rounds up, so a gap never reads shorter than the band it falls in. */
 export function formatGap(minutes: number): string {
     const whole = Math.ceil(minutes);
     const [hours, rest] = [Math.floor(whole / 60), whole % 60];
@@ -48,7 +47,6 @@ export function lineGap(line: LineService): string {
         : formatGap(line.typicalMinutes);
 }
 
-/** What the typical gap alone hides about the line. */
 export function lineCaveat(line: LineService): string | undefined {
     const counts = line.points.map(({ count }) => count);
     const most = Math.max(...counts);
@@ -68,7 +66,6 @@ export function stopGap({ count, typicalMinutes }: StopService): string {
 
 export type StopRow = { slower: StopService; other?: StopService };
 
-/** Least frequent band first, so a branch with fewer trips leads the list. */
 export function stopsByBand(line: LineService) {
     const rows = leastFrequentByStop(line.points).map((slower) => ({
         slower,
@@ -111,7 +108,6 @@ const AT_ONE_TIME: Partial<Record<ReachLabel, string>> = {
     None: "Missed",
 };
 
-/** Leaves out empty groups. In each, the stops reached most often come first. */
 export function stopsByReach(
     stops: readonly TransitStop[],
     reach: ReachTally,
@@ -135,7 +131,6 @@ export function reachCount(hits: number, total: number): string {
     return `${formatCount(hits)} of ${formatCount(total)}`;
 }
 
-/** `at` is the departure on show. It comes before the count for the hours. */
 export function describeReach(
     hits: number,
     total: number,

@@ -121,7 +121,6 @@ function creationRoute({ request, created }: Creation): Route {
 }
 
 function tabRoute(store: Store): Route {
-    // A creation can finish after this tab moved on to a game, so the game wins.
     const invite = store.tabInvite();
     if (invite) return { screen: "game", invite };
     const creation = store.tabCreation();
@@ -197,10 +196,7 @@ function browserFeed(): DirectoryFeed {
     });
 }
 
-/**
- * Makes the phone's Back return to the games list. Opening a link in this tab
- * fires the same event, and only that changes the hash.
- */
+/** Opening a link here also fires popstate. Only that changes the hash. */
 function BackToGames({ onBack }: { onBack: () => void }) {
     const hash = useRef(window.location.hash);
     useBackToClose(true, () => {
@@ -209,10 +205,6 @@ function BackToGames({ onBack }: { onBack: () => void }) {
     return null;
 }
 
-/**
- * Keeps the entry of a dialog that hands over to another screen or dialog. Its
- * own step back would otherwise also undo the entry the next one adds.
- */
 function keepHistoryEntry() {
     history.replaceState(null, "");
 }
@@ -314,7 +306,6 @@ export default function App() {
             const op = createOperation(api, store, request, review);
             void confirmer.ask(op, { now: resuming }).then((created) => {
                 // Opening a link closes the dialog before hashchange fires.
-                // That isn't a cancel, so the unfinished game stays listed.
                 if (visit.current !== started || window.location.hash !== hash)
                     return;
                 if (created) {
@@ -324,8 +315,6 @@ export default function App() {
                 const pending = store
                     .creations()
                     .find((other) => other.request.gameId === request.gameId);
-                // Without an answer the game may exist, and nothing else holds
-                // its team links.
                 if (pending) go(creationRoute(pending));
                 else if (resuming) openGames();
             });

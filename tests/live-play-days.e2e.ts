@@ -73,7 +73,6 @@ const days = (page: Page) => page.getByRole("region", { name: "Play days" });
 const review = (page: Page) =>
     page.getByRole("dialog", { name: "Review this day" });
 
-/** Codes of the lines the catalog has inside the Small border that day. */
 function smallLines(date: string): string[] {
     const catalog = parseCatalog(
         JSON.parse(
@@ -91,13 +90,11 @@ function smallLines(date: string): string[] {
     return [...routeIds].map((id) => catalog.routeById.get(id)!.code).sort();
 }
 
-/** Closing a layer can move focus twice, so this checks where it stays. */
 async function expectFocusStays(page: Page, locator: Locator) {
     await page.waitForTimeout(250);
     await expect(locator).toBeFocused();
 }
 
-/** Clicks for real, so a layer above the confirmation fails the test. */
 async function confirm(page: Page, title: string, verb: string) {
     const dialog = confirmation(page);
     await expect(dialog.getByRole("heading")).toHaveText(title);
@@ -443,7 +440,6 @@ test("adding a day recovers from a failed schedule, checks the date, and saves o
     await expect(service).toHaveCount(0);
     await expectFocusStays(page, check);
     await expect(review(page)).toContainText(`${MON_STOPS} stops`);
-    // The service check reads the schedule itself. Nothing after it does.
     const afterCheck = schedules;
     await review(page).getByRole("button", { name: "Review change" }).click();
 
@@ -667,7 +663,6 @@ test("a service check returns to its button and takes its Back steps with it", a
     await expect(form).toHaveCount(0);
     await expect(button(page, "Add a day")).toBeFocused();
     expect(await sent(page)).toEqual([]);
-    // Every closed layer took its step, so this Back leaves the game.
     await page.goBack();
     await expect(page).toHaveURL("about:blank");
 });
@@ -750,7 +745,6 @@ test("the name, Games, Team and the day fit every screen", async ({ page }) => {
             startDay(page),
             button(page, "Start hiding"),
         ]) {
-            // Only the shortest phones have to scroll to the day.
             if (size.height < 360) await target.scrollIntoViewIfNeeded();
             await expect(target, at).toBeInViewport({ ratio: 1 });
             const box = await target.boundingBox();

@@ -48,7 +48,6 @@ async function prepareGame(page: Page, name = GAME_NAME, date = "2026-12-26") {
 const create = (page: Page) =>
     page.getByRole("main").getByRole("button", { name: "Create game" });
 
-/** A new game's plan is version 0, so each board's key is `0-` and its day. */
 async function waitForBoard(page: Page, date: string) {
     const response = await page.waitForResponse(
         `**/api/games/*/board?key=0-${date}`,
@@ -515,7 +514,6 @@ async function createdGame(
     return { gameId, tokens, listing, a: link(tokens.a), b: link(tokens.b) };
 }
 
-/** Replaces the real public list, which every test's games share. */
 async function publish(context: BrowserContext, listings: Listing[] | null) {
     const asked: string[] = [];
     await context.unroute("**/api/directory*");
@@ -534,7 +532,6 @@ const ongoing = (page: Page) =>
     page.getByRole("region", { name: "Ongoing games" });
 const row = (list: Locator, name: string) =>
     list.getByRole("button", { name: new RegExp(`^${name}`) });
-/** Phones narrower than 390px hide the dot between the team and its role. */
 const playing = (page: Page, team: string) =>
     page.getByRole("heading", {
         name: new RegExp(`^${team}( ·)? (Hiding|Seeking)$`),
@@ -807,7 +804,6 @@ test("another game's link leaves an unconfirmed creation on the list", async ({
     await expect(ongoing(page)).toBeVisible();
 });
 
-/** Creates a real game from setup whose answer never reaches this page. */
 async function loseAnswer(page: Page) {
     const requests: CreateRequest[] = [];
     await page.route("**/api/games", async (route) => {

@@ -13,7 +13,6 @@
     grid-column: 1 / -1;
 }
 
-/* No z-index. The service view and the confirmation open later and cover this. */
 .day-review {
     position: fixed;
     inset: 0;

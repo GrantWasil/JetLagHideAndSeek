@@ -83,13 +83,8 @@ async function readJson(response: Response): Promise<unknown> {
     }
 }
 
-/** The game never sends these. A rate limiter or proxy in front of it does. */
 const NOT_FROM_GAME = new Set([408, 425, 429]);
 
-/**
- * A refusal can end the game and delete its saved link, so it counts only in
- * the game's own error shape. Any other error means no answer arrived.
- */
 async function rejection(response: Response): Promise<Failure> {
     const { status } = response;
     if (status >= 500 || NOT_FROM_GAME.has(status)) {

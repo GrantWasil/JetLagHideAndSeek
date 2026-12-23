@@ -16,7 +16,6 @@ import { useBackToClose } from "./useBackToClose";
 
 export interface JoinDialogProps {
     open: boolean;
-    /** The listed game the player tapped. Only its own link opens it. */
     expected?: Listing;
     onClose: () => void;
     onJoin: (invite: Invite) => void;

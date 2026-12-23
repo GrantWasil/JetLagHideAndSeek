@@ -34,7 +34,6 @@ export type LineService = {
     points: StopService[];
 };
 
-/** Which of `stopIds` each whole departure minute in the hours reaches. */
 export type ReachProfile = {
     startMinute: number;
     stopIds: string[];
@@ -49,7 +48,6 @@ export type ReachProfile = {
     reached: Uint8Array;
 };
 
-/** With an origin, `lines` is empty and `profile` is present. */
 export type ServiceReport = {
     lines: LineService[];
     profile?: ReachProfile;

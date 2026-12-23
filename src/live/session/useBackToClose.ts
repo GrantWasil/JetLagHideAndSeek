@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 
-/** `below` is the layer whose history entry sits right under this one's. */
 type Layer = { id: number; close: () => void; below?: Layer };
 
 const layers: Layer[] = [];
@@ -38,7 +37,6 @@ export function useBackToClose(open: boolean, close: () => void): void {
             if (index === -1) return;
             layers.splice(index, 1);
             if (history.state?.liveLayer !== layer.id) return;
-            // Layers that closed under this one left their entries for it.
             let steps = 1;
             let { below } = layer;
             while (below && !layers.includes(below)) {

@@ -138,10 +138,6 @@ function issueText(issues: Issue[]): string | null {
     return "This setup no longer matches the schedule. Reload the page and try again.";
 }
 
-/**
- * A closing review goes back over its own history entry. If the confirmation
- * adds its entry before that finishes, the next Back leaves the app.
- */
 function afterReviewLeavesHistory(run: () => void) {
     const finish = () => {
         window.clearTimeout(timer);
@@ -526,8 +522,7 @@ export function SetupScreen({
         const plan = { days, ...(suggestion && { suggestion }) };
         const checked = createPlan(catalog, template, plan);
         if (!checked.ok) return setRefused(issueText(checked.issues));
-        // The confirmation returns focus here. A closed review leaves it nowhere,
-        // and Safari doesn't focus a tapped button.
+        // Safari doesn't focus a tapped button.
         createButton.current?.focus({ preventScroll: true });
         onCreate(template, { publicName: game.name.trim(), plan });
     }

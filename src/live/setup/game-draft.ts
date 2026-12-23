@@ -45,15 +45,12 @@ export interface Approval {
     days: DayInput[];
 }
 
-/** One game being set up. `setup` holds the first day's date and its board. */
 export interface GameDraft {
     name: string;
     setup: SetupState;
     hours: Hours;
     laterDays: readonly LaterDay[];
-    /** Applies only while `setup.draft.suggested` is set. */
     used: UsedSuggestion | null;
-    /** The days the host reviewed. Any edit except the name clears it. */
     approval: Approval | null;
 }
 
@@ -73,7 +70,6 @@ export type GameAction =
       }
     | { type: "approve"; approval: Approval };
 
-/** `day` counts from 1 and is set for a day's own fields. */
 export interface FieldProblem {
     fieldId: string;
     text: string;
@@ -296,7 +292,6 @@ export function gameProblems(
     ].filter((problem) => !!problem);
 }
 
-/** What changed since the suggested stops were found. */
 export function staleReasons(game: GameDraft): string[] {
     const used = usedSuggestion(game);
     if (!used) return [];
@@ -317,7 +312,6 @@ export function sharedTemplate(catalog: Catalog, { setup }: GameDraft): Setup {
     });
 }
 
-/** A new trial starts from the committed setup, never from a cancelled one. */
 export function openForm(game: GameDraft): SuggestForm {
     const form = suggestForm(game.setup.draft.size);
     const settings = usedSuggestion(game)?.settings;
@@ -336,7 +330,6 @@ export function openForm(game: GameDraft): SuggestForm {
     };
 }
 
-/** The first day as a trial would leave it, or null without a leaving time. */
 export function trialDay(day: PlayDay, form: SuggestForm): PlayDay | null {
     if (form.start === "varied") return day;
     const startMinute = parseTime(form.time);

@@ -29,9 +29,7 @@ export interface CreateLog {
 }
 
 interface SetupLog {
-    /** The first day's board setup, after its approved stops. */
     created: Setup[];
-    /** Exactly what SetupScreen passed to onCreate. */
     requests: CreateLog[];
     joins: number;
     games: number;

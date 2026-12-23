@@ -18,7 +18,6 @@ export interface ReviewGame {
     template: Setup;
     days: PlayDay[];
     suggestion?: SuggestionSettings;
-    /** The exact stops already chosen for `days[0]`. */
     firstStopIds?: string[];
 }
 

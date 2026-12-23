@@ -1,7 +1,6 @@
 import { Search } from "lucide-react";
 import type { Ref } from "react";
 
-/** The service panel leaves Escape to a field that carries this. */
 export const OWN_ESCAPE = "data-own-escape";
 
 export function SearchField({

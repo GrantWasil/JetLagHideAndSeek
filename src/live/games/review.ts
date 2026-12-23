@@ -5,7 +5,6 @@ import type { Review } from "@/live/screen";
 import { createReview } from "@/live/session/operations";
 import type { Catalog } from "@/live/transit";
 
-/** The review of a new game. Recovery may run before the schedule loads. */
 export function reviewRequest(
     { setup, publicName, plan }: CreateRequest,
     catalog?: Catalog,

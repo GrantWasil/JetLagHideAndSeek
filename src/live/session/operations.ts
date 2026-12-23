@@ -135,7 +135,6 @@ export function createOperation(
     return {
         review,
         async run() {
-            // Another tab may have finished this game since the last try.
             const joined = store
                 .savedGames()
                 .some(({ invite }) => invite.gameId === gameId);
@@ -175,7 +174,6 @@ function clockTime(minute: number): string {
     return `${time} ${hour < 12 ? "AM" : "PM"}`;
 }
 
-/** What a planned game adds. `count` is missing until the schedule loads. */
 export interface PlannedReview {
     publicName?: string;
     days: readonly (PlayDay & { count?: number })[];

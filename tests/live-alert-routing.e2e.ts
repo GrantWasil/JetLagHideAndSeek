@@ -40,7 +40,6 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     await api.dispose();
 });
 
-/** Lets the page use alerts without a push service or a permission prompt. */
 async function allowAlerts(context: BrowserContext, baseURL: string) {
     await context.route("**/*", (route) =>
         route.request().url().startsWith(baseURL)
@@ -89,7 +88,6 @@ async function allowAlerts(context: BrowserContext, baseURL: string) {
     );
 }
 
-/** Keeps each team's subscription as the Worker would, in arrival order. */
 async function alertServer(context: BrowserContext) {
     const saved = new Set<string>();
     const holds = new Map<string, () => Promise<void>>();
@@ -109,7 +107,6 @@ async function alertServer(context: BrowserContext) {
     });
     return {
         has: ({ token }: Invite) => saved.has(token),
-        /** Holds a POST before it is saved, or a DELETE after it took effect. */
         holdNext(method: "POST" | "DELETE") {
             let sent = () => {};
             let release = () => {};
@@ -125,7 +122,6 @@ async function alertServer(context: BrowserContext) {
                 reached,
                 async finish() {
                     release();
-                    // Long enough for the page to answer with a request.
                     await sleep(300);
                 },
             };
@@ -140,7 +136,6 @@ const openTeam = (page: Page) =>
         .getByRole("button", { name: /: teammates, alerts and invite$/ })
         .click();
 
-/** Opens a team link. An app that is already open keeps its page. */
 async function open(page: Page, invite: Invite, team: "Team A" | "Team B") {
     await page.goto(inviteLink("", invite));
     await expect(
@@ -164,7 +159,6 @@ async function turnOn(page: Page, invite: Invite) {
 
 type AlertServer = Awaited<ReturnType<typeof alertServer>>;
 
-/** Reopens a game with alerts on, and stops while it renews them. */
 async function renewing(page: Page, server: AlertServer) {
     await turnOn(page, first.a);
     const save = server.holdNext("POST");
@@ -174,7 +168,6 @@ async function renewing(page: Page, server: AlertServer) {
     return save;
 }
 
-/** Coming back to the app shows alerts as on before a slow save finishes. */
 async function comeBack(page: Page) {
     await page.evaluate(() =>
         document.dispatchEvent(new Event("visibilitychange")),

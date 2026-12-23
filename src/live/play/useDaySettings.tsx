@@ -14,7 +14,6 @@ function focusDays(id: string) {
     });
 }
 
-/** Lives above the round, so a new board doesn't close an open edit. */
 export function useDaySettings(
     view: DatedView | null,
     blocked: string | null,

@@ -31,19 +31,10 @@ import {
     saveReview,
 } from "./days";
 
-/**
- * The review closes while the confirmation is open. With both open, Escape
- * closes the review and Safari keeps focus in it. `stopIds` brings the same
- * review back after a cancel.
- */
 type Step =
     | { at: "form" | "confirm" }
     | { at: "review"; day: PlayDay; stopIds?: string[] };
 
-/**
- * A closing layer steps back in history. Opening the next one before that
- * lands would make a later Back leave the game.
- */
 function historyAt(layer: unknown): Promise<void> {
     return new Promise((resolve) => {
         const timer = setTimeout(done, 1_000);
@@ -89,7 +80,6 @@ export function DayEditor({
     onClose,
 }: {
     view: DatedView;
-    /** The day to replace, or null to add one. */
     target: DayRef | null;
     blocked: string | null;
     onCommand: RoundScreenProps["onCommand"];

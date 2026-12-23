@@ -6,7 +6,6 @@ import { dayHours } from "@/live/setup/DayFields";
 import { type DatedView, dayName, isToday, PLAN_FULL, stopCount } from "./days";
 
 export interface DayActions {
-    /** The result of the last edit on this phone. */
     done: string | null;
     add: () => void;
     change: (day: DayRef) => void;

@@ -27,7 +27,6 @@ export interface Alerts {
     turnOff(): void;
 }
 
-/** A change the player asked for that isn't saved on this phone yet. */
 type Choice = { alerts: boolean };
 
 function claim(
@@ -45,7 +44,6 @@ export function useAlerts(
     serverKey: string | null,
     prefs: Prefs | null,
     savePrefs: (prefs: Prefs) => void,
-    /** Reads what this phone has stored, even after the game closes. */
     savedPrefs?: () => Prefs | null,
 ): Alerts {
     const [state, setState] = useState<AlertState>("working");
@@ -62,7 +60,6 @@ export function useAlerts(
 
     useEffect(
         () => () => {
-            // Closing the game drops an unfinished opt-in, never an opt-out.
             if (choice.current?.alerts) choice.current = null;
         },
         [],

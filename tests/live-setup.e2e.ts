@@ -1223,7 +1223,6 @@ test("edits the border with drag, keyboard, midpoint and undo", async ({
     expect(Math.abs(back.y - points[0].y - drift.y)).toBeLessThan(3);
     await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
 
-    // Holding a point near the map's edge keeps panning the map.
     const full = page.getByRole("button", { name: "Show the whole border" });
     await full.click();
     const start = await center(corners.nth(0));
@@ -2043,7 +2042,6 @@ const lineRow = (page: Page, code: string) =>
         .getByRole("list", { name: "Lines by frequency" })
         .getByRole("button", { name: new RegExp(`^${code} `) });
 
-/** Codes of the lines the catalog has inside the Medium border that day. */
 function mediumLines(date: string): string[] {
     const inside = stopsInside(
         serviceDay(catalog, date).stops,
@@ -2053,13 +2051,11 @@ function mediumLines(date: string): string[] {
     return [...routeIds].map((id) => catalog.routeById.get(id)!.code).sort();
 }
 
-/** Closing a layer can move focus twice, so this checks where it stays. */
 async function expectFocusStays(page: Page, locator: Locator) {
     await page.waitForTimeout(250);
     await expect(locator).toBeFocused();
 }
 
-/** Leaves the panel on its Lines view. */
 async function expectService(
     page: Page,
     { date, when, stops }: { date: string; when: string; stops: number },
@@ -2179,7 +2175,6 @@ test("reviews each day's suggested stops, then creates one game after one confir
     await shot(page, "two-days-review");
     await use.click();
 
-    // Back comes first: the review has just left the browser's history.
     const dismissals = [
         () => page.goBack(),
         () =>
@@ -2449,7 +2444,6 @@ test("checks service from setup, a preview and a day's review without losing any
     await page.goBack();
     await expect(dayReview(page)).toHaveCount(0);
     await expect(createGame(page)).toBeVisible();
-    // The closed line and panel leave no step behind, so this Back leaves.
     await page.goBack();
     await expect(page).toHaveURL("about:blank");
 });

@@ -46,7 +46,6 @@ declare global {
             setConnected: (connected: boolean) => void;
             failPhotos: number;
             view: (team: TeamId) => TeamView;
-            /** Only games with planned days load boards more than once. */
             delayBoards?: (ms: number) => void;
         };
     }

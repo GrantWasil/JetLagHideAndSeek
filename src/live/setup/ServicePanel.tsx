@@ -72,7 +72,6 @@ const headerDate = new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
 });
 
-/** Keeps the first of equal values, so a parent's rerender starts no new work. */
 function useSame<T>(value: T, same: (a: T, b: T) => boolean): T {
     const held = useRef(value);
     if (held.current !== value && !same(held.current, value))
@@ -83,7 +82,6 @@ function useSame<T>(value: T, same: (a: T, b: T) => boolean): T {
 const sameStops = (a: readonly TransitStop[], b: readonly TransitStop[]) =>
     a.length === b.length && a.every(({ id }, i) => id === b[i].id);
 
-/** Moves the map only when a chosen line has no stop in view. */
 function ShowLine({ stops }: { stops: readonly L.LatLngLiteral[] }) {
     const map = useMap();
     useEffect(() => {
@@ -284,8 +282,7 @@ export function ServicePanel({
     const dayStops = useMemo(
         () =>
             covered && reachOpened
-                ? // The copy keeps the day the game has cached on its catalog.
-                  serviceDay({ ...catalog }, date).stops
+                ? serviceDay({ ...catalog }, date).stops
                 : [],
         [covered, reachOpened, catalog, date],
     );

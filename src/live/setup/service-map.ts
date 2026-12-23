@@ -19,7 +19,6 @@ function dateBefore(date: string): string {
     return day.toISOString().slice(0, 10);
 }
 
-/** Leaves out lines that don't run on the date, and rejects when no line loads. */
 async function linesOn(
     catalog: Catalog,
     date: string,
@@ -67,7 +66,6 @@ export async function loadServiceLines(
     const before = dateBefore(date);
     if (late.length === 0 || dateProblem(catalog, before)) return shapes;
     const earlier = await linesOn(catalog, before, late).catch((error) => {
-        // Once one line has loaded, the shared line map is sound.
         if (shapes.size > 0) return new Map<string, TransitLine>();
         throw error;
     });
@@ -94,7 +92,6 @@ export const frequencyBands = [
     { label: "No trips", color: "#727d8c" },
 ] as const;
 
-/** A line or stop with too few trips for a typical gap is "Rare". */
 export function frequencyBand(service: StopService | LineService): Band {
     const [upTo10, upTo15, upTo30, over30, rare, noTrips] = frequencyBands;
     const { typicalMinutes } = service;
@@ -132,7 +129,6 @@ export function tallyReach(
     return { hits: new Map(reachedIds.map((id) => [id, 1])), total: 1 };
 }
 
-/** `hits` counts the departures that reach a stop, out of `total`. */
 export function reachBand(hits: number, total: number): Band {
     const [every, some, none] = reachBands;
     if (hits === 0) return none;
@@ -159,7 +155,6 @@ export function leastFrequentByStop(
     return [...worst.values()];
 }
 
-/** How far along a to b, from 0 to 1, the segment meets the ring. */
 function crossings(a: Point, b: Point, ring: Ring): number[] {
     const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
     const [west, east] = dx < 0 ? [b[0], a[0]] : [a[0], b[0]];
@@ -185,7 +180,6 @@ function crossings(a: Point, b: Point, ring: Ring): number[] {
     return found.sort((x, y) => x - y);
 }
 
-/** The parts of a path inside the border, cut where the path crosses it. */
 export function insideBorder(path: Path, boundary: Ring): Path[] {
     const parts: Path[] = [];
     let part: Path = [];

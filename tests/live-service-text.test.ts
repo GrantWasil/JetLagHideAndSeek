@@ -57,7 +57,6 @@ const catalog = parseCatalog(
     JSON.parse(readPublic("/live/denver-transit.json")),
 );
 
-/** Reads the published schedule for `DAY` and the Medium border. */
 async function analyzeDay(query: Pick<ServiceQuery, "stopIds" | "origin">) {
     vi.stubGlobal("fetch", async (url: string) => {
         return new Response(readPublic(url));

@@ -151,7 +151,6 @@ export function OriginPicker({
     );
 }
 
-/** Steps along each minute's count, in a box as tall as `total`. */
 function outline(counts: Uint16Array, total: number): string {
     const steps = Array.from(
         counts,
@@ -294,7 +293,6 @@ function DepartureChart({
                         >
                             <path d={path} />
                         </svg>
-                        {/* The place before the first minute means all of them. */}
                         <input
                             ref={slider}
                             type="range"
@@ -423,10 +421,8 @@ export function ReachResults({
     locatedId,
     onLocate,
 }: {
-    /** Sorted by name. */
     stops: readonly TransitStop[];
     profile: ReachProfile;
-    /** Over all the hours, whatever the chosen departure. */
     reach: ReachTally;
     groups: readonly ReachGroup[];
     day: PlayDay;

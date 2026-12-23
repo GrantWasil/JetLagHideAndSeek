@@ -45,7 +45,6 @@ const TOKENS: Record<TeamId, string> = {
 };
 const GAME_ID = "0b6f1c2e-6a59-4c1f-9d7e-3a2b1c0d9e8f";
 
-/** The dated game the Worker will hold, answering in this page. */
 class LocalGame {
     state: GameState;
     boards: Map<string, Board>;

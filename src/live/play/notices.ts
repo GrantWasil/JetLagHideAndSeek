@@ -12,7 +12,6 @@ export type Notice =
       }
     | { kind: "asked" | "answered"; seq: number };
 
-/** `cleared` names the private work this phone lost with the change. */
 export type RoundNotice = Notice & { cleared?: "answer" | "trials" };
 
 export function sameNotice(a: Notice | null, b: Notice | null): boolean {

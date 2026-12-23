@@ -31,7 +31,6 @@ const QUERY: ServiceQuery = {
     origin: { lat: 39.752692, lng: -105.001618 },
 };
 
-/** Runs the real worker module in this process, behind the browser's Worker interface. */
 class PageWorker {
     static created: PageWorker[] = [];
     static start: (worker: PageWorker, query: unknown) => void;

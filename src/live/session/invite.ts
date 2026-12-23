@@ -37,7 +37,6 @@ export function isNoticeHash(hash: string): boolean {
     return hash.startsWith(NOTICE);
 }
 
-/** The device ID from an alert. It only hints at a game and opens nothing. */
 export function noticeFromHash(hash: string): string | null {
     const [name, id] = hash.split(/=(.*)/s);
     const parsed = deviceIdSchema.safeParse(id);

@@ -15,7 +15,6 @@ import {
 import { INK } from "@/live/stop-tiles";
 import type { TransitStop } from "@/live/transit";
 
-/** The game border is at 400 and the start star at 590. */
 const PANES = {
     "live-service-lines": 390,
     "live-service-focus": 395,
@@ -184,7 +183,6 @@ export function FrequencyLayer({
     return null;
 }
 
-/** Colors each stop by how many of the tallied departures reach it. */
 export function ReachLayer({
     stops,
     reach,

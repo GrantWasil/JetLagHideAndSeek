@@ -81,7 +81,6 @@ const IDLE = trips(["A", 0], [["AWAY", BOARD]], "12:00");
 const SATURDAY = "2026-12-19";
 
 interface Case {
-    /** Rows of the Saturday, Friday and Sunday schedules. */
     saturday?: Rows;
     friday?: Rows;
     sunday?: Rows;
@@ -142,7 +141,6 @@ async function analyze({
     return analyzeService(timetable, query);
 }
 
-/** Each stop and direction as [pickups, typical gap, longest gap]. */
 async function pointsOf(input: Case, routeId = "103W") {
     const { lines } = await analyze(input);
     const line = lines.find((line) => line.routeId === routeId);

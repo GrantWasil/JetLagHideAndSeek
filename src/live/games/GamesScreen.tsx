@@ -25,7 +25,6 @@ import {
 export interface GamesScreenProps {
     store: Store;
     feed: DirectoryFeed;
-    /** True when the player came from another screen, so focus moves here. */
     returned: boolean;
     onCreate: () => void;
     onJoin: (expected?: Listing) => void;

@@ -29,10 +29,8 @@ export async function fetchDirectory(
 }
 
 export interface FeedState {
-    /** Null until a load succeeds. */
     listings: Listing[] | null;
     more: boolean;
-    /** The player asked for the load in progress. */
     waiting: boolean;
     failed: boolean;
 }
@@ -43,7 +41,6 @@ export interface FeedEnvironment {
     visible(): boolean;
 }
 
-/** Keeps the public list current while the page is visible. */
 export class DirectoryFeed {
     #env: FeedEnvironment;
     #state: FeedState = {

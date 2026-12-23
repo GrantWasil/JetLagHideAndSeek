@@ -101,10 +101,6 @@ function read<T>(
 
 type Phone = Slots & { keys(): string[] };
 
-/**
- * The phone's storage. A change the browser refuses still holds on this page,
- * until another tab changes the same key.
- */
 function openPhone(local: Storage | null, refused: () => void): Phone {
     const unsaved = new Map<
         string,
@@ -151,7 +147,6 @@ function openPhone(local: Storage | null, refused: () => void): Phone {
 
 const OLDEST = 0;
 
-/** One slot per game, so tabs in different games never write the same key. */
 function openShelf<T>(
     phone: Phone,
     prefix: string,
@@ -205,7 +200,6 @@ export function openStore(
     const keep = (invite: Invite, about: Pick<SavedGame, "team" | "name">) => {
         const known = games.get(invite.gameId);
         const sameTeam = sameInvite(known?.invite ?? null, invite);
-        // Drop the old team first, in case the browser refuses the new one.
         if (known && !sameTeam) drop(known.invite);
         games.put(invite.gameId, {
             invite,

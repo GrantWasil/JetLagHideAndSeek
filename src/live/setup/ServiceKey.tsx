@@ -21,7 +21,6 @@ const SHORT_BAND: Record<(typeof frequencyBands)[number]["label"], string> = {
 export const bandColor = (color: string) =>
     ({ "--band": color }) as CSSProperties;
 
-/** With `points`, lists only the bands that one line's stops use. */
 export function FrequencyKey({ points }: { points?: readonly StopService[] }) {
     const used =
         points &&
@@ -59,7 +58,6 @@ export function FrequencyKey({ points }: { points?: readonly StopService[] }) {
     );
 }
 
-/** Names the departure on show, or how many the counts cover. */
 export function ReachKey({
     groups,
     departure,

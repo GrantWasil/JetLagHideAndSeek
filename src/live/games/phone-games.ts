@@ -3,7 +3,6 @@ import { type Listing, listingId } from "@/live/directory";
 import type { TeamId } from "@/live/protocol";
 import type { Store } from "@/live/session/store";
 
-/** A game this phone can open. It never holds a team link. */
 export interface PhoneGame {
     gameId: string;
     stage: "unconfirmed" | "created" | "joined";
@@ -56,7 +55,6 @@ export async function listingIds(
 
 export type PhoneRow = PhoneGame & { status?: Listing["status"] };
 
-/** Splits the public list so a game on this phone shows only once. */
 export function listGames(
     games: readonly PhoneGame[],
     ids: ReadonlyMap<string, string>,
@@ -76,7 +74,6 @@ export function listGames(
     return { phone, others: [...others.values()] };
 }
 
-/** The one saved game whose current team gets alerts under this device ID. */
 export function noticedInvite(
     store: Pick<Store, "savedGames" | "prefs">,
     deviceId: string,

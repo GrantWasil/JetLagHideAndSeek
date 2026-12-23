@@ -140,7 +140,6 @@ function PickedStops({
     );
 }
 
-/** The browser's Back closes a layer for good, so each press needs a new one. */
 function BackLayer({ onBack }: { onBack: () => void }) {
     useBackToClose(true, onBack);
     return null;

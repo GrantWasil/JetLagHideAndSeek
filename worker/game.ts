@@ -467,7 +467,6 @@ export class Game extends DurableObject<Env> {
         await this.#runDue(push, now);
     }
 
-    /** Does what is due and sets the one alarm for whatever comes next. */
     #runDue(push: PushConfig | null, now: number): Promise<void> {
         const game = this.#game();
         if (!game) return Promise.resolve();
@@ -487,7 +486,6 @@ export class Game extends DurableObject<Env> {
         );
     }
 
-    /** Returns when to try again. The retry is saved before the attempt, so a lost attempt is repeated. */
     #publishDue(game: GameRow, state: GameState, now: number): number {
         const { publicName: name } = state;
         if (name === undefined) return Infinity;
@@ -631,7 +629,6 @@ export class Game extends DurableObject<Env> {
         );
     }
 
-    /** An undated game has one board and no key. */
     #boardJson(key: string | undefined): string | undefined {
         const rows =
             key === undefined

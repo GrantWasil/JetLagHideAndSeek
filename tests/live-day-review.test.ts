@@ -50,7 +50,6 @@ function eligibleOn(date: string, setup = template): string[] {
     return result.board.stops.map(({ id }) => id);
 }
 
-/** Runs the real suggestion worker in this process, one page worker per search. */
 class PageWorker {
     static created: PageWorker[] = [];
     terminated = false;
