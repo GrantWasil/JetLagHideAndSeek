@@ -2,6 +2,7 @@ import {
     type Action,
     type Invite,
     photoIdSchema,
+    type PollResult,
     type Snapshot,
 } from "@/live/api";
 import type { Board } from "@/live/board";
@@ -12,11 +13,15 @@ import {
     failureText,
     type GameApi,
 } from "@/live/client";
-import type { TeamId } from "@/live/protocol";
+import type { TeamView } from "@/live/protocol";
+import { STALE_REVIEW } from "@/live/session/confirm";
 import {
+    type BoardKey,
+    boardKey,
     type ClockSample,
     merge,
     POLL_MS,
+    pollFor,
     retryDelay,
     serverTime,
 } from "@/live/session/view";
@@ -59,16 +64,27 @@ export function browserEnvironment(api: GameApi): Environment {
 
 const DEADLINE_GRACE_MS = 300;
 const AWAY_MS = 2 * POLL_MS;
+const MAX_STALE_KEYS = 3;
 const CLOSED = "This game is no longer open on this phone.";
+
+type CatchUp = {
+    key: BoardKey;
+    request: AbortController | null;
+    failures: number;
+    staleKeys: number;
+};
 
 export class GameSession {
     readonly invite: Invite;
     #env: Environment;
     #state: SessionState = { stage: "joining", link: "checking" };
     #listeners = new Set<() => void>();
-    #board: Board | null = null;
-    #team: TeamId | null = null;
+    #latest: Snapshot | null = null;
+    #boards = new Map<BoardKey, Board>();
+    #catchUp: CatchUp | null = null;
+    #unconfirmed: string | null = null;
     #clock: ClockSample | null = null;
+    #syncedAt: number | null = null;
     #failures = 0;
     #requested = 0;
     #reported = 0;
@@ -97,28 +113,29 @@ export class GameSession {
     }
 
     syncedAt(): number | null {
-        return this.#clock?.serverNow ?? null;
+        return this.#syncedAt;
+    }
+
+    latestView(): TeamView | null {
+        return this.#latest?.view ?? null;
     }
 
     start(): void {
-        void this.#join();
+        void this.#sync();
     }
 
     stop(): void {
         this.#stopped = true;
-        this.#abort.abort();
-        this.#cancelPoll();
-        this.#cancelDeadline();
+        this.#halt();
     }
 
     refresh(): void {
-        if (this.#stopped) return;
+        if (this.#over) return;
         if (this.#busy) {
             this.#again = true;
             return;
         }
-        if (this.#state.stage === "joining") void this.#join();
-        else if (this.#state.stage === "ready") void this.#poll();
+        void this.#sync();
     }
 
     hidden(): void {
@@ -143,15 +160,14 @@ export class GameSession {
         if (this.#state.stage !== "ready" || this.#stopped) {
             return { kind: "failed", message: CLOSED };
         }
+        const { id } = action.command;
+        if (this.#catchUp && id !== this.#unconfirmed) {
+            return { kind: "failed", message: STALE_REVIEW };
+        }
         const result = await this.#env.api.command(this.invite, action);
         if (this.#stopped) return { kind: "failed", message: CLOSED };
         if (result.ok) {
-            this.#succeeded(
-                ++this.#requested,
-                result.at,
-                result.value.view.serverNow,
-            );
-            this.#apply(result.value);
+            this.#receive(++this.#requested, result.at, result.value);
             return { kind: "done" };
         }
         const { failure } = result;
@@ -163,6 +179,7 @@ export class GameSession {
             return { kind: "failed", message: failure.message };
         }
         if (failure.kind === "offline") this.#setLink("offline");
+        this.#unconfirmed = id;
         return { kind: "retry", message: failureText(failure) };
     }
 
@@ -196,143 +213,187 @@ export class GameSession {
         }
     }
 
+    get #over(): boolean {
+        return this.#stopped || this.#state.stage === "ended";
+    }
+
+    #halt(): void {
+        this.#abort.abort();
+        this.#catchUp?.request?.abort();
+        this.#cancelPoll();
+        this.#cancelDeadline();
+    }
+
     #end(failure: Failure): boolean {
         const status = ending(failure);
         if (status === null || failure.kind !== "rejected") return false;
-        this.#cancelPoll();
-        this.#cancelDeadline();
+        this.#halt();
         this.#emit({ stage: "ended", status, message: failure.message });
         return true;
     }
 
-    #succeeded(seq: number, at: number, serverNow: number): void {
-        if (!this.#clock || serverNow > this.#clock.serverNow) {
-            this.#clock = { serverNow, at };
+    #lost(failure: Failure): void {
+        const offline = failure.kind === "offline";
+        const link = offline ? "offline" : "unreachable";
+        if (this.#state.stage !== "joining") {
+            this.#setLink(link);
+            return;
         }
-        if (seq < this.#reported) return;
-        this.#reported = seq;
+        this.#emit({
+            stage: "joining",
+            link,
+            problem: offline
+                ? "You're offline. The game opens when you reconnect."
+                : "The game didn't load. Trying again.",
+        });
+    }
+
+    #reached(seq: number): void {
+        this.#reported = Math.max(this.#reported, seq);
         this.#failures = 0;
-        this.#setLink("online");
     }
 
     #failed(seq: number, failure: Failure): void {
         if (seq < this.#reported) return;
         this.#reported = seq;
         this.#failures++;
-        this.#setLink(failure.kind === "offline" ? "offline" : "unreachable");
+        this.#lost(failure);
     }
 
-    async #join(): Promise<void> {
-        this.#busy = true;
-        const seq = ++this.#requested;
-        const signal = this.#abort.signal;
-        const known = this.#board;
-        const [board, snapshot] = await Promise.all([
-            known
-                ? { ok: true as const, value: known, at: 0 }
-                : this.#env.api.board(this.invite, signal),
-            this.#env.api.snapshot(this.invite, undefined, signal),
-        ]);
-        this.#busy = false;
-        if (this.#stopped) return;
-        if (board.ok) this.#board = board.value;
-        if (!board.ok || !snapshot.ok || "unchanged" in snapshot.value) {
-            const failure: Failure = !board.ok
-                ? board.failure
-                : !snapshot.ok
-                  ? snapshot.failure
-                  : { kind: "invalid" };
-            if (this.#end(failure)) return;
-            this.#failed(seq, failure);
-            this.#emit({
-                stage: "joining",
-                link: failure.kind === "offline" ? "offline" : "unreachable",
-                problem:
-                    failure.kind === "offline"
-                        ? "You're offline. The game opens when you reconnect."
-                        : "The game didn't load. Trying again.",
-            });
-            if (this.#again) {
-                this.#again = false;
-                void this.#join();
-                return;
-            }
-            this.#schedule(retryDelay(this.#failures));
+    #receive(seq: number, at: number, result: PollResult): void {
+        if (this.#over) return;
+        const snapshot = "unchanged" in result ? null : result;
+        const known = this.latestView();
+        if (snapshot && known && snapshot.view.team !== known.team) {
+            this.#failed(seq, { kind: "invalid" });
             return;
         }
-        this.#team = snapshot.value.view.team;
-        this.#succeeded(seq, snapshot.at, snapshot.value.view.serverNow);
-        this.#emit({
-            stage: "ready",
-            board: board.value,
-            snapshot: snapshot.value,
-            link: "online",
-        });
-        this.#again = false;
-        this.#afterSync();
+        const { serverNow } = "unchanged" in result ? result : result.view;
+        if (!this.#clock || serverNow > this.#clock.serverNow) {
+            this.#clock = { serverNow, at };
+        }
+        if (snapshot) this.#latest = merge(this.#latest, snapshot);
+        this.#reached(seq);
+        this.#publish("online");
+        this.#watchDeadline();
     }
 
-    async #poll(): Promise<void> {
+    #publish(link: Link): void {
+        const snapshot = this.#latest;
+        if (!snapshot) return;
+        const key = boardKey(snapshot.view);
+        const board = this.#boards.get(key);
+        if (!board) {
+            void this.#loadBoard(key);
+            this.#setLink("checking");
+            return;
+        }
+        this.#catchUp?.request?.abort();
+        this.#catchUp = null;
+        this.#syncedAt = this.#clock?.serverNow ?? null;
+        this.#forgetOldBoards(snapshot.view);
         const state = this.#state;
-        if (state.stage !== "ready") return;
+        if (
+            state.stage !== "ready" ||
+            state.snapshot !== snapshot ||
+            state.link !== link
+        ) {
+            this.#emit({ stage: "ready", board, snapshot, link });
+        }
+    }
+
+    #forgetOldBoards({ plan }: TeamView): void {
+        if (!plan) return;
+        const planned = new Set<BoardKey>(
+            [plan.current, ...plan.days].map((day) => day.key),
+        );
+        for (const key of this.#boards.keys()) {
+            if (!planned.has(key)) this.#boards.delete(key);
+        }
+    }
+
+    async #loadBoard(key: BoardKey): Promise<void> {
+        const previous = this.#catchUp;
+        const same = previous !== null && previous.key === key;
+        if (same && previous.request) return;
+        previous?.request?.abort();
+        const request = new AbortController();
+        const catchUp: CatchUp = {
+            key,
+            request,
+            failures: same ? previous.failures : 0,
+            staleKeys: previous?.staleKeys ?? 0,
+        };
+        this.#catchUp = catchUp;
+        const result = await this.#env.api.board(
+            this.invite,
+            request.signal,
+            key,
+        );
+        if (this.#over || this.#catchUp !== catchUp) return;
+        catchUp.request = null;
+        if (result.ok) {
+            this.#boards.set(key, result.value);
+            this.#reached(++this.#requested);
+            this.#publish(this.#busy ? "checking" : "online");
+            this.#schedule();
+            return;
+        }
+        const { failure } = result;
+        if (this.#end(failure)) return;
+        if (
+            failure.kind === "rejected" &&
+            failure.status === 409 &&
+            catchUp.staleKeys < MAX_STALE_KEYS
+        ) {
+            catchUp.staleKeys++;
+            this.refresh();
+            return;
+        }
+        catchUp.failures++;
+        this.#lost(failure);
+        this.#schedule();
+    }
+
+    async #sync(): Promise<void> {
         this.#cancelPoll();
         this.#busy = true;
         const seq = ++this.#requested;
-        const { view } = state.snapshot;
+        const known = this.latestView();
         const result = await this.#env.api.snapshot(
             this.invite,
-            { since: view.revision, phase: view.phase },
+            known ? pollFor(known) : undefined,
             this.#abort.signal,
         );
         this.#busy = false;
-        if (this.#stopped) return;
-        if (!result.ok) {
-            if (!this.#end(result.failure)) this.#failed(seq, result.failure);
-        } else if ("unchanged" in result.value) {
-            this.#succeeded(seq, result.at, result.value.serverNow);
-        } else if (result.value.view.team !== this.#team) {
-            this.#failed(seq, { kind: "invalid" });
-        } else {
-            this.#succeeded(seq, result.at, result.value.view.serverNow);
-            this.#apply(result.value);
-        }
-        if (this.#state.stage !== "ready") return;
+        if (this.#over) return;
+        if (result.ok) this.#receive(seq, result.at, result.value);
+        else if (this.#end(result.failure)) return;
+        else this.#failed(seq, result.failure);
         if (this.#again) {
             this.#again = false;
-            void this.#poll();
+            void this.#sync();
             return;
         }
-        this.#afterSync();
+        this.#schedule();
     }
 
-    #apply(snapshot: Snapshot): void {
-        const state = this.#state;
-        if (state.stage !== "ready" || snapshot.view.team !== this.#team)
-            return;
-        const next = merge(state.snapshot, snapshot);
-        if (next !== state.snapshot) this.#emit({ ...state, snapshot: next });
-        this.#watchDeadline();
-    }
-
-    #afterSync(): void {
-        this.#watchDeadline();
-        this.#schedule(
-            this.#failures === 0 ? POLL_MS : retryDelay(this.#failures),
-        );
-    }
-
-    #schedule(delay: number): void {
+    #schedule(): void {
         this.#cancelPoll();
         if (this.#stopped || !this.#env.visible()) return;
-        this.#cancelPoll = this.#env.setTimer(() => this.refresh(), delay);
+        const failures = Math.max(this.#failures, this.#catchUp?.failures ?? 0);
+        this.#cancelPoll = this.#env.setTimer(
+            () => this.refresh(),
+            retryDelay(failures),
+        );
     }
 
     #watchDeadline(): void {
         this.#cancelDeadline();
-        const state = this.#state;
+        const view = this.latestView();
         const now = this.serverNow();
-        if (state.stage !== "ready" || now === null) return;
-        const { phase, deadline } = state.snapshot.view;
+        if (!view || now === null) return;
+        const { phase, deadline } = view;
         if (phase !== "hiding" || deadline === undefined || now > deadline) {
             return;
         }
