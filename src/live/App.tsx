@@ -284,14 +284,19 @@ export default function App() {
     const openJoin = useCallback(() => setJoining({}), []);
 
     useEffect(() => {
-        const onHash = () => {
-            setLinks((count) => count + 1);
+        const onPop = () => {
             const next = hashRoute(store);
             if (next?.screen === "game") openInvite(next.invite);
             else if (next) go(next);
         };
+        const onHash = () => setLinks((count) => count + 1);
+        // A step back already under way can leave a link before hashchange.
+        window.addEventListener("popstate", onPop);
         window.addEventListener("hashchange", onHash);
-        return () => window.removeEventListener("hashchange", onHash);
+        return () => {
+            window.removeEventListener("popstate", onPop);
+            window.removeEventListener("hashchange", onHash);
+        };
     }, [store, go, openInvite]);
 
     const runCreate = useCallback(
@@ -301,7 +306,7 @@ export default function App() {
             const { hash } = window.location;
             const op = createOperation(api, store, request, review);
             void confirmer.ask(op, { now: resuming }).then((created) => {
-                // Opening a link closes the dialog before hashchange fires.
+                // Opening a link closes the dialog before onPop reads it.
                 if (visit.current !== started || window.location.hash !== hash)
                     return;
                 if (created) {

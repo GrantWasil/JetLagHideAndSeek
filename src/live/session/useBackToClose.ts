@@ -6,7 +6,6 @@ let current: Layer | undefined;
 let waiting: Layer[] = [];
 let goingBack = false;
 let nextId = 0;
-let listening = false;
 
 function onPop() {
     const left = current;
@@ -23,6 +22,9 @@ function onPop() {
     if (left?.open) left.close();
     queueMicrotask(settle);
 }
+
+// App also reads links on popstate. It needs the layer they left closed first.
+window.addEventListener("popstate", onPop);
 
 function settle() {
     if (goingBack) return;
@@ -53,10 +55,6 @@ export function useBackToClose(open: boolean, close: () => void): void {
 
     useEffect(() => {
         if (!open) return;
-        if (!listening) {
-            window.addEventListener("popstate", onPop);
-            listening = true;
-        }
         const layer: Layer = {
             id: ++nextId,
             open: true,
