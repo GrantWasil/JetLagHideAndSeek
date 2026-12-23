@@ -39,7 +39,7 @@ Tap the underlined date at the top of the map to edit the public game name and h
 2. Tap **Add another day** for each later date, up to 21 days in all. Each day has its own hours.
 3. To play until midnight, set **End time** to 12:00 AM, or 00:00 on a 24-hour clock. That means the end of that day. To play past midnight, add the next date as another day.
 
-The hours tell the app which RTD service to check. You can still play outside them.
+The hours tell the app which RTD service to check. You can still play outside them. Games expire 21 days after creation. If your last day ends later than that, you can test those dates now and create a new game closer to game day.
 
 Every day shares your border, routes and excluded stops. The app checks each date for service, so a line that skips Sunday comes back on Monday. A stop can qualify even if its only drop-off falls outside your hours. Use **Check service** to see when you can reach it. If you use suggested stops, each day gets its own list to review.
 
@@ -104,7 +104,7 @@ These are scheduled times with estimated walks. Delays, closures and detours are
 
 ## Invite both teams
 
-1. Enter a **Public game name** on **Game**. Anyone can see it, so keep your meeting stop and other private details out.
+1. Enter a **Public game name** on **Game**. Anyone can see it, and you can't change it after creation. Leave out your meeting stop and other private details.
 2. Tap **Create game**. If you planned several days, check the stops for each day the app shows you and tap **Use these stops**.
 3. Read the summary and confirm **Create game** once. If the app can't confirm that it went through, stay on that screen and tap **Try again** until you see both team links. Trying again won't make a second game.
 4. Save both private links before joining. Send the Team A link only to Team A and the Team B link only to Team B. **Anyone with a team link can act for that team.** Everyone can join on their own phone.
@@ -131,7 +131,7 @@ Either team can add, change or remove a day at any point in the game.
 
 A round that has started keeps its day, hours and stops. Your change applies from the next round. Before a round starts, hiders can pick the new day right away. Keep at least one day.
 
-Saved days keep their stops. When the app gets a newer RTD schedule, days you add or change after that use it.
+Before the timer starts, the app checks your chosen day against its latest RTD schedule. If it asks you to review the day, open **Game** and tap the pencil beside that date under **Play days**. You can leave the hours as they are. Review and save the stops, then return to **Play** and start again. If your meeting stop no longer has service, pick a different day or create a game with a new meeting stop.
 
 ## Recovery and rules
 
@@ -143,6 +143,6 @@ Game updates need a connection. If two teammates act together, the first valid c
 
 **Have a game without a public name?** It won't be in **Ongoing games**. Its original team links still work.
 
-Games and photos expire 21 days after creation.
+Check **Game** for the expiration time in Denver. Changing dates won't extend it. When a game expires, its links stop working and the app deletes the game and photos.
 
 Check your edition before you play. The [publisher](https://store.nebula.tv/products/jet-lag-the-game-hide-and-seek-transit-game) offers multiple units. The edition of this [public rulebook copy](https://www.scribd.com/document/1096368575/HIDE-SEEK-OFFICIAL-RULEBOOK-pdf) is unverified. Community references give the [map ranges](https://jqchong.github.io/jet-lag/docs/setting_up_your_map/choosing_a_transit_system) and [hiding times](https://jqchong.github.io/jet-lag/docs/quick_start_guide/round_start). The app starts both sizes at [0.25 mi](https://jetlag.denull.ru/en/rules/). The [metric guide](https://jqchong.github.io/jet-lag/docs/quick_start_guide/hiding_zones) gives 0.5 km, about 0.31 mi. Set the radius and time everyone agrees on.

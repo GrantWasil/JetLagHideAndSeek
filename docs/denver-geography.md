@@ -20,7 +20,9 @@ python3 -I -B scripts/test_import_rtd.py
 pnpm exec vitest run tests/live-transit.test.ts tests/live-board.test.ts
 ```
 
-Check the selected routes, holiday service, station counts, both starter borders and the validity range against the new source before updating date-specific test expectations. Saved boards stay as they are. A date added or changed after the refresh uses the new schedule. Import the [travel times](#travel-times) and [line paths](#line-paths) from the same ZIP, because the app rejects files that don't match the catalog.
+Check the selected routes, holiday service, station counts, both starter borders and the validity range against the new source before updating date-specific test expectations. Import the [travel times](#travel-times) and [line paths](#line-paths) from the same ZIP, because the app rejects files that don't match the catalog.
+
+An active round keeps its board. When hiders start another round, the Worker rechecks the date they chose. If the catalog version or the board has changed, a player must review that date and save it again. Games created before play days were available keep their original board.
 
 ## Travel times
 

@@ -8,7 +8,7 @@ A suggested list limits where hiders may finish. They can ride any RTD line and 
 
 Each planned date has its own hours, service and list. The planner searches each date separately, and someone reviews the result before it is saved. The [plan model](../../src/live/plan.ts) receives the reviewed stops by ID and checks each one against that date's schedule, border, lines and exclusions. It rejects the whole list if one stop isn't eligible. A game without suggestions uses every eligible stop on each date.
 
-Hiders can start a round on any planned date. The round keeps that date's list until the teams swap roles, even if someone edits the dates during play.
+Hiders can start a round on any planned date. At the start, the Worker checks that the approved stops still qualify. It never runs the suggestion algorithm on behalf of the players. If the schedule changes, either team can review a fresh list in **Game** and save the date again. The round keeps its original list until the teams swap roles, even if someone edits the dates during play.
 
 Both teams can see the meeting stop, dates, hours, suggestion settings and saved lists. Searches and unsaved lists stay on the phone, which downloads the [timetable](../denver-geography.md#travel-times) and does the calculation. A public listing shows the game's name and whether it is waiting, playing or between rounds.
 

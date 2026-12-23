@@ -104,7 +104,7 @@ The app and the Worker contain no analytics or logging code. Cloudflare can stil
 
 ### Expiry
 
-Games expire 21 days after creation. Playing or editing dates does not extend them. The Worker erases the game data and keeps an expiry marker. The server accepts a planned date after the expiry, so create the game less than 21 days before its last date.
+Games expire 21 days after creation. Playing or editing dates does not extend them. The Worker erases the game data and keeps an expiry marker. Before creation the app estimates expiry from the phone's clock. After creation, players can see the server's expiration time in **Game**. A warning lets them test a future date even if the game will expire before that day's planned end.
 
 ### Sources and limits
 

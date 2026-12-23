@@ -25,7 +25,7 @@ A game can have up to 21 planned dates. Each has its own hours and a saved board
 - **Manual games** use every eligible stop on each date. **Suggested games** use the stops that someone reviewed for that date. The choice is made at creation and applies to every date.
 - Either team can add, change or remove a date, even during a round. A change to a suggested date must include its reviewed stops. At least one date must remain.
 - The server works out each date from the routes and exclusions chosen at creation. A route with no Sunday service returns on Monday.
-- After a schedule update, a newly saved date uses the new schedule. Dates saved earlier keep their boards.
+- Before each new round, the Worker checks the chosen date against the current RTD catalog. For a manual game it rebuilds the eligible list. For a suggested game it checks every approved stop. If the schedule version or the board changed, one player must review and save the day for both teams.
 
 Starting a round pins the board of the chosen date. Later edits leave that round alone, even if someone removes its date. The board is released when the teams swap roles, and the next round can use any planned date.
 
