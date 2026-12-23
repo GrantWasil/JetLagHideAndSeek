@@ -308,7 +308,7 @@ Ink and pale gray neutrals form the chrome. One blue marks actions and the chose
 
 **Action color.** Reserve solid blue fills for primary actions and selected controls. Status hues stay on text, outlines, and marks. RTD route colors appear as small square swatches beside route codes and on the path of the one line a player is inspecting. **Check service** colors lines by frequency and draws the selected line in ink.
 
-**Street contrast.** Street tiles render at `saturate(0.28) contrast(0.83) brightness(1.1)`. An ink veil at 32% covers everything outside the game border. The border is ink on a white casing, so it stands out on pale streets and on the veil. Stop marks and the border always draw above both.
+**Street contrast.** Street tiles render at `saturate(0.28) contrast(0.83) brightness(1.1)`. A navy tint at 7% marks the confirmed area. The same color at 33% outside an editable outline and 66% outside a confirmed border keeps surrounding streets in context. During hiding and seeking, ink covers outside streets unless the player opens a whole line. The ink border on its white casing, stop marks, meeting point and clues stay above the shading. White edges keep clue lines and dimmed stops visible.
 
 ## Typography
 
@@ -380,7 +380,7 @@ Dialogs and sheets sit over an ink overlay at 45%. Focus is a 3px Action Blue ou
 - Full pills on chips, choice pills, tab counts, and the **Preview** badge.
 - 6px corners on map point labels and 3px on route swatches.
 
-**Stop marks.** Rail is an ink square and bus is a blue circle, both with a white stroke. Mark size grows with zoom, from a 4px to a 7.5px radius. A stop excluded in setup has a white fill with a red stroke and slash. A stop outside the game shrinks to a slate dot at 30% opacity, and setup hides it below zoom 12. The selected stop gets a white halo with a 3px blue ring.
+**Stop marks.** Rail is an ink square and bus is a blue circle, both with a white stroke. Mark size grows with zoom, from a 4px to a 7.5px radius. A stop excluded in setup has a white fill with a red stroke and slash. A stop outside the game shrinks to a slate dot at 30% opacity with a 1px white rim, and setup hides it below zoom 12. The selected stop gets a white halo with a 3px blue ring.
 
 **Border handles.** Corners are 18px white dots with a 3px ink ring. The first corner is a 22px ink dot. Midpoints are 18px dots with an ink plus. A dragged corner scales to 1.25.
 
@@ -458,14 +458,17 @@ Each day's stops get a full-screen review with the **Preview** badge on the map.
 
 ### Check service
 
-This read-only view opens from setup, from a suggestion preview, or from a day's review. The top bar shows the date, hours, and hiding time. The panel has two tabs. Closing the view leaves the setup as it was.
+This read-only view opens from setup, from a suggestion preview, or from a day's review. The top bar shows the date, hours, and hiding time. The panel has three tabs. It opens on **Heatmap** from **Border** and on **Lines** elsewhere. Closing the view leaves the setup as it was.
 
 - **Lines.** Every RTD line with a pickup inside the border, most frequent first. A row shows the route code in a box outlined in its frequency color, the name, and the typical gap in bold. A color key stays in the panel head.
 - **One line.** Tap a row or a line on the map. The line turns ink, the others fade to 25% opacity, and dots color its stops by their less frequent direction. The panel groups the stops with the least frequent first. **All lines** or one tap on the map goes back.
+- **Heatmap.** A continuous red-to-green scale shows the best one-way pickup rate near each place, clipped to the border. The key covers one, two, four and six or more pickups an hour. Separate swatches mark a single pickup, no pickups and no nearby stop. Players can search stops by name, select one on the map or browse the groups by frequency.
 - **Reach.** This tab counts departures from the start at every whole minute of the hours. The end time is left out, and each departure gets the full hiding time. The map and list show how many departures reach each hiding stop. Picking a minute shows that departure alone. A different start stays inside this view.
 - **Limits.** **How we count** opens a short list under the results. It says that the numbers come from RTD's schedule and leave out delays and closures.
 
 ### Border editor
+
+The top bar offers **Freehand**, **Radius**, **Points** and **Pan**. A drag shows a live area estimate, with a dashed closing edge or radius. On release, a valid outline gets handles and a size comparison. The fit button scales the draft toward the upper guide. **Heatmap** stays available while drawing and editing. It colors the region for the first day's hours, with the key below the map so it stays clear of the handles.
 
 The editor replaces the setup tabs with a title, the live stop count and area, a hint, **Snap to**, and the buttons. The hint names the road under a point and the points that the border follows it to. It turns red to explain a refused change. On phones, the buttons drop their icons and share one row, so they also fit beside the map on a phone held sideways.
 
