@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import { setupSchema } from "./board";
+import { publicNameSchema } from "./directory";
+import { planInputSchema } from "./plan";
 import { commandSchema, teamViewSchema, timestampSchema } from "./protocol";
 
 export const MAX_PHOTO_BYTES = 480 * 1024;
@@ -31,6 +33,8 @@ export const createRequestSchema = z
                 message: "Each team needs its own token",
             }),
         setup: setupSchema,
+        publicName: publicNameSchema.optional(),
+        plan: planInputSchema.optional(),
     })
     .strict();
 export type CreateRequest = z.infer<typeof createRequestSchema>;

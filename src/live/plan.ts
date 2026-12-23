@@ -117,6 +117,22 @@ export function byDate(a: PlayDay, b: PlayDay): number {
     return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
 }
 
+export function matchesDay(
+    plan: GamePlan,
+    { date, stopIds }: DayInput,
+    board: Board,
+): boolean {
+    if (board.setup.date !== date || !plan.suggestion !== !stopIds) {
+        return false;
+    }
+    if (!stopIds) return true;
+    const picked = new Set(stopIds);
+    return (
+        board.stops.length === picked.size &&
+        board.stops.every((stop) => picked.has(stop.id))
+    );
+}
+
 function onCurrentFeed(
     catalog: Catalog,
     template: Setup,

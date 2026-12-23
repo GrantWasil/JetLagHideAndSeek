@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { actionSchema, createRequestSchema, snapshotSchema } from "@/live/api";
 import {
     type Board,
     createBoard,
@@ -20,7 +21,9 @@ import {
     createPlan,
     type DayInput,
     dayInputSchema,
+    type DayRef,
     dayRefSchema,
+    type GamePlan,
     gamePlanSchema,
     MAX_PLAY_DAYS,
     type PlanInput,
@@ -28,6 +31,24 @@ import {
     playDaySchema,
     type SuggestionSettings,
 } from "@/live/plan";
+import {
+    type Command,
+    commandSchema,
+    MAX_COMMAND_BYTES,
+    type TeamId,
+    teamViewSchema,
+} from "@/live/protocol";
+import {
+    checkDuplicate,
+    createGame,
+    decide,
+    type Decision,
+    type GameState,
+    gameStateSchema,
+    projectView,
+    visibleRevision,
+} from "@/live/round";
+import type { CommandBody } from "@/live/screen";
 import { parseCatalog } from "@/live/transit";
 
 const raw = JSON.parse(
@@ -591,5 +612,650 @@ describe("creating a plan", () => {
         for (const [what, value] of damaged) {
             expect(gamePlanSchema.safeParse(value).success, what).toBe(false);
         }
+    });
+});
+
+describe("requests and commands", () => {
+    const envelope = {
+        id: "6f1c2a52-6d0e-4b5c-9a39-0f6a4f3b2a11",
+        expectedRevision: 3,
+    };
+    const day = { date: SAT, ...hours };
+    const saveDay = {
+        ...envelope,
+        type: "save-day",
+        day,
+        expectedPlanVersion: 0,
+        feedVersion: catalog.feedVersion,
+    };
+    const request = {
+        gameId: GAME_ID,
+        tokens: { a: "A".repeat(43), b: `${"B".repeat(42)}A` },
+        setup: small(),
+    };
+
+    it("reads a single-day create request byte for byte as before", () => {
+        const sent = JSON.stringify(request);
+        expect(
+            JSON.stringify(createRequestSchema.parse(JSON.parse(sent))),
+        ).toBe(sent);
+    });
+
+    it("takes a public name and a plan, together or alone", () => {
+        const plan = { days: [day] };
+        const publicName = "Saturday test";
+        for (const extra of [{ publicName, plan }, { publicName }, { plan }]) {
+            const sent = { ...request, ...extra };
+            expect(createRequestSchema.parse(sent)).toEqual(sent);
+        }
+        for (const extra of [
+            { publicName: "evil.com" },
+            { publicName: "" },
+            { plan: { days: [] } },
+            { plan: { ...plan, version: 4 } },
+        ]) {
+            expect(
+                createRequestSchema.safeParse({ ...request, ...extra }).success,
+            ).toBe(false);
+        }
+    });
+
+    it("takes the dated commands through the action envelope", () => {
+        for (const command of [
+            { ...envelope, type: "start" },
+            {
+                ...envelope,
+                type: "start",
+                dayKey: `1-${SAT}`,
+                expectedPlanVersion: 1,
+            },
+            saveDay,
+            { ...saveDay, by: "Sam", replaces: SUN },
+            { ...saveDay, day: { ...day, stopIds: [UNION] } },
+            {
+                ...envelope,
+                type: "remove-day",
+                date: SAT,
+                expectedPlanVersion: 2,
+            },
+        ]) {
+            expect(actionSchema.parse({ command })).toEqual({ command });
+        }
+    });
+
+    it.each<[string, object]>([
+        ["a day without a plan version", { expectedPlanVersion: undefined }],
+        ["a day without a feed version", { feedVersion: undefined }],
+        ["a day with a board", { board: { stops: [] } }],
+        ["a day with a stop count", { day: { ...day, count: 5 } }],
+        ["a day that ends early", { day: { ...day, endMinute: 1 } }],
+        ["a day replacing no real date", { replaces: "2027-02-30" }],
+        ["a start with a bare date", { type: "start", dayKey: SAT }],
+        ["a removal without a date", { type: "remove-day" }],
+    ])("refuses %s", (_, change) => {
+        expect(commandSchema.safeParse(saveDay).success).toBe(true);
+        expect(commandSchema.safeParse({ ...saveDay, ...change }).success).toBe(
+            false,
+        );
+    });
+
+    it("fits 900 picks in one command", () => {
+        const longest = [...catalog.stopIds]
+            .sort((a, b) => b.length - a.length)
+            .slice(0, 900);
+        const command = commandSchema.parse({
+            ...saveDay,
+            expectedRevision: Number.MAX_SAFE_INTEGER,
+            expectedPlanVersion: Number.MAX_SAFE_INTEGER,
+            by: "🏔".repeat(12),
+            replaces: SUN,
+            day: { ...day, stopIds: longest },
+        });
+        const bytes = new TextEncoder().encode(JSON.stringify(command));
+        expect(bytes.byteLength).toBeLessThanOrEqual(MAX_COMMAND_BYTES);
+    });
+});
+
+describe("a dated game", () => {
+    const START = Date.UTC(2027, 0, 2, 17, 0, 0);
+    const MINUTE = 60_000;
+    const DEADLINE = START + 30 * MINUTE;
+    const NAME = "Saturday test";
+    const evening = { startMinute: 18 * 60, endMinute: 1440 };
+    const radius: CommandBody = {
+        type: "ask",
+        question: {
+            kind: "radius",
+            center: { lat: 39.7539, lng: -105.0002 },
+            miles: 1,
+        },
+    };
+
+    let sent = 0;
+
+    function command(
+        state: GameState,
+        team: TeamId,
+        body: CommandBody,
+    ): Command {
+        return commandSchema.parse({
+            ...body,
+            id: `00000000-0000-4000-8000-${String(++sent).padStart(12, "0")}`,
+            expectedRevision: visibleRevision(state, team),
+        });
+    }
+
+    function submit(
+        state: GameState,
+        team: TeamId,
+        command: Command,
+        now = START,
+        dayBoard: Board | null | undefined = undefined,
+    ): Decision {
+        const { plan } = state;
+        const prepared =
+            plan && command.type === "save-day" && dayBoard === undefined
+                ? createDayBoard(
+                      catalog,
+                      plan.template,
+                      command.day,
+                      plan.suggestion,
+                  )
+                : null;
+        return decide({
+            rules: {
+                hidingMinutes: 30,
+                eligibleStopIds: new Set([UNION]),
+                dayBoard:
+                    dayBoard ?? (prepared?.ok ? prepared.board : undefined),
+            },
+            state,
+            team,
+            command,
+            now,
+        });
+    }
+
+    function run(
+        state: GameState,
+        team: TeamId,
+        body: CommandBody,
+        now = START,
+    ): GameState {
+        const decision = submit(state, team, command(state, team, body), now);
+        if (!decision.ok) throw new Error(`Rejected: ${decision.reason}`);
+        return decision.state;
+    }
+
+    function reason(
+        state: GameState,
+        team: TeamId,
+        body: CommandBody,
+        dayBoard?: Board | null,
+    ) {
+        const decision = submit(
+            state,
+            team,
+            command(state, team, body),
+            START,
+            dayBoard,
+        );
+        return decision.ok ? "accepted" : decision.reason;
+    }
+
+    const planOf = (state: GameState): GamePlan => {
+        if (!state.plan) throw new Error("expected a plan");
+        return state.plan;
+    };
+    const dayOn = (state: GameState, date: string): DayRef => {
+        const day = planOf(state).days.find((day) => day.date === date);
+        if (!day) throw new Error(`${date} is not planned`);
+        return day;
+    };
+    const start = (state: GameState, date: string): CommandBody => ({
+        type: "start",
+        dayKey: dayOn(state, date).key,
+        expectedPlanVersion: planOf(state).version,
+    });
+    const save = (
+        state: GameState,
+        day: DayInput,
+        replaces?: string,
+    ): CommandBody => ({
+        type: "save-day",
+        day,
+        ...(replaces && { replaces }),
+        expectedPlanVersion: planOf(state).version,
+        feedVersion: catalog.feedVersion,
+    });
+    const remove = (state: GameState, date: string): CommandBody => ({
+        type: "remove-day",
+        date,
+        expectedPlanVersion: planOf(state).version,
+    });
+    const lock: CommandBody = { type: "lock", stationId: UNION };
+
+    const lobby = (dates = [SAT, SUN]): GameState => ({
+        ...createGame(),
+        plan: planned(small({ date: dates[0] }), {
+            days: dates.map((date) => ({ date, ...hours })),
+        }).plan,
+        publicName: NAME,
+    });
+    const playing = (date = SAT) => {
+        const game = lobby();
+        return run(game, "a", start(game, date));
+    };
+    const finished = () => {
+        const locked = run(playing(), "a", lock, START + MINUTE);
+        return run(locked, "b", { type: "finish" }, DEADLINE);
+    };
+
+    describe("starting a round", () => {
+        it("starts on any planned day, whatever the server's date is", () => {
+            const game = lobby();
+            const sunday = dayOn(game, SUN);
+            const longBefore = Date.UTC(2026, 11, 1);
+            const after = run(game, "a", start(game, SUN), longBefore);
+            expect(after.round).toMatchObject({
+                stage: "active",
+                startedAt: longBefore,
+            });
+            expect(after.plan).toEqual({ ...game.plan, current: sunday });
+            expect(after.publicName).toBe(NAME);
+            expect(after.revision).toBe(game.revision + 1);
+        });
+
+        it("needs the reviewed day and plan version", () => {
+            const game = lobby();
+            const ready = start(game, SAT);
+            expect(reason(game, "a", ready)).toBe("accepted");
+            expect(reason(game, "a", { type: "start" })).toBe("stale-plan");
+            for (const change of [
+                { dayKey: undefined },
+                { expectedPlanVersion: undefined },
+                { expectedPlanVersion: 1 },
+                { dayKey: `0-${MON}` },
+                { dayKey: `1-${SAT}` },
+            ]) {
+                expect(
+                    reason(game, "a", { ...ready, ...change } as CommandBody),
+                ).toBe("stale-plan");
+            }
+            expect(reason(game, "b", ready)).toBe("wrong-role");
+            expect(reason(playing(), "a", ready)).toBe("wrong-phase");
+        });
+
+        it("refuses a day whose hours changed after the review", () => {
+            const game = lobby();
+            const reviewed = start(game, SAT);
+            const edited = run(
+                game,
+                "b",
+                save(game, { date: SAT, ...evening }, SAT),
+            );
+            expect(reason(edited, "a", reviewed)).toBe("stale-plan");
+            expect(
+                reason(edited, "a", {
+                    ...reviewed,
+                    expectedPlanVersion: 1,
+                } as CommandBody),
+            ).toBe("stale-plan");
+            expect(reason(edited, "a", start(edited, SAT))).toBe("accepted");
+        });
+    });
+
+    describe("editing days", () => {
+        it("adds a day with a key and count from the prepared board", () => {
+            const game = lobby([SUN]);
+            const after = run(game, "b", save(game, { date: SAT, ...evening }));
+            const saturday = {
+                date: SAT,
+                ...evening,
+                key: `1-${SAT}`,
+                count: manualBoard(small(), SAT).stops.length,
+            };
+            expect(after.plan).toEqual({
+                ...game.plan,
+                days: [saturday, dayOn(game, SUN)],
+                version: 1,
+                current: saturday,
+            });
+            expect(gameStateSchema.parse(after)).toEqual(after);
+        });
+
+        it("gives a day a new key even when only its hours change", () => {
+            const game = lobby();
+            const once = run(
+                game,
+                "a",
+                save(game, { date: SAT, ...evening }, SAT),
+            );
+            const twice = run(
+                once,
+                "b",
+                save(once, { date: SAT, ...hours }, SAT),
+            );
+            expect(
+                [game, once, twice].map((state) => dayOn(state, SAT).key),
+            ).toEqual([`0-${SAT}`, `1-${SAT}`, `2-${SAT}`]);
+            expect(dayOn(twice, SUN)).toEqual(dayOn(game, SUN));
+        });
+
+        it("moves a day to another date", () => {
+            const game = lobby();
+            const moved = run(
+                game,
+                "a",
+                save(game, { date: MON, ...hours }, SAT),
+            );
+            expect(planOf(moved).days.map((day) => day.key)).toEqual([
+                `0-${SUN}`,
+                `1-${MON}`,
+            ]);
+            expect(planOf(moved).current).toEqual(dayOn(game, SUN));
+        });
+
+        it("removes a day but never the last one", () => {
+            const game = lobby();
+            const after = run(game, "b", remove(game, SAT));
+            expect(planOf(after)).toMatchObject({
+                days: [dayOn(game, SUN)],
+                current: dayOn(game, SUN),
+                version: 1,
+            });
+            expect(reason(after, "b", remove(after, SUN))).toBe("last-day");
+            expect(reason(after, "b", remove(after, SAT))).toBe("unknown-day");
+        });
+
+        it("counts exactly the reviewed picks", () => {
+            const template = everyRoute();
+            const stopIds = ids(manualBoard(template, SAT)).slice(0, 40);
+            const { plan } = planned(template, {
+                days: [{ date: SAT, ...hours, stopIds }],
+                suggestion: anyRoute,
+            });
+            const game = { ...createGame(), plan };
+            const fewer = stopIds.slice(0, 33);
+            const day = { date: SAT, ...hours, stopIds: fewer };
+            const edit = save(game, day, SAT);
+            expect(dayOn(run(game, "b", edit), SAT).count).toBe(33);
+            const other = dayBoard(
+                catalog,
+                template,
+                { ...day, stopIds: stopIds.slice(1, 34) },
+                anyRoute,
+            );
+            expect(reason(game, "b", edit, other)).toBe("unchecked-day");
+            expect(reason(game, "b", edit, manualBoard(template, SAT))).toBe(
+                "unchecked-day",
+            );
+            expect(
+                reason(
+                    game,
+                    "b",
+                    save(game, { date: SAT, ...hours }, SAT),
+                    manualBoard(template, SAT),
+                ),
+            ).toBe("unchecked-day");
+        });
+
+        it("refuses a day the server did not prepare", () => {
+            const game = lobby();
+            const edit = save(game, { date: MON, ...hours });
+            expect(reason(game, "a", edit)).toBe("accepted");
+            expect(reason(game, "a", edit, null)).toBe("unchecked-day");
+            expect(reason(game, "a", edit, manualBoard(small(), SUN))).toBe(
+                "unchecked-day",
+            );
+        });
+
+        it("refuses a day reviewed on another schedule", () => {
+            const game = lobby();
+            const edit = save(game, { date: MON, ...hours });
+            expect(
+                reason(game, "a", {
+                    ...edit,
+                    feedVersion: "old-feed",
+                } as CommandBody),
+            ).toBe("stale-schedule");
+            const board = manualBoard(small(), MON);
+            const next = {
+                ...board,
+                feedVersion: "next-feed",
+                setup: { ...board.setup, feedVersion: "next-feed" },
+            };
+            expect(reason(game, "a", edit, next)).toBe("stale-schedule");
+            expect(
+                reason(
+                    game,
+                    "a",
+                    { ...edit, feedVersion: "next-feed" } as CommandBody,
+                    next,
+                ),
+            ).toBe("accepted");
+        });
+
+        it("refuses a date that is taken, missing or one too many", () => {
+            const game = lobby();
+            expect(
+                reason(game, "a", save(game, { date: SUN, ...evening })),
+            ).toBe("date-taken");
+            expect(
+                reason(game, "a", save(game, { date: SUN, ...evening }, SAT)),
+            ).toBe("date-taken");
+            expect(
+                reason(game, "a", save(game, { date: MON, ...hours }, MON)),
+            ).toBe("unknown-day");
+
+            const dates = Array.from({ length: MAX_PLAY_DAYS }, (_, i) =>
+                new Date(Date.UTC(2027, 0, 2 + i)).toISOString().slice(0, 10),
+            );
+            const full = lobby(dates);
+            const extra = { date: "2027-01-23", ...hours };
+            expect(reason(full, "a", save(full, extra))).toBe("plan-full");
+            expect(reason(full, "a", save(full, extra, SAT))).toBe("accepted");
+        });
+
+        it("lets one of two simultaneous edits win", () => {
+            const game = lobby();
+            const mine = command(game, "a", remove(game, SAT));
+            const theirs = command(
+                game,
+                "b",
+                save(game, { date: MON, ...hours }),
+            );
+            const first = submit(game, "a", mine);
+            if (!first.ok) throw new Error(first.reason);
+            expect(submit(first.state, "b", theirs)).toEqual({
+                ok: false,
+                reason: "stale-plan",
+            });
+        });
+
+        it("still checks the revision the player reviewed", () => {
+            const game = lobby();
+            const edit = command(game, "a", remove(game, SUN));
+            const started = run(game, "a", start(game, SAT));
+            expect(submit(started, "a", edit)).toEqual({
+                ok: false,
+                reason: "stale-revision",
+            });
+        });
+
+        it("keeps a retried edit recognisable without a new revision", () => {
+            const game = playing();
+            const edit = command(
+                game,
+                "b",
+                save(game, { date: MON, ...hours }),
+            );
+            const decision = submit(game, "b", edit);
+            if (!decision.ok) throw new Error(decision.reason);
+            const { receipt, state } = decision;
+            expect(state.revision).toBe(game.revision);
+            expect(state.publicRevision).toBe(game.publicRevision);
+            expect(receipt.revision).toBe(game.revision);
+            const retry = commandSchema.parse(JSON.parse(JSON.stringify(edit)));
+            expect(checkDuplicate(receipt, "b", retry)).toBe("duplicate");
+            expect(
+                checkDuplicate(receipt, "b", {
+                    ...retry,
+                    expectedPlanVersion: 9,
+                } as Command),
+            ).toBe("conflict");
+        });
+    });
+
+    describe("during a round", () => {
+        it("keeps the round and its day through every edit", () => {
+            const game = run(playing(), "a", lock, START + MINUTE);
+            const played = dayOn(game, SAT);
+            const added = run(game, "b", save(game, { date: MON, ...hours }));
+            const changed = run(
+                added,
+                "a",
+                save(added, { date: SAT, ...evening }, SAT),
+            );
+            const removed = run(changed, "b", remove(changed, SAT));
+            for (const state of [added, changed, removed]) {
+                expect(state.round).toEqual(game.round);
+                expect(planOf(state).current).toEqual(played);
+                expect(planOf(state).template).toEqual(planOf(game).template);
+            }
+            expect(planOf(removed).days.map((day) => day.date)).toEqual([
+                SUN,
+                MON,
+            ]);
+        });
+
+        it("does not void a lock or a question prepared before an edit", () => {
+            const game = playing();
+            const reviewedLock = command(game, "a", lock);
+            const edited = run(game, "b", remove(game, SAT));
+            const locked = submit(edited, "a", reviewedLock, START + MINUTE);
+            if (!locked.ok) throw new Error(locked.reason);
+
+            const question = command(locked.state, "b", radius);
+            const again = run(
+                locked.state,
+                "a",
+                save(locked.state, { date: MON, ...hours }),
+            );
+            expect(submit(again, "b", question, DEADLINE).ok).toBe(true);
+        });
+
+        it("shows seekers the same edit with and without an early lock", () => {
+            const open = playing();
+            const locked = run(open, "a", lock, START + MINUTE);
+            const edits: ((state: GameState) => CommandBody)[] = [
+                (state) => save(state, { date: MON, ...hours }),
+                (state) => save(state, { date: SAT, ...evening }, SAT),
+                (state) => remove(state, SAT),
+                (state) => remove(state, "2027-01-20"),
+            ];
+            for (const team of ["a", "b"] as const) {
+                const seen = [open, locked].map((game) => {
+                    const views: string[] = [];
+                    let state = game;
+                    for (const edit of edits) {
+                        const decision = submit(
+                            state,
+                            team,
+                            command(state, team, edit(state)),
+                            START + 2 * MINUTE,
+                        );
+                        if (decision.ok) state = decision.state;
+                        views.push(
+                            decision.ok ? "accepted" : decision.reason,
+                            JSON.stringify(
+                                projectView(state, "b", START + 2 * MINUTE),
+                            ),
+                        );
+                    }
+                    return views;
+                });
+                expect(seen[1]).toEqual(seen[0]);
+                expect(seen[0]).toContain("unknown-day");
+                expect(seen[0].join()).not.toContain(UNION);
+            }
+        });
+
+        it("returns to the first planned day after a swap", () => {
+            const game = finished();
+            const edited = run(game, "b", remove(game, SAT), DEADLINE);
+            expect(edited.round).toEqual(game.round);
+            expect(planOf(edited).current).toEqual(dayOn(game, SAT));
+
+            const swapped = run(edited, "a", { type: "swap" }, DEADLINE);
+            expect(planOf(swapped).current).toEqual(dayOn(game, SUN));
+            expect(swapped.publicName).toBe(NAME);
+            expect(planOf(swapped).version).toBe(1);
+            const next = run(swapped, "b", start(swapped, SUN), DEADLINE);
+            expect(planOf(next).current).toEqual(dayOn(game, SUN));
+        });
+    });
+
+    describe("on the wire", () => {
+        it("shows both teams the name and plan in every phase", () => {
+            for (const state of [lobby(), playing(SUN), finished()]) {
+                for (const team of ["a", "b"] as const) {
+                    const view = projectView(state, team, DEADLINE);
+                    expect(view).toMatchObject({
+                        publicName: NAME,
+                        plan: state.plan,
+                    });
+                    const snapshot = {
+                        view,
+                        photoIds: [],
+                        applicationServerKey: null,
+                    };
+                    expect(snapshotSchema.parse(snapshot)).toEqual(snapshot);
+                }
+                expect(
+                    gameStateSchema.parse(JSON.parse(JSON.stringify(state))),
+                ).toEqual(state);
+            }
+        });
+
+        it("leaves a single-day game exactly as it was", () => {
+            const game = createGame();
+            const started = run(game, "a", { type: "start" });
+            expect(JSON.stringify(started)).toBe(
+                JSON.stringify({
+                    roundNumber: 1,
+                    hidingTeam: "a",
+                    history: [],
+                    round: {
+                        stage: "active",
+                        startedAt: START,
+                        deadline: DEADLINE,
+                        exchanges: [],
+                    },
+                    revision: 1,
+                    publicRevision: 1,
+                }),
+            );
+            const view = projectView(started, "b", START);
+            expect(Object.keys(view)).not.toContain("plan");
+            expect(Object.keys(view)).not.toContain("publicName");
+            expect(teamViewSchema.parse(view)).toEqual(view);
+        });
+
+        it("refuses dated commands in a single-day game", () => {
+            const game = createGame();
+            const named = { ...game, publicName: NAME };
+            for (const state of [game, named]) {
+                for (const body of [
+                    start(lobby(), SAT),
+                    { type: "start", dayKey: `0-${SAT}` },
+                    { type: "start", expectedPlanVersion: 0 },
+                    save(lobby(), { date: MON, ...hours }),
+                    remove(lobby(), SAT),
+                ] satisfies CommandBody[]) {
+                    expect(reason(state, "a", body)).toBe("no-plan");
+                }
+            }
+        });
     });
 });
