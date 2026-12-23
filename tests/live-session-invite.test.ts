@@ -1,6 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { createRequestSchema, gameIdSchema, tokenSchema } from "@/live/api";
+import {
+    createRequestSchema,
+    gameIdSchema,
+    type Invite,
+    tokenSchema,
+} from "@/live/api";
 import {
     inviteFromHash,
     inviteLink,
@@ -12,7 +17,12 @@ import {
     teamInvites,
 } from "@/live/session/invite";
 import { rememberTeam } from "@/live/session/operations";
-import { openStore } from "@/live/session/store";
+import {
+    browserStore,
+    type Creation,
+    openStore,
+    type Store,
+} from "@/live/session/store";
 
 import { invites, setup } from "./live-session-fixtures";
 
@@ -278,5 +288,419 @@ describe("saved links", () => {
         store.savePrefs(gameId, "a", prefs);
         expect(store.prefs(gameId, "a")).toEqual(prefs);
         expect(store.prefs(gameId, "b")).toBeNull();
+    });
+});
+
+const LATEST = "denver-live:invite";
+const LATEST_CREATION = "denver-live:creation";
+const gameX = invites;
+const gameY = teamInvites(newCreateRequest(setup, crypto));
+const gameZ = teamInvites(newCreateRequest(setup, crypto));
+
+const newCreation = (created = true) => ({
+    request: newCreateRequest(setup, crypto),
+    created,
+});
+
+function refusing(
+    storage: ReturnType<typeof memory>,
+    refuse: (key: string) => boolean = () => true,
+) {
+    const { setItem } = storage;
+    storage.setItem = (key, value) => {
+        if (refuse(key)) throw new DOMException("Full", "QuotaExceededError");
+        setItem(key, value);
+    };
+    return () => {
+        storage.setItem = setItem;
+    };
+}
+
+const savedInvites = (store: Store) =>
+    store.savedGames().map(({ invite }) => invite);
+
+describe("several games on one phone", () => {
+    test("tabs in different games each keep their own link and share one list", () => {
+        const local = memory();
+        const first = openStore(local, memory());
+        const second = openStore(local, memory());
+        first.saveInvite(gameX.a);
+        second.saveInvite(gameY.b);
+        first.saveInvite(gameX.a, { team: "a", name: "Saturday" });
+
+        expect(first.tabInvite()).toEqual(gameX.a);
+        expect(second.tabInvite()).toEqual(gameY.b);
+        const fresh = openStore(local, memory());
+        expect(fresh.tabInvite()).toBeNull();
+        expect(fresh.savedInvite()).toEqual(gameX.a);
+        expect(fresh.savedGames()).toStrictEqual([
+            { invite: gameX.a, team: "a", name: "Saturday" },
+            { invite: gameY.b },
+        ]);
+    });
+
+    test("saving a link again keeps the team and game name already known", () => {
+        const store = openStore(memory(), memory());
+        store.saveInvite(gameX.a, { team: "a", name: "Saturday" });
+        store.saveInvite(gameX.a);
+        expect(store.savedGames()).toStrictEqual([
+            { invite: gameX.a, team: "a", name: "Saturday" },
+        ]);
+    });
+
+    test("switching teams leaves only the new team's link on the phone", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        store.saveInvite(gameX.a, { team: "a", name: "Saturday" });
+        store.saveInvite(gameY.a);
+        store.saveInvite(gameX.b);
+        expect(store.savedGames()).toStrictEqual([
+            { invite: gameX.b, name: "Saturday" },
+            { invite: gameY.a },
+        ]);
+        expect(JSON.stringify([...local.data])).not.toContain(gameX.a.token);
+    });
+
+    test("a storage key never names a team's secret", () => {
+        const local = memory();
+        const session = memory();
+        const store = openStore(local, session);
+        const creation = newCreation();
+        store.saveInvite(gameX.a);
+        store.saveCreation(creation);
+        const keys = [...local.data.keys(), ...session.data.keys()].join();
+        expect(keys).toContain(gameX.a.gameId);
+        for (const secret of [
+            gameX.a.token,
+            creation.request.tokens.a,
+            creation.request.tokens.b,
+        ])
+            expect(keys).not.toContain(secret);
+    });
+
+    test("losing one game leaves the others, and the next most recent opens", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        store.saveInvite(gameX.a);
+        store.saveInvite(gameY.a);
+        store.saveInvite(gameZ.a);
+        store.forgetInvite(gameZ.a);
+        expect(store.tabInvite()).toBeNull();
+        expect(store.savedInvite()).toEqual(gameY.a);
+        expect(savedInvites(openStore(local, memory()))).toEqual([
+            gameY.a,
+            gameX.a,
+        ]);
+    });
+
+    test("a late cleanup cannot remove the team joined since", () => {
+        const local = memory();
+        const stale = openStore(local, memory());
+        stale.saveInvite(gameX.a);
+        const current = openStore(local, memory());
+        current.saveInvite(gameX.b, { team: "b" });
+        current.saveInvite(gameY.a);
+        stale.forgetInvite(gameX.a);
+        expect(stale.tabInvite()).toBeNull();
+        expect(current.savedGames()).toEqual([
+            { invite: gameY.a },
+            { invite: gameX.b, team: "b" },
+        ]);
+    });
+
+    test("a tab that reloads does not bring back a game another tab left", () => {
+        const local = memory();
+        const session = memory();
+        const creation = newCreation();
+        const left = openStore(local, session);
+        left.saveInvite(gameX.a);
+        left.saveCreation(creation);
+        const other = openStore(local, memory());
+        other.forgetInvite(gameX.a);
+        other.forgetCreation(creation.request.gameId);
+        const reloaded = openStore(local, session);
+        expect(reloaded.tabInvite()).toEqual(gameX.a);
+        expect(reloaded.savedGames()).toEqual([]);
+        expect(reloaded.creations()).toEqual([]);
+    });
+
+    test("a damaged entry costs that game only", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        store.saveInvite(gameX.a);
+        store.saveInvite(gameY.a);
+        for (const key of local.data.keys())
+            if (key.includes(gameX.a.gameId)) local.setItem(key, "{not json");
+        expect(savedInvites(store)).toEqual([gameY.a]);
+        expect([...local.data.values()]).not.toContain("{not json");
+    });
+
+    test("going home clears this tab only", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        const other = openStore(local, memory());
+        const creation = newCreation();
+        store.saveInvite(gameX.a);
+        store.saveCreation(creation);
+        other.saveInvite(gameY.a);
+        store.clearTab();
+        expect(store.tabInvite()).toBeNull();
+        expect(store.tabCreation()).toBeNull();
+        expect(savedInvites(store)).toEqual([gameY.a, gameX.a]);
+        expect(store.creations()).toEqual([creation]);
+        expect(other.tabInvite()).toEqual(gameY.a);
+    });
+});
+
+describe("unfinished games", () => {
+    test("each one stays recoverable until it is resolved", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        const first = newCreation();
+        const second = newCreation(false);
+        const third = newCreation();
+        for (const creation of [first, second, third])
+            store.saveCreation(creation);
+        const fresh = openStore(local, memory());
+        expect(fresh.creations()).toStrictEqual([third, second, first]);
+        fresh.forgetCreation(third.request.gameId);
+        expect(fresh.savedCreation()).toEqual(second);
+        fresh.saveCreation({ ...second, created: true });
+        fresh.forgetCreation(second.request.gameId);
+        expect(fresh.savedCreation()).toEqual(first);
+        fresh.forgetCreation(first.request.gameId);
+        expect(fresh.creations()).toEqual([]);
+        expect(fresh.savedCreation()).toBeNull();
+    });
+
+    test("a finished creation never goes back to unfinished", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        const pending = newCreation(false);
+        store.saveCreation(pending);
+        refusing(local, (key) => key === LATEST_CREATION);
+        store.saveCreation({ ...pending, created: true });
+        expect(openStore(local, memory()).creations()).toEqual([
+            { ...pending, created: true },
+        ]);
+    });
+});
+
+describe("links saved by an earlier version", () => {
+    const old = (storage: Storage, invite: Invite) =>
+        storage.setItem(LATEST, JSON.stringify(invite));
+    const oldCreation = (storage: Storage, creation: Creation) =>
+        storage.setItem(LATEST_CREATION, JSON.stringify(creation));
+
+    test("the phone's game and this tab's game both join the list", () => {
+        const local = memory();
+        const session = memory();
+        const inTab = newCreation();
+        const onPhone = newCreation(false);
+        old(session, gameX.a);
+        old(local, gameY.a);
+        oldCreation(session, inTab);
+        oldCreation(local, onPhone);
+        const store = openStore(local, session);
+        expect(store.tabInvite()).toEqual(gameX.a);
+        expect(store.savedInvite()).toEqual(gameY.a);
+        expect(savedInvites(store)).toEqual([gameY.a, gameX.a]);
+        expect(store.tabCreation()).toEqual(inTab);
+        expect(store.creations()).toEqual([onPhone, inTab]);
+    });
+
+    test("opening another game first does not lose them", () => {
+        const local = memory();
+        const session = memory();
+        const inTab = newCreation();
+        const onPhone = newCreation();
+        const newest = newCreation();
+        old(session, gameX.a);
+        old(local, gameY.a);
+        oldCreation(session, inTab);
+        oldCreation(local, onPhone);
+        const store = openStore(local, session);
+        store.saveInvite(gameZ.a);
+        store.saveCreation(newest);
+        const fresh = openStore(local, memory());
+        expect(savedInvites(fresh)).toEqual([gameZ.a, gameY.a, gameX.a]);
+        expect(fresh.creations()).toEqual([newest, onPhone, inTab]);
+    });
+
+    test("an old tab cannot replace or outrank what an updated tab saved first", () => {
+        const local = memory();
+        const updated = openStore(local, memory());
+        updated.saveInvite(gameX.b, { team: "b" });
+        updated.saveInvite(gameY.a);
+        const sameGame = memory();
+        old(sameGame, gameX.a);
+        const otherGame = memory();
+        old(otherGame, gameZ.a);
+        expect(openStore(local, sameGame).tabInvite()).toEqual(gameX.a);
+        expect(openStore(local, otherGame).tabInvite()).toEqual(gameZ.a);
+        expect(updated.savedGames()).toEqual([
+            { invite: gameY.a },
+            { invite: gameX.b, team: "b" },
+            { invite: gameZ.a },
+        ]);
+    });
+
+    test("an old tab's resolved game does not return both team links", () => {
+        const local = memory();
+        const session = memory();
+        const creation = newCreation();
+        const team = teamInvites(creation.request);
+        oldCreation(session, creation);
+        old(local, team.a);
+        const store = openStore(local, session);
+        expect(store.tabCreation()).toEqual(creation);
+        expect(store.creations()).toEqual([]);
+        expect(JSON.stringify([...local.data])).not.toContain(team.b.token);
+    });
+
+    test("an old tab still in use updates the list with its newer choice", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        const creation = newCreation();
+        const team = teamInvites(creation.request);
+        store.saveCreation({ ...creation, created: false });
+        oldCreation(local, creation);
+        expect(store.creations()).toEqual([creation]);
+        store.saveInvite(gameX.a, { team: "a", name: "Saturday" });
+        old(local, gameX.b);
+        expect(store.savedGames()).toEqual([
+            { invite: gameX.b, name: "Saturday" },
+        ]);
+        old(local, team.a);
+        local.removeItem(LATEST_CREATION);
+        expect(store.savedInvite()).toEqual(team.a);
+        expect(store.creations()).toEqual([]);
+    });
+
+    test("an old tab can still read the latest link and creation", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        const creation = newCreation();
+        store.saveInvite(gameX.a, { team: "a", name: "Saturday" });
+        store.saveCreation(creation);
+        expect(JSON.parse(local.getItem(LATEST) ?? "")).toStrictEqual(gameX.a);
+        expect(JSON.parse(local.getItem(LATEST_CREATION) ?? "")).toStrictEqual(
+            creation,
+        );
+    });
+});
+
+describe("storage the browser refuses", () => {
+    test("the open page still lists its games, settings and unfinished games", () => {
+        const throwing = memory();
+        refusing(throwing);
+        for (const local of [null, throwing]) {
+            const store = openStore(local, null);
+            const prefs = { deviceId: crypto.randomUUID(), alerts: true };
+            const creation = newCreation();
+            store.saveInvite(gameX.a, { team: "a" });
+            store.saveInvite(gameY.a);
+            store.saveCreation(creation);
+            store.savePrefs(gameId, "a", prefs);
+            expect(store.saving).toBe(false);
+            expect(store.savedGames()).toEqual([
+                { invite: gameY.a },
+                { invite: gameX.a, team: "a" },
+            ]);
+            expect(store.creations()).toEqual([creation]);
+            expect(store.prefs(gameId, "a")).toEqual(prefs);
+            store.forgetInvite(gameY.a);
+            store.forgetCreation(creation.request.gameId);
+            expect(store.savedInvite()).toEqual(gameX.a);
+            expect(store.creations()).toEqual([]);
+        }
+    });
+
+    test("a full phone never keeps the old team's link after a switch", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        store.saveInvite(gameX.a);
+        refusing(local);
+        store.saveInvite(gameX.b);
+        expect(store.saving).toBe(false);
+        expect(savedInvites(store)).toEqual([gameX.b]);
+        expect(openStore(local, memory()).savedGames()).toEqual([]);
+    });
+
+    test("a full phone keeps the games it saved earlier", () => {
+        const local = memory();
+        openStore(local, memory()).saveInvite(gameX.a);
+        refusing(local);
+        const store = openStore(local, memory());
+        store.saveInvite(gameX.a, { team: "a" });
+        store.saveInvite(gameY.a);
+        expect(savedInvites(store)).toEqual([gameY.a, gameX.a]);
+        expect(savedInvites(openStore(local, memory()))).toEqual([gameX.a]);
+    });
+
+    test("a phone that is full when the page opens still has its games", () => {
+        const localStorage = memory();
+        const sessionStorage = memory();
+        openStore(localStorage, sessionStorage).saveInvite(gameX.a);
+        refusing(localStorage);
+        refusing(sessionStorage);
+        vi.stubGlobal("window", { localStorage, sessionStorage });
+        try {
+            const store = browserStore();
+            expect(store.tabInvite()).toEqual(gameX.a);
+            expect(savedInvites(store)).toEqual([gameX.a]);
+            store.saveInvite(gameX.b);
+            expect(store.saving).toBe(false);
+            expect(JSON.stringify([...localStorage.data])).not.toContain(
+                gameX.a.token,
+            );
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    test("a browser that blocks storage opens an unsaved game", () => {
+        const blocked = () => {
+            throw new DOMException("Disabled", "SecurityError");
+        };
+        vi.stubGlobal(
+            "window",
+            Object.defineProperties(
+                {},
+                {
+                    localStorage: { get: blocked },
+                    sessionStorage: { get: blocked },
+                },
+            ),
+        );
+        try {
+            const store = browserStore();
+            expect(store.saving).toBe(false);
+            store.saveInvite(gameX.a);
+            expect(savedInvites(store)).toEqual([gameX.a]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    test("a link only this tab holds is saved once there is room", () => {
+        const local = memory();
+        const session = memory();
+        session.setItem(LATEST, JSON.stringify(gameX.a));
+        const allow = refusing(local);
+        expect(savedInvites(openStore(local, session))).toEqual([gameX.a]);
+        allow();
+        openStore(local, session);
+        expect(savedInvites(openStore(local, memory()))).toEqual([gameX.a]);
+    });
+
+    test("another tab's later save replaces what this page could not save", () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        const allow = refusing(local);
+        store.saveInvite(gameX.a);
+        allow();
+        openStore(local, memory()).saveInvite(gameX.b);
+        expect(savedInvites(store)).toEqual([gameX.b]);
     });
 });
