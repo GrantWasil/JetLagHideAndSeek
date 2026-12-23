@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+import { setupSchema } from "./board";
+import { publicNameSchema } from "./directory";
+import { dayInputSchema, dayKeySchema, gamePlanSchema } from "./plan";
+
 export const MAX_COMMAND_BYTES = 8192;
 export const MAX_QUESTION_MILES = 50;
 export const MAX_TENTACLE_CHOICES = 12;
@@ -261,7 +265,14 @@ const envelope = {
 };
 
 export const commandSchema = z.discriminatedUnion("type", [
-    z.object({ ...envelope, type: z.literal("start") }).strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("start"),
+            dayKey: dayKeySchema.optional(),
+            expectedPlanVersion: count.optional(),
+        })
+        .strict(),
     z
         .object({
             ...envelope,
@@ -286,6 +297,24 @@ export const commandSchema = z.discriminatedUnion("type", [
         .strict(),
     z.object({ ...envelope, type: z.literal("finish") }).strict(),
     z.object({ ...envelope, type: z.literal("swap") }).strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("save-day"),
+            day: dayInputSchema,
+            replaces: setupSchema.shape.date.optional(),
+            expectedPlanVersion: count,
+            feedVersion: setupSchema.shape.feedVersion,
+        })
+        .strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("remove-day"),
+            date: setupSchema.shape.date,
+            expectedPlanVersion: count,
+        })
+        .strict(),
 ]);
 
 export type Command = z.infer<typeof commandSchema>;
@@ -350,6 +379,8 @@ const viewShape = {
     finishedAt: timestampSchema.optional(),
     exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
     history: z.array(finishedRoundSchema),
+    publicName: publicNameSchema.optional(),
+    plan: gamePlanSchema.optional(),
 };
 
 export const hiderViewSchema = z

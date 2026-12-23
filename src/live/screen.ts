@@ -26,5 +26,6 @@ export interface RoundScreenProps {
         photo?: string,
     ) => Promise<boolean>;
     onTeam: () => void;
+    onGames?: () => void;
     loadPhoto: (id: string) => Promise<Blob>;
 }

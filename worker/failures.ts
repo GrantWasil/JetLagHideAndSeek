@@ -39,6 +39,38 @@ const REJECTIONS = {
         status: 409,
         error: "That answer does not fit the question.",
     },
+    "no-plan": {
+        status: 409,
+        error: "This game does not have planned dates.",
+    },
+    "stale-plan": {
+        status: 409,
+        error: "The planned dates changed. Check the latest dates and try again.",
+    },
+    "stale-schedule": {
+        status: 409,
+        error: "The transit schedule changed. Reload and review that date again.",
+    },
+    "unknown-day": {
+        status: 409,
+        error: "That date is not planned in this game.",
+    },
+    "date-taken": {
+        status: 409,
+        error: "That date is already planned.",
+    },
+    "plan-full": {
+        status: 409,
+        error: "A game can have at most 21 planned dates.",
+    },
+    "last-day": {
+        status: 409,
+        error: "Keep at least one planned date.",
+    },
+    "unchecked-day": {
+        status: 409,
+        error: "Review the stops for that date, then save it again.",
+    },
 } satisfies Record<Rejection, Entry>;
 
 export const FAILURES = {

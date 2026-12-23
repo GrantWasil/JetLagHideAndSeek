@@ -87,17 +87,29 @@ function sharedFile<T>(path: string, parse: (raw: unknown) => T) {
 const linesFile = sharedFile(LINES_PATH, (raw) => linesSchema.parse(raw));
 const catalogFile = sharedFile(CATALOG_PATH, parseCatalog);
 
-export async function loadLine({
-    feedVersion,
-    date,
-    routeId,
-    catalog: given,
-}: {
+function rejectFiles(message: string): never {
+    catalogFile.forget();
+    linesFile.forget();
+    throw new Error(message);
+}
+
+interface LineQuery {
     feedVersion: string;
     date: string;
     routeId: string;
     catalog?: Catalog;
-}): Promise<TransitLine> {
+}
+
+/**
+ * Null when the line map has no path for the line on that date. Rejects when
+ * the files can't load, are broken or don't match the schedule.
+ */
+export async function findLine({
+    feedVersion,
+    date,
+    routeId,
+    catalog: given,
+}: LineQuery): Promise<TransitLine | null> {
     const [catalog, file] = await Promise.all([
         given ?? catalogFile.load(),
         linesFile.load(),
@@ -106,25 +118,21 @@ export async function loadLine({
         catalog.feedVersion !== feedVersion ||
         file.feedVersion !== feedVersion ||
         file.sha256 !== catalog.source.sha256
-    ) {
-        catalogFile.forget();
-        linesFile.forget();
-        throw new Error(`The line map does not match schedule ${feedVersion}`);
-    }
+    )
+        rejectFiles(`The line map does not match schedule ${feedVersion}`);
 
     const { active } = scheduledServices(catalog, date);
     const runs = (ids: string[]) =>
         ids.some((id) => {
             const service = catalog.services.findIndex((s) => s.id === id);
             if (service < 0)
-                throw new Error(`Line ${routeId} has unknown service ${id}`);
+                rejectFiles(`Line ${routeId} has unknown service ${id}`);
             return active[service];
         });
     const [, paths = [], pickupOnly = []] =
         file.lines.find(([id]) => id === routeId) ?? [];
     const activePaths = paths.filter(([ids]) => runs(ids));
-    if (activePaths.length === 0)
-        throw new Error(`Line ${routeId} does not run on ${date}`);
+    if (activePaths.length === 0) return null;
 
     const route = catalog.routes.findIndex(({ id }) => id === routeId);
     const activeSets = catalog.serviceSets.map((set) =>
@@ -153,4 +161,12 @@ export async function loadLine({
         paths: activePaths.map(([, path]) => path),
         stops,
     };
+}
+
+/** Like `findLine`, but also rejects when there is no path. */
+export async function loadLine(query: LineQuery): Promise<TransitLine> {
+    const line = await findLine(query);
+    if (!line)
+        throw new Error(`Line ${query.routeId} does not run on ${query.date}`);
+    return line;
 }

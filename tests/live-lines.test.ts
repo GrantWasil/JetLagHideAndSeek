@@ -70,6 +70,7 @@ let respond: (
     signal?: AbortSignal | null,
 ) => Response | Promise<Response>;
 let loadLine: typeof import("@/live/lines").loadLine;
+let findLine: typeof import("@/live/lines").findLine;
 
 const serve =
     (lines: unknown = linesFile(), schedule: unknown = rawCatalog) =>
@@ -84,7 +85,7 @@ beforeEach(async () => {
         return respond(url, init?.signal);
     });
     vi.resetModules();
-    ({ loadLine } = await import("@/live/lines"));
+    ({ findLine, loadLine } = await import("@/live/lines"));
 });
 
 const query = { feedVersion: "test-1", date: "2026-12-21", routeId: "7" };
@@ -207,6 +208,37 @@ describe("loadLine", () => {
     ])("rejects a line file with %s", async (_, change) => {
         respond = serve(linesFile(change));
         await expect(loadLine({ ...query, catalog })).rejects.toThrow();
+    });
+});
+
+describe("findLine", () => {
+    test("finds nothing for a line without a path on the date", async () => {
+        const find = (change: Record<string, string>) =>
+            findLine({ ...query, ...change, catalog });
+        expect(await find({ routeId: "9" })).toBeNull();
+        expect(await find({ routeId: "W" })).toBeNull();
+        const sunday = await find({ routeId: "9", date: "2026-12-25" });
+        expect(sunday?.paths).toHaveLength(1);
+    });
+
+    test.each([
+        ["the file is down", () => new Response("", { status: 503 })],
+        ["the file is broken", () => new Response("<!doctype html>")],
+        [
+            "the file is from another schedule",
+            () => Response.json(linesFile({ feedVersion: "test-0" })),
+        ],
+        [
+            "the line has an unknown service",
+            () =>
+                Response.json(linesFile({ lines: [seventh([["XX"], MAIN])] })),
+        ],
+    ])("rejects when %s, then finds the line on a retry", async (_, broken) => {
+        respond = broken;
+        await expect(findLine({ ...query, catalog })).rejects.toThrow();
+        respond = serve();
+        const line = await findLine({ ...query, catalog });
+        expect(line?.paths).toHaveLength(2);
     });
 });
 

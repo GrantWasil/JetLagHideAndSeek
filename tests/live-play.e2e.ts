@@ -8,6 +8,9 @@ import {
     expectWholeLine,
     linePath,
     markAt,
+    NO_STOP_NEARBY,
+    OSAGE,
+    pickFromLine,
     tapPlace,
     W,
 } from "./live-line-map";
@@ -962,7 +965,7 @@ test("seekers see a whole line with possible, ruled out and left out stops apart
     await expectWholeLine(page);
     expect(await markAt(page, W.garrison)).toBe("hollow");
     expect(await markAt(page, W.redRocks)).toBe("cross");
-    await tapPlace(page, hasTouch, W.redRocks);
+    await pickFromLine(page, "Red Rocks College Station");
     await expect(card.locator(".stop-status")).toHaveText("Not in this game");
     await expect(page.locator(".play-count strong")).toHaveText("9");
 
@@ -995,10 +998,12 @@ test("hiders can look at a line without changing their pick or missing a questio
 
     await findInGame(page, "Lakewood-Wadsworth");
     await expectWholeLine(page);
-    await tapPlace(page, hasTouch, W.golden);
+    await pickFromLine(page, "Jefferson CO Government-Golden Station");
     await expect(stopCard(page).locator(".stop-status")).toHaveText(
         "Not in this game",
     );
+    await tapPlace(page, hasTouch, W.lakewood);
+    await expect(stopCard(page)).toHaveCount(0);
     await tab(page, "Play");
     await expect(stopCard(page)).toHaveCount(0);
     await picked.click();
@@ -1016,4 +1021,21 @@ test("hiders can look at a line without changing their pick or missing a questio
     await expect(
         page.getByRole("button", { name: "Send answer" }),
     ).toBeInViewport();
+});
+
+test("the first map tap on an open line in the game only closes it", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page, "b");
+    const card = stopCard(page);
+    for (const place of [OSAGE, W.garrison, W.golden, NO_STOP_NEARBY]) {
+        await findInGame(page, "Lakewood-Wadsworth");
+        await expectWholeLine(page);
+        await tapPlace(page, hasTouch, place);
+        await expect(card).toHaveCount(0);
+        await expect(linePath(page)).toHaveCount(0);
+        await expect(gameSearch(page)).toHaveValue("Lakewood-Wadsworth");
+    }
+    expect(await sent(page)).toEqual([]);
 });

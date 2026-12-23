@@ -1,5 +1,15 @@
 import { z } from "zod";
 
+import type { Board } from "./board";
+import { publicNameSchema } from "./directory";
+import {
+    byDate,
+    dayRef,
+    type GamePlan,
+    gamePlanSchema,
+    matchesDay,
+    MAX_PLAY_DAYS,
+} from "./plan";
 import {
     answerFits,
     type Command,
@@ -49,6 +59,8 @@ export const gameStateSchema = z
         hidingTeam: teamIdSchema,
         round: roundSchema,
         history: z.array(finishedRoundSchema),
+        publicName: publicNameSchema.optional(),
+        plan: gamePlanSchema.optional(),
     })
     .strict()
     .refine((state) => state.publicRevision <= state.revision, {
@@ -61,6 +73,7 @@ type Round = GameState["round"];
 export type RoundRules = {
     hidingMinutes: number;
     eligibleStopIds: ReadonlySet<string>;
+    dayBoard?: Board;
 };
 
 export type Rejection =
@@ -72,7 +85,15 @@ export type Rejection =
     | "question-pending"
     | "question-limit"
     | "not-pending-question"
-    | "incompatible-answer";
+    | "incompatible-answer"
+    | "no-plan"
+    | "stale-plan"
+    | "stale-schedule"
+    | "unknown-day"
+    | "date-taken"
+    | "plan-full"
+    | "last-day"
+    | "unchecked-day";
 
 export type CommandReceipt = {
     commandId: string;
@@ -161,8 +182,55 @@ export function checkDuplicate(
         : "conflict";
 }
 
+type DayEdit = Extract<Command, { type: "save-day" | "remove-day" }>;
+type RoundCommand = Exclude<Command, DayEdit>;
+
+function editPlan(
+    { plan, round }: GameState,
+    command: DayEdit,
+    board: Board | undefined,
+): GamePlan | Rejection {
+    if (!plan) return "no-plan";
+    if (command.expectedPlanVersion !== plan.version) return "stale-plan";
+    const target =
+        command.type === "remove-day" ? command.date : command.replaces;
+    const days = plan.days.filter((day) => day.date !== target);
+    if (target !== undefined && days.length === plan.days.length) {
+        return "unknown-day";
+    }
+    const version = plan.version + 1;
+    if (command.type === "save-day") {
+        const { day, feedVersion } = command;
+        if (days.some(({ date }) => date === day.date)) return "date-taken";
+        if (days.length >= MAX_PLAY_DAYS) return "plan-full";
+        if (!board) return "unchecked-day";
+        if (board.feedVersion !== feedVersion) return "stale-schedule";
+        if (!matchesDay(plan, day, board)) return "unchecked-day";
+        days.push(dayRef(day, version, board));
+        days.sort(byDate);
+    }
+    if (days.length === 0) return "last-day";
+    const current = round.stage === "lobby" ? days[0] : plan.current;
+    return { ...plan, days, version, current };
+}
+
+function planForStart(
+    plan: GamePlan | undefined,
+    { dayKey, expectedPlanVersion }: Extract<Command, { type: "start" }>,
+): GamePlan | undefined | Rejection {
+    if (!plan) {
+        const dated = dayKey !== undefined || expectedPlanVersion !== undefined;
+        return dated ? "no-plan" : undefined;
+    }
+    const current = plan.days.find((day) => day.key === dayKey);
+    return current && expectedPlanVersion === plan.version
+        ? { ...plan, current }
+        : "stale-plan";
+}
+
 type Change = {
     next: Pick<GameState, "roundNumber" | "hidingTeam" | "round" | "history">;
+    plan?: GamePlan;
     isPublic: boolean;
 };
 
@@ -170,7 +238,7 @@ function transition(
     rules: RoundRules,
     state: GameState,
     role: Role,
-    command: Command,
+    command: RoundCommand,
     now: number,
 ): Change | Rejection {
     const { round } = state;
@@ -185,6 +253,8 @@ function transition(
         case "start": {
             if (role !== "hider") return "wrong-role";
             if (round.stage !== "lobby") return "wrong-phase";
+            const plan = planForStart(state.plan, command);
+            if (typeof plan === "string") return plan;
             const { hidingMinutes } = rules;
             if (
                 !Number.isInteger(hidingMinutes) ||
@@ -203,6 +273,7 @@ function transition(
                         exchanges: [],
                     },
                 },
+                plan,
                 isPublic: true,
             };
         }
@@ -335,10 +406,33 @@ function transition(
                     round: { stage: "lobby" },
                     history: [...state.history, finished],
                 },
+                plan: state.plan && {
+                    ...state.plan,
+                    current: state.plan.days[0],
+                },
                 isPublic: true,
             };
         }
     }
+}
+
+function receiptFor(
+    team: TeamId,
+    command: Command,
+    revision: number,
+): CommandReceipt {
+    return {
+        commandId: command.id,
+        signature: commandSignature(team, command),
+        revision,
+    };
+}
+
+function publicDetails({ publicName, plan }: GameState) {
+    return {
+        ...(publicName !== undefined && { publicName }),
+        ...(plan && { plan }),
+    };
 }
 
 export function decide({
@@ -354,22 +448,29 @@ export function decide({
     if (command.expectedRevision !== visibleRevision(state, team)) {
         return { ok: false, reason: "stale-revision" };
     }
+    if (command.type === "save-day" || command.type === "remove-day") {
+        const plan = editPlan(state, command, rules.dayBoard);
+        if (typeof plan === "string") return { ok: false, reason: plan };
+        return {
+            ok: true,
+            state: { ...state, plan },
+            receipt: receiptFor(team, command, state.revision),
+        };
+    }
     const change = transition(rules, state, roleOf(state, team), command, now);
     if (typeof change === "string") return { ok: false, reason: change };
 
     const revision = state.revision + 1;
+    const plan = change.plan ?? state.plan;
     return {
         ok: true,
         state: {
             ...change.next,
             revision,
             publicRevision: change.isPublic ? revision : state.publicRevision,
+            ...publicDetails({ ...state, plan }),
         },
-        receipt: {
-            commandId: command.id,
-            signature: commandSignature(team, command),
-            revision,
-        },
+        receipt: receiptFor(team, command, revision),
     };
 }
 
@@ -400,6 +501,7 @@ export function projectView(
             : {}),
         ...(round.stage === "finished" ? { finishedAt: round.finishedAt } : {}),
         history: state.history,
+        ...publicDetails(state),
     };
     if (roleOf(state, team) === "seeker") return { ...base, role: "seeker" };
     return round.stage === "lobby" || !round.lock

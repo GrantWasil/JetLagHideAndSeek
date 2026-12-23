@@ -1,8 +1,8 @@
 import {
     type Suggestion,
     type SuggestionInput,
-    suggestionWindow,
     suggestStops,
+    travelWindow,
 } from "@/live/setup/suggest";
 import { loadTimetable, reachableStops } from "@/live/setup/timetable";
 import { type Catalog, serviceDay } from "@/live/transit";
@@ -20,13 +20,7 @@ self.onmessage = async ({ data }: MessageEvent<SuggestRequest>) => {
     try {
         const day = serviceDay(data.catalog, data.date);
         const { input } = data;
-        const window =
-            input.start.kind === "fixed"
-                ? suggestionWindow(
-                      input.start.departureMinutes,
-                      input.hidingMinutes,
-                  )
-                : undefined;
+        const window = travelWindow(input);
         const timetable = await loadTimetable(data.catalog, day, { window });
         reply(suggestStops(input, (q) => reachableStops(timetable, q)));
     } catch {

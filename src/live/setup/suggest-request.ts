@@ -1,13 +1,15 @@
-import { type Size, SIZE_GUIDANCE } from "@/live/board";
+import { type Setup, type Size, SIZE_GUIDANCE } from "@/live/board";
+import { borderFromRing } from "@/live/setup/border";
 import {
     fieldErrors,
+    formatDate,
     previewSetup,
     type SetupState,
     SIZE_LABEL,
     stopsInside,
     suggestionChanges,
 } from "@/live/setup/draft";
-import type { Start, Suggestion } from "@/live/setup/suggest";
+import type { Start, SuggestHours, Suggestion } from "@/live/setup/suggest";
 import type { SuggestReply, SuggestRequest } from "@/live/setup/suggest-worker";
 import { type Catalog, serviceDay } from "@/live/transit";
 
@@ -55,10 +57,18 @@ export function parseTime(text: string): number | null {
     return match && Number(match[1]) * 60 + Number(match[2]);
 }
 
+const validHours = ({ startMinute, endMinute }: SuggestHours) =>
+    Number.isInteger(startMinute) &&
+    Number.isInteger(endMinute) &&
+    startMinute >= 0 &&
+    startMinute < endMinute &&
+    endMinute <= 24 * 60;
+
 export function planSuggestion(
     catalog: Catalog,
     state: SetupState,
     form: SuggestForm,
+    hours?: SuggestHours,
 ): SuggestPlan {
     const { draft } = state;
     const problem = (text: string, field?: SuggestField): SuggestPlan => ({
@@ -76,6 +86,8 @@ export function planSuggestion(
             `Enter a stop limit from ${min} to ${max} for ${SIZE_LABEL[draft.size]}.`,
             "limit",
         );
+    if (hours && !validHours(hours))
+        return problem("Choose a start time and a later end time.", "time");
 
     const { date, boundary, hidingMinutes, radiusMiles } = previewSetup(
         catalog,
@@ -86,7 +98,9 @@ export function planSuggestion(
     if (form.start === "fixed") {
         const stop = day.stops.find((stop) => stop.id === form.startId);
         if (!stop) return problem("Choose where hiders start.", "start");
-        const departureMinutes = parseTime(form.time);
+        const departureMinutes = hours
+            ? hours.startMinute
+            : parseTime(form.time);
         if (departureMinutes === null)
             return problem("Enter the time hiders leave.", "time");
         start = { kind: "fixed", stop, departureMinutes };
@@ -132,12 +146,64 @@ export function planSuggestion(
                 hidingMinutes,
                 limit: limit - kept,
                 start,
+                ...(hours && { hours }),
             },
         },
         routeIds: form.chosenRoutesOnly
             ? []
-            : day.routes.map((route) => route.id),
+            : (hours ? catalog : day).routes.map((route) => route.id),
         kept,
+    };
+}
+
+/**
+ * Plans the search for one date of a game with several. `template` keeps every
+ * line the host chose and only the stops they excluded by hand.
+ */
+export function planDaySuggestion(
+    catalog: Catalog,
+    template: Setup,
+    { date, startMinute, endMinute }: SuggestHours & { date: string },
+    settings: {
+        limit: number;
+        start: Start["kind"];
+        chosenRoutesOnly: boolean;
+    },
+): { ok: true; request: SuggestRequest } | { ok: false; text: string } {
+    const { size, startStopId } = template;
+    const plan = planSuggestion(
+        catalog,
+        {
+            draft: {
+                size,
+                date,
+                hidingMinutes: String(template.hidingMinutes),
+                radiusMiles: String(template.radiusMiles),
+                border: borderFromRing(template.boundary),
+                routeIds: new Set(template.routeIds),
+                excludedStopIds: new Set(template.excludedStopIds),
+                startStopId,
+                suggested: null,
+            },
+            lastValidDate: date,
+            replaced: null,
+        },
+        {
+            ...suggestForm(size),
+            limit: String(settings.limit),
+            start: settings.start,
+            startId: startStopId ?? null,
+            chosenRoutesOnly: settings.chosenRoutesOnly,
+        },
+        { startMinute, endMinute },
+    );
+    if (plan.ok) return { ok: true, request: plan.request };
+    if (plan.field !== "start" || !startStopId)
+        return { ok: false, text: plan.text };
+    const start = catalog.stops.find((stop) => stop.id === startStopId);
+    return {
+        ok: false,
+        text: `${start?.name ?? "The start"} has no service on ${formatDate(date)}. Choose another start.`,
     };
 }
 

@@ -264,7 +264,8 @@ export function scheduledServices(catalog: Catalog, date: string) {
     return { active, serviceIds };
 }
 
-export function serviceDay(catalog: Catalog, date: string): ServiceDay {
+/** Like `serviceDay`, but doesn't replace the day the catalog holds. */
+export function peekServiceDay(catalog: Catalog, date: string): ServiceDay {
     if (catalog.currentDay?.date === date) return catalog.currentDay;
     const { active, serviceIds } = scheduledServices(catalog, date);
     const setActive = catalog.serviceSets.map((set) =>
@@ -284,14 +285,16 @@ export function serviceDay(catalog: Catalog, date: string): ServiceDay {
         for (const routeId of serving) routeIds.add(routeId);
         stops.push({ ...stop, routeIds: serving, alightRouteIds: alighting });
     }
-    const day = {
+    return {
         date,
         serviceIds,
         stops,
         routes: catalog.routes.filter((route) => routeIds.has(route.id)),
     };
-    catalog.currentDay = day;
-    return day;
+}
+
+export function serviceDay(catalog: Catalog, date: string): ServiceDay {
+    return (catalog.currentDay = peekServiceDay(catalog, date));
 }
 
 function rank(route: TransitRoute, query: string): number {

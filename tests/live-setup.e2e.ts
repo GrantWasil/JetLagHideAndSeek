@@ -10,16 +10,23 @@ import {
     SMALL_BOUNDARY,
     starterSetup,
 } from "@/live/board";
-import { formatArea } from "@/live/setup/draft";
+import { createPlan } from "@/live/plan";
+import { formatArea, stopsInside } from "@/live/setup/draft";
 import { parseCatalog, serviceDay } from "@/live/transit";
 
+import { expectFocusStays, historyEntry } from "./live-focus";
 import {
     expectWholeLine,
     linePath,
     markAt,
+    NO_STOP_NEARBY,
+    OSAGE,
+    pickFromLine,
+    spotOf,
     tapPlace,
     W,
 } from "./live-line-map";
+import type { CreateLog } from "./live-setup-harness";
 
 const catalog = parseCatalog(
     JSON.parse(
@@ -69,6 +76,10 @@ async function stopCount(page: Page): Promise<number> {
 
 async function created(page: Page): Promise<Setup[]> {
     return page.evaluate(() => window.liveSetup?.created ?? []);
+}
+
+async function requests(page: Page): Promise<CreateLog[]> {
+    return page.evaluate(() => window.liveSetup?.requests ?? []);
 }
 
 async function center(locator: Locator) {
@@ -659,13 +670,13 @@ test("one tap on a suggested stop shows the whole W and crosses out what the gam
     await shot(page, "line-w");
 
     const whole = await streetView(page);
-    await tapPlace(page, hasTouch, W.golden);
-    await expect(card.getByRole("heading")).toHaveText(
+    await card.getByText("See all 15 stops").click();
+    await pickFromLine(page, "Jefferson CO Government-Golden Station");
+    await expect(card.getByRole("heading").first()).toHaveText(
         "Jefferson CO Government-Golden Station",
     );
     await expect(card.locator(".stop-status")).toHaveText("Outside the border");
     await expectSameView(page, whole);
-    await card.getByText("See all 15 stops").click();
     const left = card.getByRole("list", { name: "Left out" });
     await expect(left.getByRole("button")).toHaveText([
         /^Federal Center Station/,
@@ -699,9 +710,74 @@ test("one tap on a suggested stop shows the whole W and crosses out what the gam
     expect(outside).toEqual([]);
 });
 
-test("a hub offers its lines by name, keeps the chosen one along the way and hands the search back", async ({
+test("the first map tap on an open line goes back to the suggested stops, wherever it lands", async ({
     page,
     hasTouch,
+}) => {
+    await open(page);
+    await previewSmall(page);
+    const card = stopCard(page);
+    const before = await streetView(page);
+    for (const place of [OSAGE, W.garrison, W.golden, NO_STOP_NEARBY]) {
+        await tapPlace(page, hasTouch, W.lakewood);
+        await expectWholeLine(page);
+        await tapPlace(page, hasTouch, place);
+        await expect(card).toHaveCount(0);
+        await expect(linePath(page)).toHaveCount(0);
+        await expectSameView(page, before);
+        await expect(
+            page.getByRole("button", { name: "Use these stops" }),
+        ).toBeVisible();
+    }
+    await tapPlace(page, hasTouch, W.garrison);
+    await expect(card.getByRole("heading")).toHaveText("Garrison Station");
+});
+
+test("a double tap still zooms the map and counts as one tap on it", async ({
+    page,
+}) => {
+    await open(page);
+    await starterSmall(page);
+    const card = stopCard(page);
+    const doubleTap = async (place: { lat: number; lng: number }) => {
+        const { zoom } = await streetView(page);
+        const { x, y } = await spotOf(page, place);
+        await page.mouse.dblclick(x, y);
+        expect((await streetView(page)).zoom).toBeGreaterThan(zoom + 0.9);
+    };
+    await doubleTap(W.lakewood);
+    await expect(card.getByRole("heading")).toHaveText(
+        "Lakewood-Wadsworth Station",
+    );
+    await doubleTap(W.garrison);
+    await expect(card).toHaveCount(0);
+});
+
+test("one map tap closes a line that is still loading or failed to load", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await starterSmall(page);
+    const card = stopCard(page);
+    const release = await holdLines(page);
+    await tapPlace(page, hasTouch, W.lakewood);
+    await expect(card).toContainText("Loading the whole W Line…");
+    await tapPlace(page, hasTouch, W.garrison);
+    await expect(card).toHaveCount(0);
+
+    await page.route("**/live/denver-lines.json", (route) => route.abort());
+    release();
+    await page.reload();
+    await starterSmall(page);
+    await tapPlace(page, hasTouch, W.lakewood);
+    await expect(card).toContainText("Couldn’t load the whole W Line.");
+    await tapPlace(page, hasTouch, OSAGE);
+    await expect(card).toHaveCount(0);
+});
+
+test("a hub offers its lines by name, keeps the chosen one along the way and hands the search back", async ({
+    page,
 }) => {
     await open(page);
     await starterSmall(page);
@@ -722,11 +798,11 @@ test("a hub offers its lines by name, keeps the chosen one along the way and han
     await expect(card.getByText("3 left out")).toBeInViewport({ ratio: 1 });
     await expectWholeLine(page);
     const whole = await streetView(page);
-    await tapPlace(page, hasTouch, W.knox);
-    await expect(card.getByRole("heading")).toHaveText("Knox Station");
+    await pickFromLine(page, "Knox Station");
+    await expect(card.getByRole("heading").first()).toHaveText("Knox Station");
     await expectSameView(page, whole);
-    await tapPlace(page, hasTouch, W.union);
-    await expect(card.getByRole("heading")).toHaveText("Union Station");
+    await pickFromLine(page, "Union Station");
+    await expect(card.getByRole("heading").first()).toHaveText("Union Station");
     await expect(chip(page, "W Line")).toHaveAttribute("aria-pressed", "true");
     await expectSameView(page, whole);
     await shot(page, "line-hub");
@@ -764,8 +840,8 @@ test("a long bus line keeps its marks apart, its counts exact and every stop in 
         "aria-pressed",
         "true",
     );
-    await expect(card).toContainText("9 of 128 stops in the game");
-    await expect(card).toContainText("119 left out");
+    await expect(card).toContainText("11 of 128 stops in the game");
+    await expect(card).toContainText("117 left out");
     await expectWholeLine(page);
     await shot(page, "line-dense");
 
@@ -782,10 +858,10 @@ test("a long bus line keeps its marks apart, its counts exact and every stop in 
 
     await card.getByText("See all 128 stops").click();
     const left = card.getByRole("list", { name: "Left out" });
-    await expect(left.getByRole("button")).toHaveCount(119);
+    await expect(left.getByRole("button")).toHaveCount(117);
     await expect(
         card.getByRole("list", { name: "In the game" }).getByRole("button"),
-    ).toHaveCount(9);
+    ).toHaveCount(11);
     const gate = left.getByRole("button", { name: "Union Station Gate B14" });
     await expect(gate).toContainText("Pickup only on 15");
     await gate.click();
@@ -882,11 +958,11 @@ test("excluding a stop and choosing a start from the card show on the line", asy
     await expect(card).toContainText("11 of 15 stops in the game");
     await expect(card).toContainText("1 excluded");
     await expect(card).toContainText("3 left out");
-    await tapPlace(page, hasTouch, W.garrison);
+    await pickFromLine(page, "Garrison Station");
     expect(await markAt(page, W.lakewood)).toBe("hollow");
     await expectSameView(page, whole);
 
-    await tapPlace(page, hasTouch, W.golden);
+    await pickFromLine(page, "Jefferson CO Government-Golden Station");
     await expect(card.locator(".stop-status")).toHaveText("Outside the border");
     await card.getByRole("button", { name: "Use as start" }).click();
     await expect(card).toHaveCount(0);
@@ -1031,6 +1107,7 @@ test("a tapped stop can be both the start and excluded, and the star never takes
         ),
     ).toContain("leaflet-container");
     expect(Math.hypot(x - map.x, y - map.y)).toBeGreaterThan(20);
+    await page.waitForTimeout(400);
     await tap(page, hasTouch, map.x, map.y);
     await expect(card).toContainText("Excluded");
     await expect(card).toContainText("Start for both teams");
@@ -1147,16 +1224,20 @@ test("edits the border with drag, keyboard, midpoint and undo", async ({
     expect(Math.abs(back.y - points[0].y - drift.y)).toBeLessThan(3);
     await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
 
+    const full = page.getByRole("button", { name: "Show the whole border" });
+    await full.click();
+    const start = await center(corners.nth(0));
     const out = { x: points[0].x - mid.x, y: points[0].y - mid.y };
     const length = Math.hypot(out.x, out.y);
-    await drag(page, back, {
-        x: back.x + (out.x / length) * 40,
-        y: back.y + (out.y / length) * 40,
+    await drag(page, start, {
+        x: start.x + (out.x / length) * 40,
+        y: start.y + (out.y / length) * 40,
     });
     await expect(stats).not.toHaveText(before ?? "");
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(stats).toHaveText(before ?? "");
 
+    await full.click();
     await page.locator(".border-mid").first().click();
     await expect(corners).toHaveCount(SMALL_BOUNDARY.length);
     await expect(page.locator(".border-bar__hint")).toContainText("selected");
@@ -1947,6 +2028,458 @@ test("marks suggested stops out of date after a setup change", async ({
     await expect(page.getByLabel("Game date")).toBeFocused();
 });
 
+const SATURDAY = "2027-01-02";
+const SUNDAY = "2027-01-03";
+
+const createGame = (page: Page) =>
+    page.locator(".panel-foot").getByRole("button", { name: "Create game" });
+const confirmation = (page: Page) => page.getByRole("alertdialog");
+const dayReview = (page: Page) =>
+    page.getByRole("dialog", { name: "Review each day" });
+const servicePanel = (page: Page) =>
+    page.getByRole("dialog", { name: "Check service" });
+const lineRow = (page: Page, code: string) =>
+    servicePanel(page)
+        .getByRole("list", { name: "Lines by frequency" })
+        .getByRole("button", { name: new RegExp(`^${code} `) });
+
+function mediumLines(date: string): string[] {
+    const inside = stopsInside(
+        serviceDay(catalog, date).stops,
+        MEDIUM_BOUNDARY,
+    );
+    const routeIds = new Set(inside.flatMap((stop) => stop.routeIds));
+    return [...routeIds].map((id) => catalog.routeById.get(id)!.code).sort();
+}
+
+async function expectService(
+    page: Page,
+    { date, when, stops }: { date: string; when: string; stops: number },
+) {
+    const panel = servicePanel(page);
+    await expect(panel.getByRole("heading", { level: 1 })).toBeFocused();
+    await expect(panel).toHaveAccessibleDescription(when);
+    await expect(lineRow(page, "W")).toBeVisible({ timeout: 20_000 });
+    const codes = await panel.locator(".service-badge").allTextContents();
+    expect(codes.sort()).toEqual(mediumLines(date));
+
+    await panel.getByRole("tab", { name: "Reach" }).click();
+    const reach = panel.getByRole("tabpanel", { name: "Reach" });
+    await reach.getByText("How we count").click();
+    await expect(
+        reach.getByText(`the same ${stops} hiding stops`),
+    ).toBeVisible();
+    await panel.getByRole("tab", { name: "Lines" }).click();
+}
+
+async function addSunday(page: Page) {
+    await page.getByLabel("Game date").fill(SATURDAY);
+    await page.getByRole("button", { name: "Add another day" }).click();
+    await expect(page.getByLabel("Day 2 date")).toHaveValue(SUNDAY);
+}
+
+async function reviewedStops(page: Page): Promise<number> {
+    const count = dayReview(page).locator(".summary__count strong");
+    await expect(count).toBeVisible({ timeout: 45_000 });
+    return Number((await count.textContent())?.replace(/,/g, ""));
+}
+
+test("names the game for everyone to see and refuses a link in it", async ({
+    page,
+}) => {
+    await open(page);
+    const name = page.getByLabel("Public game name");
+    await expect(name).toHaveValue(/\w+ \w+/);
+    await expect(name).toHaveAccessibleDescription(
+        "Anyone can see the name and status. Joining requires a team link.",
+    );
+    await name.focus();
+    await page.keyboard.type("Tom at example.com");
+    await expect(name).toHaveValue("Tom at example.com");
+    await expect(name).toHaveAccessibleDescription(/links and invite codes/);
+    await page.getByRole("tab", { name: "Border" }).click();
+    await createGame(page).click();
+    await expect(name).toBeFocused();
+    expect(await requests(page)).toEqual([]);
+
+    await page.keyboard.type("  Sunday Sprint ");
+    await createGame(page).click();
+    expect((await requests(page))[0].publicName).toBe("Sunday Sprint");
+});
+
+test("creates a one-day game at once, with exact stops only when suggested", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByLabel("Game date").fill(SATURDAY);
+    await page.getByLabel("Start time").fill("16:00");
+    await page.getByLabel("End time").fill("00:00");
+    await createGame(page).click();
+    const day = { date: SATURDAY, startMinute: 960, endMinute: 1440 };
+    const [manual] = await requests(page);
+    expect(manual.plan).toEqual({ days: [day] });
+    expect(manual.setup.routeIds).toHaveLength(11);
+
+    await applySuggestion(page);
+    await page.getByLabel("Search stops inside the border").fill("Union");
+    await page
+        .locator(".stop-row", { hasText: "Rail" })
+        .getByRole("button", { name: /Exclude/ })
+        .first()
+        .click();
+    const total = await stopCount(page);
+    await createGame(page).click();
+    await expect(dayReview(page)).toHaveCount(0);
+    const suggested = (await requests(page))[1];
+    const { stopIds, ...rest } = suggested.plan.days[0];
+    expect(rest).toEqual(day);
+    expect(stopIds).toHaveLength(total);
+    expect(suggested.plan.suggestion).toEqual({
+        limit: 500,
+        start: "varied",
+        chosenRoutesOnly: false,
+    });
+    expect(suggested.setup.routeIds).toHaveLength(catalog.routes.length);
+    expect(suggested.setup.excludedStopIds).toHaveLength(1);
+    expect(stopIds).not.toContain(suggested.setup.excludedStopIds[0]);
+});
+
+test("reviews each day's suggested stops, then creates one game after one confirmation", async ({
+    page,
+}) => {
+    await open(page, "?confirm");
+    await addSunday(page);
+    await page.getByLabel("Day 2 start time").fill("08:30");
+    await page.getByLabel("Day 2 end time").fill("12:00");
+    await applySuggestion(page);
+    const saturday = await stopCount(page);
+    const use = page.getByRole("button", { name: "Use these stops" });
+
+    await createGame(page).click();
+    await expect(dayReview(page)).toContainText("Day 2 of 2");
+    await dayReview(page).getByRole("button", { name: "Edit days" }).click();
+    await expect(dayReview(page)).toHaveCount(0);
+    await expect(page.getByLabel("Day 2 start time")).toHaveValue("08:30");
+
+    await createGame(page).click();
+    await page.goBack();
+    await expect(dayReview(page)).toContainText("Day 1 of 2");
+    expect(await reviewedStops(page)).toBe(saturday);
+    await use.click();
+    await expect(dayReview(page)).toContainText("8:30 AM – 12 PM");
+    const sunday = await reviewedStops(page);
+    await shot(page, "two-days-review");
+    await use.click();
+
+    const dismissals = [
+        () => page.goBack(),
+        () =>
+            confirmation(page).getByRole("button", { name: "Cancel" }).click(),
+        () => page.keyboard.press("Escape"),
+    ];
+    for (const dismiss of dismissals) {
+        await expect(confirmation(page)).toBeVisible();
+        await expect(dayReview(page)).toHaveCount(0);
+        await dismiss();
+        await expect(confirmation(page)).toHaveCount(0);
+        await expect(dayReview(page)).toHaveCount(0);
+        await expect(createGame(page)).toBeFocused();
+        expect(await requests(page)).toEqual([]);
+        await createGame(page).click();
+    }
+    await expect(confirmation(page)).toBeVisible();
+    await shot(page, "two-days-confirm");
+    await confirmation(page)
+        .getByRole("button", { name: "Create game" })
+        .click();
+    await expect.poll(async () => (await requests(page)).length).toBe(1);
+
+    const [{ setup, plan }] = await requests(page);
+    expect(plan.days).toEqual([
+        {
+            date: SATURDAY,
+            startMinute: 600,
+            endMinute: 1020,
+            stopIds: expect.any(Array),
+        },
+        {
+            date: SUNDAY,
+            startMinute: 510,
+            endMinute: 720,
+            stopIds: expect.any(Array),
+        },
+    ]);
+    const [first, second] = plan.days.map((day) => day.stopIds!);
+    expect([first.length, second.length]).toEqual([saturday, sunday]);
+    expect(new Set(second)).not.toEqual(new Set(first));
+    expect(createPlan(catalog, setup, plan).ok).toBe(true);
+});
+
+test("asks for a new review after an edit, but not after a new name", async ({
+    page,
+}) => {
+    await open(page, "?confirm");
+    await addSunday(page);
+    const use = page.getByRole("button", { name: "Use these stops" });
+    const cancel = confirmation(page).getByRole("button", { name: "Cancel" });
+    await createGame(page).click();
+    await use.click();
+    await expect(dayReview(page)).toContainText("Day 2 of 2");
+    await use.click();
+    await cancel.click();
+    await expect(page.getByText("You reviewed the stops")).toBeVisible();
+
+    await page.getByLabel("Public game name").fill("Two Day Trek");
+    await createGame(page).click();
+    await cancel.click();
+    await page.getByRole("button", { name: "Review again" }).click();
+    await expect(dayReview(page)).toContainText("Day 1 of 2");
+    await page.keyboard.press("Escape");
+    await expect(dayReview(page)).toHaveCount(0);
+
+    await page.getByLabel("Zone radius").fill("0.5");
+    await createGame(page).click();
+    await expect(dayReview(page)).toContainText("Day 1 of 2");
+    await expect(confirmation(page)).toHaveCount(0);
+    expect(await requests(page)).toEqual([]);
+});
+
+test("takes the host to the day that needs fixing", async ({ page }) => {
+    await open(page);
+    await addSunday(page);
+    const second = page.getByRole("group", { name: "Day 2" });
+    const date = page.getByLabel("Day 2 date");
+    const end = page.getByLabel("Day 2 end time");
+    const footer = page.locator("#setup-blocking");
+    const refuse = async (field: Locator, text: string) => {
+        await expect(footer).toHaveText(`Day 2: ${text}`);
+        await expect(field).toHaveAccessibleDescription(text);
+        await page.getByRole("tab", { name: "Border" }).click();
+        await createGame(page).click();
+        await expect(field).toBeFocused();
+        await expect(field).toBeInViewport({ ratio: 1 });
+    };
+    await date.fill(SATURDAY);
+    await refuse(date, "Jan 2, 2027 is already a day in this game.");
+    await date.fill(SUNDAY);
+    await end.fill("09:00");
+    await refuse(end, "Choose an end time after the start time.");
+    await shot(page, "day-error");
+
+    await second.getByRole("button", { name: "Remove day 2" }).click();
+    await expect(second).toHaveCount(0);
+    await expect(
+        page.getByRole("button", { name: "Add another day" }),
+    ).toBeFocused();
+    await createGame(page).click();
+    expect((await requests(page))[0].plan.days).toHaveLength(1);
+});
+
+test("won't create a game from stops found for other hours", async ({
+    page,
+}) => {
+    await open(page);
+    const starter = await stopCount(page);
+    await applySuggestion(page);
+    await page.getByRole("tab", { name: "Game" }).click();
+    await page.getByLabel("End time").fill("20:00");
+    await createGame(page).click();
+    await expect(
+        page.getByText("You changed the hours. No new stops were added."),
+    ).toBeVisible();
+    const again = page.getByRole("button", { name: "Suggest again" });
+    await expect(again).toBeFocused();
+    expect(await requests(page)).toEqual([]);
+
+    await again.click();
+    await expect(page.getByText("10 AM – 8 PM Denver time")).toBeVisible();
+    await findStops(page);
+    await page.getByRole("button", { name: "Use these stops" }).click();
+    await createGame(page).click();
+    expect((await requests(page))[0].plan.days[0]).toMatchObject({
+        startMinute: 600,
+        endMinute: 1200,
+    });
+
+    await page.getByRole("button", { name: "Undo suggested stops" }).click();
+    expect(await stopCount(page)).toBe(starter);
+    await createGame(page).click();
+    expect((await requests(page))[1].plan.suggestion).toBeUndefined();
+});
+
+test("moves the day's start only when stops for a new leaving time are used", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await chooseStart(page, "Union Station", "Rail");
+    const gameTab = page.getByRole("tab", { name: "Game" });
+    const start = page.getByLabel("Start time");
+    const leaving = page.getByLabel("Leaving at");
+    const tryLeaving = async (time: string) => {
+        await page
+            .getByRole("button", { name: /Suggest (stops|again)/ })
+            .click();
+        await leaving.fill(time);
+    };
+
+    await tryLeaving("13:30");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await gameTab.click();
+    await expect(start).toHaveValue("10:00");
+    await tryLeaving("18:00");
+    await expect(
+        page.getByText("Hiders need to leave during your hours, 10 AM – 5 PM."),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("button", { name: "Find stops" }),
+    ).toHaveAttribute("data-blocked", "");
+    await leaving.fill("13:30");
+    await findStops(page);
+    await page.getByRole("button", { name: "Use these stops" }).click();
+    await gameTab.click();
+    await expect(start).toHaveValue("13:30");
+    await createGame(page).click();
+    expect((await requests(page))[0].plan).toMatchObject({
+        days: [{ startMinute: 810 }],
+        suggestion: { limit: 100, start: "fixed" },
+    });
+    await page.getByRole("tab", { name: "Stops" }).click();
+    await page.getByRole("button", { name: "Undo suggested stops" }).click();
+    await gameTab.click();
+    await expect(start).toHaveValue("10:00");
+});
+
+test("checks service from setup, a preview and a day's review without losing anything", async ({
+    page,
+    hasTouch,
+}) => {
+    const press = (button: Locator) =>
+        hasTouch ? button.tap() : button.click();
+    await open(page);
+    await addSunday(page);
+    const check = page.getByRole("button", { name: "Check service" });
+    const panel = servicePanel(page);
+    const close = panel.getByRole("button", { name: "Close service check" });
+    const lineTitle = panel.getByRole("heading", { name: /^W Line/ });
+    const saturday = "Sat, Jan 2 · 10 AM to 5 PM · 60 min to hide";
+
+    const starter = await stopCount(page);
+    const setupEntry = await historyEntry(page);
+    await press(check);
+    await expectService(page, {
+        date: SATURDAY,
+        when: saturday,
+        stops: starter,
+    });
+    await panel.getByRole("tab", { name: "Reach" }).click();
+    await panel.getByLabel("Search starts").fill("Union Station");
+    await panel
+        .getByRole("list", { name: "Matching starts" })
+        .getByRole("button", { name: /Rail/ })
+        .first()
+        .click();
+    await expect(
+        panel.getByRole("group", { name: /^Hiding stops in reach/ }),
+    ).toContainText(new RegExp(`of ${starter}(?!\\d)`), { timeout: 20_000 });
+    await press(close);
+    await expect(panel).toHaveCount(0);
+    await expectFocusStays(check, setupEntry);
+    await expect(setStart(page)).toBeVisible();
+    await expect(page.getByLabel("Game date")).toHaveValue(SATURDAY);
+    await expect(page.getByLabel("Day 2 date")).toHaveValue(SUNDAY);
+    expect(await stopCount(page)).toBe(starter);
+
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+    await page.getByLabel("Stop limit").fill("300");
+    await findStops(page);
+    const found = await stopCount(page);
+    expect(found).not.toBe(starter);
+    await press(check);
+    await expectService(page, { date: SATURDAY, when: saturday, stops: found });
+    await lineRow(page, "W").click();
+    await expect(lineTitle).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(lineTitle).toHaveCount(0);
+    await expect(lineRow(page, "W")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expectFocusStays(check, setupEntry);
+    expect(await stopCount(page)).toBe(found);
+    await expect(page.locator(".map-badge")).toHaveText("Preview");
+    await page.getByRole("button", { name: "Use these stops" }).click();
+
+    await createGame(page).click();
+    await expect(dayReview(page)).toContainText("Day 2 of 2");
+    const sunday = await reviewedStops(page);
+    const reviewEntry = await historyEntry(page);
+    await press(check);
+    await expectService(page, {
+        date: SUNDAY,
+        when: "Sun, Jan 3 · 10 AM to 5 PM · 60 min to hide",
+        stops: sunday,
+    });
+    await lineRow(page, "W").click();
+    await expect(lineTitle).toBeFocused();
+    await page.goBack();
+    await expect(lineTitle).toHaveCount(0);
+    await expect(lineRow(page, "W")).toBeFocused();
+    await press(close);
+    await expect(panel).toHaveCount(0);
+    await expectFocusStays(check, reviewEntry);
+    await expect(dayReview(page)).toContainText("Day 2 of 2");
+    expect(await reviewedStops(page)).toBe(sunday);
+    expect(await requests(page)).toEqual([]);
+
+    await press(check);
+    await lineRow(page, "W").click();
+    await expect(lineTitle).toBeFocused();
+    await press(close);
+    await expect(panel).toHaveCount(0);
+    await expectFocusStays(check, reviewEntry);
+    await page.goBack();
+    await expect(dayReview(page)).toContainText("Day 1 of 2");
+    await page.goBack();
+    await expect(dayReview(page)).toHaveCount(0);
+    await expect(createGame(page)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL("about:blank");
+});
+
+test("offers the way back to all games without crowding a small phone", async ({
+    page,
+}) => {
+    await open(page);
+    const games = page.getByRole("button", { name: "Games" });
+    await expect(games).toHaveCount(0);
+    await open(page, "?games");
+    await games.click();
+    expect(await page.evaluate(() => window.liveSetup?.games)).toBe(1);
+    await addSunday(page);
+    for (const width of [320, 375, 430]) {
+        await test.step(`${width} wide`, async () => {
+            await page.setViewportSize({ width, height: 667 });
+            const title = page.getByRole("heading", { level: 1 });
+            expect((await title.boundingBox())!.height).toBeLessThan(30);
+            for (const name of ["Games", "Join game"]) {
+                const button = page.getByRole("button", { name });
+                await expect(button).toBeInViewport({ ratio: 1 });
+                const box = (await button.boundingBox())!;
+                expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(
+                    44,
+                );
+            }
+            expect(
+                await page.evaluate(
+                    () =>
+                        document.documentElement.scrollWidth -
+                        window.innerWidth,
+                ),
+            ).toBe(0);
+        });
+    }
+});
+
 test("cancels a slow suggestion and retries a failed one", async ({ page }) => {
     await open(page);
     const total = await stopCount(page);
@@ -2031,12 +2564,18 @@ test("keeps the map useful and the primary action visible", async ({
     }
 });
 
-test("offers a start and suggested stops before any scrolling", async ({
+const editDays = (page: Page) =>
+    page
+        .getByRole("banner")
+        .getByRole("button", { name: "Edit name and days" });
+
+test("offers a start, suggested stops, service and the days before any scrolling", async ({
     page,
     hasTouch,
 }) => {
     await open(page);
     const suggest = page.getByRole("button", { name: "Suggest stops" });
+    const service = page.getByRole("button", { name: "Check service" });
     const sizes = page.getByRole("group", { name: "Size" }).getByRole("radio");
     const load = async (width: number, height: number) => {
         await page.setViewportSize({ width, height });
@@ -2044,6 +2583,11 @@ test("offers a start and suggested stops before any scrolling", async ({
         await expect(sizes).toHaveCount(2);
         for (const size of await sizes.all())
             await expect(size).toBeInViewport({ ratio: 1 });
+        await expect(editDays(page)).toBeInViewport({ ratio: 1 });
+        const days = (await editDays(page).boundingBox())!;
+        expect(days.height).toBeGreaterThanOrEqual(44);
+        expect(await sideScroll(page)).toEqual([0, 0]);
+        await expectWholeBorder(page);
         await shot(page, `first-load-${width}x${height}`);
     };
     for (const [width, height] of [
@@ -2053,15 +2597,28 @@ test("offers a start and suggested stops before any scrolling", async ({
     ]) {
         await test.step(`${width}x${height}`, async () => {
             await load(width, height);
-            for (const action of [setStart(page), suggest])
+            const actions = [setStart(page), suggest, service];
+            for (const action of actions)
                 await expect(action).toBeInViewport({ ratio: 1 });
-            const left = (await setStart(page).boundingBox())!;
-            const right = (await suggest.boundingBox())!;
-            expect(left.height).toBeGreaterThanOrEqual(44);
-            expect(right.height).toBe(left.height);
-            expect(right.y).toBe(left.y);
-            expect(right.x).toBeGreaterThan(left.x + left.width);
-            expect(right.width).toBeCloseTo(left.width, 0);
+            const [first, ...others] = await Promise.all(
+                actions.map(async (action) => (await action.boundingBox())!),
+            );
+            expect(first.height).toBeGreaterThanOrEqual(44);
+            let left = first;
+            for (const right of others) {
+                expect(right.height).toBe(left.height);
+                expect(right.y).toBe(left.y);
+                expect(right.x).toBeGreaterThan(left.x + left.width);
+                expect(right.width).toBeCloseTo(left.width, 0);
+                left = right;
+            }
+
+            const lines = await center(service);
+            await tap(page, hasTouch, lines.x, lines.y);
+            await servicePanel(page)
+                .getByRole("button", { name: /Close/ })
+                .click();
+            await expect(service).toBeFocused();
 
             const start = await center(setStart(page));
             await tap(page, hasTouch, start.x, start.y);
@@ -2077,6 +2634,50 @@ test("offers a start and suggested stops before any scrolling", async ({
         });
     }
     await load(320, 568);
+});
+
+test("opens the name and days from the top bar without losing edits", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    const name = page.getByLabel("Public game name");
+    const date = page.getByLabel("Game date");
+    const start = page.getByLabel("Start time");
+    await name.fill("Union Station Dash");
+    await start.fill("09:30");
+    for (const [width, height] of [
+        [360, 640],
+        [390, 664],
+        [412, 839],
+        [1440, 900],
+    ]) {
+        await test.step(`${width}x${height}`, async () => {
+            await page.setViewportSize({ width, height });
+            const box = (await editDays(page).boundingBox())!;
+            for (const y of [box.y + 4, box.y + box.height - 4]) {
+                await page.getByRole("tab", { name: "Border" }).click();
+                await tap(page, hasTouch, box.x + box.width / 2, y);
+                await expect(
+                    page.getByRole("group", { name: "Name and days" }),
+                ).toBeFocused();
+            }
+            await expect(name).toHaveValue("Union Station Dash");
+            await expect(start).toHaveValue("09:30");
+            for (const input of [name, date])
+                await expect(input).toBeInViewport({ ratio: 1 });
+            await expect(start).toBeInViewport({ ratio: 0.6 });
+            await page.waitForTimeout(300);
+            await shot(page, `edit-days-${width}x${height}`);
+        });
+    }
+
+    await page.getByRole("tab", { name: "Border" }).click();
+    await page.getByRole("button", { name: "Edit border" }).click();
+    await expect(page.getByRole("banner")).toContainText("60 min to hide");
+    await expect(editDays(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(editDays(page)).toBeVisible();
 });
 
 test("shows the whole border when the size changes during a zoom", async ({
@@ -2107,6 +2708,96 @@ test("shows the whole border when a zoom and a size change share a frame", async
             .click();
     });
     await expect(page.getByRole("radio", { name: "Medium" })).toBeChecked();
+    await expectWholeBorder(page);
+});
+
+async function suggestFromStation(page: Page) {
+    await stopCard(page).getByRole("button", { name: "Use as start" }).click();
+    await page.getByRole("tab", { name: "Game" }).click();
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+}
+
+test("new suggestions show the whole board, then the map stays where the player leaves it", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await page.getByLabel("Game date").fill("2026-12-26");
+    await openStop(page, "Union Station", "Rail");
+    expect((await streetView(page)).zoom).toBeCloseTo(15, 3);
+    await suggestFromStation(page);
+    await findStops(page);
+    await expectWholeBorder(page);
+    await shot(page, "suggest-whole-board");
+
+    const inspectAndLeave = async () => {
+        const before = await streetView(page);
+        await tapPlace(page, hasTouch, W.lakewood);
+        await expectWholeLine(page);
+        await tapPlace(page, hasTouch, NO_STOP_NEARBY);
+        await expect(stopCard(page)).toHaveCount(0);
+        await expectSameView(page, before);
+    };
+    await inspectAndLeave();
+
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    const chosen = await dragMap(page, { x: 30, y: -20 });
+    await inspectAndLeave();
+    await page.getByRole("button", { name: "Check service" }).click();
+    await servicePanel(page).getByRole("button", { name: /Close/ }).click();
+    await expect(servicePanel(page)).toHaveCount(0);
+    await expectSameView(page, chosen);
+    await page.getByRole("button", { name: "Use these stops" }).click();
+    await expectSameView(page, chosen);
+
+    await page.getByRole("button", { name: "Suggest again" }).click();
+    await expectSameView(page, chosen);
+    await findStops(page);
+    await expectWholeBorder(page);
+});
+
+test("suggestions that arrive while the map still flies to a stop show the whole board", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByLabel("Game date").fill("2026-12-26");
+    await page.getByRole("tab", { name: /Stops/ }).click();
+    await page
+        .getByLabel("Search stops inside the border")
+        .fill("Union Station");
+    await page.clock.pauseAt(new Date("2026-12-22T05:31:00Z"));
+    await railStation(page).click();
+    await page.clock.runFor(100);
+    await suggestFromStation(page);
+    await findStops(page);
+    await page.clock.resume();
+    await expectWholeBorder(page);
+});
+
+test("suggestions that arrive during a pinch show the whole board once the fingers lift", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+    const whole = await streetView(page);
+    const { x, y } = await center(page.locator(".game-map"));
+    const pinch = (type: string, reaches: number[]) =>
+        page.locator(".game-map__leaflet").evaluate(
+            (map, { type, x, y, reaches }) => {
+                const touches = reaches.map((reach) => ({
+                    clientX: x + reach,
+                    clientY: y,
+                }));
+                const event = new Event(type, { bubbles: true });
+                map.dispatchEvent(Object.assign(event, { touches }));
+            },
+            { type, x, y, reaches },
+        );
+    await pinch("touchstart", [-20, 20]);
+    await pinch("touchmove", [-80, 80]);
+    expect((await streetView(page)).zoom).toBeGreaterThan(whole.zoom + 1.5);
+    await findStops(page);
+    await pinch("touchend", []);
     await expectWholeBorder(page);
 });
 
@@ -2386,4 +3077,27 @@ test("GameMap shows play overlays as text and reports taps", async ({
     expect(play?.points).toHaveLength(1);
     await shot(page, "play-map");
     expect(outside).toEqual([]);
+});
+
+test("approving the last day moves focus into one confirmation, and one Back closes it", async ({
+    page,
+}) => {
+    await open(page, "?confirm");
+    await addSunday(page);
+    const setupEntry = await historyEntry(page);
+    await createGame(page).click();
+    const use = page.getByRole("button", { name: "Use these stops" });
+    await use.click();
+    await expect(dayReview(page)).toContainText("Day 2 of 2");
+    const reviewEntry = await historyEntry(page);
+    await use.click();
+    await expectFocusStays(
+        confirmation(page).getByRole("button", { name: "Cancel" }),
+        reviewEntry,
+    );
+    await page.goBack();
+    await expect(confirmation(page)).toHaveCount(0);
+    await expectFocusStays(createGame(page), setupEntry);
+    await page.goBack();
+    await expect(page).toHaveURL("about:blank");
 });

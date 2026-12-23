@@ -1,4 +1,5 @@
 import type { Snapshot } from "@/live/api";
+import type { Poll } from "@/live/client";
 import type { Phase, TeamView } from "@/live/protocol";
 
 export const POLL_MS = 5_000;
@@ -11,11 +12,14 @@ const PHASE_ORDER: Record<Phase, number> = {
     finished: 3,
 };
 
+const planVersion = (view: TeamView) => view.plan?.version ?? -1;
+
 export function isNewer(current: TeamView, next: TeamView): boolean {
-    if (next.revision !== current.revision) {
-        return next.revision > current.revision;
-    }
-    return PHASE_ORDER[next.phase] > PHASE_ORDER[current.phase];
+    const round =
+        next.revision - current.revision ||
+        PHASE_ORDER[next.phase] - PHASE_ORDER[current.phase];
+    const plan = planVersion(next) - planVersion(current);
+    return round >= 0 && plan >= 0 && round + plan > 0;
 }
 
 export function merge(current: Snapshot | null, next: Snapshot): Snapshot {
@@ -23,6 +27,14 @@ export function merge(current: Snapshot | null, next: Snapshot): Snapshot {
         ? next
         : current;
 }
+
+export function pollFor({ revision, phase, plan }: TeamView): Poll {
+    return { since: revision, phase, ...(plan && { plan: plan.version }) };
+}
+
+export type BoardKey = string | undefined;
+
+export const boardKey = (view: TeamView): BoardKey => view.plan?.current.key;
 
 export function retryDelay(failures: number): number {
     return Math.min(POLL_MS * 2 ** failures, MAX_RETRY_MS);

@@ -1,7 +1,7 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { createRequestSchema } from "@/live/api";
-import type { GameApi } from "@/live/client";
+import { createClient, type GameApi } from "@/live/client";
 import type { Review } from "@/live/screen";
 import type { GameSession } from "@/live/session";
 import {
@@ -11,12 +11,13 @@ import {
     type Outcome,
     STALE_REVIEW,
 } from "@/live/session/confirm";
-import { newCreateRequest } from "@/live/session/invite";
+import { newCreateRequest, teamInvites } from "@/live/session/invite";
 import {
     commandOperation,
     createOperation,
     createReview,
     prepareAction,
+    rememberTeam,
 } from "@/live/session/operations";
 import { openStore } from "@/live/session/store";
 
@@ -332,6 +333,110 @@ describe("creating a game", () => {
     }
 
     const request = newCreateRequest(setup, crypto);
+
+    const html = (status: number) => () =>
+        new Response("Please try again later.", {
+            status,
+            headers: { "Content-Type": "text/html" },
+        });
+    const lost = () => {
+        throw new TypeError("Failed to fetch");
+    };
+    const refused = () =>
+        Response.json({ error: "The request is not valid." }, { status: 400 });
+    const replayed = () => Response.json({ gameId: request.gameId });
+
+    function network(...replies: (() => Response)[]) {
+        const sent: unknown[] = [];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (_url: string, init: RequestInit) => {
+                sent.push(JSON.parse(String(init.body)));
+                return replies[sent.length - 1]();
+            }),
+        );
+        return sent;
+    }
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    test.each([408, 425, 429, 403])(
+        "a proxy's %i on a retry keeps both links until the game answers",
+        async (status) => {
+            const sent = network(lost, html(status), html(status), replayed);
+            const local = memory();
+            const first = openStore(local, memory());
+            const confirmer = new Confirmer();
+            const review = createReview(setup);
+            const result = confirmer.ask(
+                createOperation(createClient(), first, request, review),
+            );
+            await confirmer.confirm();
+            await confirmer.confirm();
+            expect(confirmer.getState()?.stage).toBe("retry");
+            confirmer.cancel();
+            expect(await result).toBe(false);
+
+            const later = openStore(local, memory());
+            const saved = later.savedCreation();
+            expect(saved).toEqual({ request, created: false });
+            const finish = createOperation(
+                createClient(),
+                later,
+                saved?.request ?? request,
+                review,
+            );
+            expect((await finish.run()).kind).toBe("retry");
+            expect(later.creations()).toEqual([{ request, created: false }]);
+            expect(await finish.run()).toEqual({ kind: "done" });
+            expect(sent).toEqual([request, request, request, request]);
+            expect(later.creations()).toEqual([{ request, created: true }]);
+        },
+    );
+
+    test.each([
+        ["unanswered", html(429), "retry"],
+        ["refused", refused, "failed"],
+    ])(
+        "a retry that is %s keeps the links another tab confirmed",
+        async (_, reply, kind) => {
+            network(lost, reply);
+            const local = memory();
+            const store = openStore(local, memory());
+            const op = createOperation(
+                createClient(),
+                store,
+                request,
+                createReview(setup),
+            );
+            await op.run();
+            const other = openStore(local, memory());
+            other.saveCreation({ request, created: true });
+            expect((await op.run()).kind).toBe(kind);
+            expect(store.creations()).toEqual([{ request, created: true }]);
+        },
+    );
+
+    test("an unanswered retry does not bring back a game another tab joined", async () => {
+        network(lost, html(429));
+        const local = memory();
+        const store = openStore(local, memory());
+        const op = createOperation(
+            createClient(),
+            store,
+            request,
+            createReview(setup),
+        );
+        await op.run();
+        const { a } = teamInvites(request);
+        const unsubscribe = vi.fn();
+        rememberTeam(openStore(local, memory()), { unsubscribe }, a, "a");
+        expect((await op.run()).kind).toBe("retry");
+        expect(store.creations()).toEqual([]);
+        expect(store.savedGames()).toEqual([{ invite: a, team: "a" }]);
+    });
 
     test("the same request is stored before sending and replayed on retry", async () => {
         const store = openStore(memory(), memory());

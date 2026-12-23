@@ -40,6 +40,8 @@ function Out({ href, children }: { href: string; children: ReactNode }) {
 
 export function BoardTab({
     board,
+    name,
+    days,
     routes,
     inspectedId,
     placesStatus,
@@ -48,6 +50,8 @@ export function BoardTab({
     onShowStart,
 }: {
     board: Board;
+    name: string | undefined;
+    days: ReactNode;
     routes: RouteIndex;
     inspectedId: string | undefined;
     placesStatus: DataStatus;
@@ -72,6 +76,7 @@ export function BoardTab({
 
     return (
         <div className="play-scroll">
+            {days}
             {startStop ? (
                 <section className="play-section" aria-labelledby="start-title">
                     <h2 id="start-title">Start</h2>
@@ -104,6 +109,12 @@ export function BoardTab({
             <section className="play-section" aria-labelledby="board-title">
                 <h2 id="board-title">This game</h2>
                 <dl className="play-facts">
+                    {name ? (
+                        <div>
+                            <dt>Name</dt>
+                            <dd>{name}</dd>
+                        </div>
+                    ) : null}
                     <div>
                         <dt>Schedule</dt>
                         <dd>{formatDate(setup.date, true)}</dd>

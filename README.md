@@ -4,6 +4,8 @@
 
 Start with the [game day guide](docs/game-day.md) to choose a date, set up a Small or Medium map, and invite both teams. Each player can try questions privately and follow the same round on their phone.
 
+Several games can run at once, and each team joins with its own private link. If a game has a public name, anyone can see that name and whether the game is waiting, playing or between rounds.
+
 See [local testing and deployment](docs/live-development.md), [Denver map data](docs/denver-geography.md), and [how shared rounds work](docs/adr/0014-live-denver-rounds.md).
 
 ## Standalone map

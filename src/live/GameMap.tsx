@@ -41,8 +41,8 @@ export function useMapFocus() {
     return useReducer(
         (
             _current: FocusRequest | undefined,
-            { lat, lng, onlyIfOffscreen }: FocusRequest,
-        ) => ({ lat, lng, onlyIfOffscreen }),
+            next: FocusRequest,
+        ): FocusRequest => ({ ...next }),
         undefined,
     );
 }
@@ -60,7 +60,7 @@ export interface GameMapProps {
     circles?: (LatLng & { miles: number })[];
     lines?: LatLng[][];
     line?: MapLine;
-    onLineStop?: (stop: TransitStop) => void;
+    onCloseLine?: () => void;
     preview?: boolean;
     focusRequest?: FocusRequest;
     children?: ReactNode;
@@ -107,7 +107,7 @@ function StopLayer({
     selectedId,
     line,
     onStop,
-    onLineStop,
+    onCloseLine,
     onPoint,
 }: Pick<
     GameMapProps,
@@ -117,7 +117,7 @@ function StopLayer({
     | "selectedId"
     | "line"
     | "onStop"
-    | "onLineStop"
+    | "onCloseLine"
     | "onPoint"
 >) {
     const map = useMap();
@@ -128,18 +128,20 @@ function StopLayer({
         ],
         [map],
     );
-    const handlers = useRef({ onStop, onLineStop, onPoint });
-    handlers.current = { onStop, onLineStop, onPoint };
+    const handlers = useRef({ line, onStop, onCloseLine, onPoint });
+    handlers.current = { line, onStop, onCloseLine, onPoint };
 
     useEffect(() => {
         board.addTo(map);
         onLine.addTo(map);
-        const click = ({ latlng }: L.LeafletMouseEvent) => {
-            const { onStop, onLineStop, onPoint } = handlers.current;
-            const lineStop = onLineStop && onLine.nearest(map, latlng);
-            const stop = onStop && !lineStop && board.nearest(map, latlng);
-            if (lineStop) onLineStop(lineStop);
-            else if (stop) onStop(stop);
+        const click = ({ latlng, originalEvent }: L.LeafletMouseEvent) => {
+            const doubleTap =
+                originalEvent.detail > 1 && map.doubleClickZoom.enabled();
+            if (doubleTap) return;
+            const { line, onStop, onCloseLine, onPoint } = handlers.current;
+            if (line) return onCloseLine?.();
+            const stop = onStop && board.nearest(map, latlng);
+            if (stop) onStop(stop);
             else onPoint?.({ lat: latlng.lat, lng: latlng.lng });
         };
         map.on("click", click);
@@ -225,7 +227,10 @@ function ViewKeeper({
     }, [map, camera, editingBorder]);
 
     useEffect(() => {
-        if (focusRequest) camera.focus(focusRequest);
+        if (!focusRequest) return;
+        if ("wholeBorder" in focusRequest)
+            camera.showWhole(bounds, editingBorder);
+        else camera.focus(focusRequest);
     }, [camera, focusRequest]);
 
     return null;
@@ -387,7 +392,7 @@ export function GameMap({
     circles,
     lines,
     line,
-    onLineStop,
+    onCloseLine,
     preview = false,
     focusRequest,
     children,
@@ -577,7 +582,7 @@ export function GameMap({
                     selectedId={selectedId}
                     line={line}
                     onStop={editingBorder ? undefined : onStop}
-                    onLineStop={onLineStop}
+                    onCloseLine={onCloseLine}
                     onPoint={onPoint}
                 />
                 {points?.map((point, i) => (

@@ -28,8 +28,22 @@
     text-wrap: balance;
 }
 
-.play-top__who p {
+.play-top__game {
+    display: flex;
+    min-width: 0;
     font-size: 0.8125rem;
+    white-space: nowrap;
+}
+
+.play-top__game strong {
+    overflow: hidden;
+    color: #ffffff;
+    text-overflow: ellipsis;
+}
+
+.play-top__game > * + span::before {
+    content: "·";
+    margin: 0 5px;
 }
 
 .play-top__clock {
@@ -58,6 +72,14 @@
     padding: 0 12px;
 }
 
+.play-top[data-games] {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
+.play-top__games {
+    gap: 4px;
+}
+
 @media (max-width: 389px) {
     .play-top {
         gap: 6px;
@@ -67,8 +89,43 @@
         font-size: 1rem;
     }
 
-    .play-top__team span {
+    .play-top:not([data-games]) .play-top__team span,
+    .play-top[data-games] .play-top__dot {
         display: none;
+    }
+
+    .play-top[data-games] .play-top__role {
+        display: block;
+    }
+}
+
+@media (max-width: 479px) {
+    .play-top[data-games] {
+        gap: 2px 8px;
+        padding-left: max(10px, env(safe-area-inset-left));
+    }
+
+    .play-top[data-games] .secondary {
+        flex-direction: column;
+        gap: 0;
+        min-width: 50px;
+        padding: 0 4px;
+        font-size: 0.75rem;
+    }
+
+    .play-top[data-named] .play-top__who {
+        display: contents;
+    }
+
+    .play-top[data-named] > *,
+    .play-top[data-named] h1 {
+        grid-row: 2;
+    }
+
+    .play-top[data-named] .play-top__game {
+        grid-row: 1;
+        grid-column: 1 / -1;
+        margin: 0 2px;
     }
 }
 
@@ -471,6 +528,44 @@
     outline: none;
 }
 
+.play-days {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+.play-days li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    padding: 6px 4px 6px 12px;
+}
+
+.play-days li + li {
+    border-top: 1px solid var(--line);
+}
+
+.play-days p {
+    display: grid;
+}
+
+.play-days .icon-button {
+    border-color: transparent;
+    background: transparent;
+}
+
+.play-days .icon-button[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.play-section h2:focus {
+    outline: none;
+}
+
 .play-stops {
     display: grid;
     margin: 0;
@@ -533,6 +628,11 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
+}
+
+/* Safari ignores min-height on a native select. */
+.play-field select {
+    height: max(44px, 2.75rem);
 }
 
 .play-field textarea {

@@ -1,4 +1,9 @@
-import { type CreateRequest, type Invite, inviteSchema } from "@/live/api";
+import {
+    type CreateRequest,
+    deviceIdSchema,
+    type Invite,
+    inviteSchema,
+} from "@/live/api";
 import type { Setup } from "@/live/board";
 
 export type InviteProblem = "malformed" | "other-site";
@@ -24,6 +29,18 @@ export function inviteFromHash(hash: string): InviteParse {
     return match
         ? fromPair(match[1], match[2])
         : { ok: false, problem: "malformed" };
+}
+
+const NOTICE = "#notice";
+
+export function isNoticeHash(hash: string): boolean {
+    return hash.startsWith(NOTICE);
+}
+
+export function noticeFromHash(hash: string): string | null {
+    const [name, id] = hash.split(/=(.*)/s);
+    const parsed = deviceIdSchema.safeParse(id);
+    return name === NOTICE && parsed.success ? parsed.data : null;
 }
 
 export function parseInviteText(text: string, origin: string): InviteParse {
@@ -89,11 +106,12 @@ export function randomToken(source: RandomSource): string {
 export function newCreateRequest(
     setup: Setup,
     source: RandomSource,
+    options?: Pick<CreateRequest, "publicName" | "plan">,
 ): CreateRequest {
     const a = randomToken(source);
     let b = randomToken(source);
     while (b === a) b = randomToken(source);
-    return { gameId: randomId(source), tokens: { a, b }, setup };
+    return { gameId: randomId(source), tokens: { a, b }, setup, ...options };
 }
 
 export function teamInvites(request: CreateRequest): Record<"a" | "b", Invite> {

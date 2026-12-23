@@ -8,11 +8,13 @@ const FOCUS_ZOOM = 15;
 const MAP_COVERS = `${MAP_CONTROLS}, .map-legend`;
 const SIDES = ["top", "bottom", "right", "left"] as const;
 
-export interface FocusRequest {
+export interface PlaceRequest {
     lat: number;
     lng: number;
     onlyIfOffscreen?: boolean;
 }
+
+export type FocusRequest = PlaceRequest | { wholeBorder: true };
 
 interface View {
     center: L.LatLngLiteral;
@@ -74,6 +76,7 @@ export class MapCamera {
     }
 
     showWhole(border: L.LatLngBounds, editingBorder: boolean) {
+        this.endGesture();
         this.back = undefined;
         this.fit(border, editingBorder);
     }
@@ -99,7 +102,7 @@ export class MapCamera {
         else this.show(view);
     }
 
-    focus({ lat, lng, onlyIfOffscreen }: FocusRequest) {
+    focus({ lat, lng, onlyIfOffscreen }: PlaceRequest) {
         const center = { lat, lng };
         if (onlyIfOffscreen) {
             const size = this.map.getSize();
@@ -125,6 +128,15 @@ export class MapCamera {
         const turned = this.map.getSize().x !== width;
         if (this.shown?.fits && (turned || !editingBorder))
             this.fit(this.shown.fits, editingBorder);
+    }
+
+    /** Leaflet would put a held pinch or drag back over the next view. */
+    private endGesture() {
+        const { inertia } = this.map.options;
+        this.map.options.inertia = false;
+        for (const type of ["touchcancel", "mouseup"])
+            document.dispatchEvent(new Event(type));
+        this.map.options.inertia = inertia;
     }
 
     private view(): View {

@@ -27,8 +27,13 @@ export interface Alerts {
     turnOff(): void;
 }
 
-function claim(choice: RefObject<object | null>): () => boolean {
-    const mine = {};
+type Choice = { alerts: boolean };
+
+function claim(
+    choice: RefObject<Choice | null>,
+    alerts: boolean,
+): () => boolean {
+    const mine = { alerts };
     choice.current = mine;
     return () => choice.current === mine;
 }
@@ -39,36 +44,39 @@ export function useAlerts(
     serverKey: string | null,
     prefs: Prefs | null,
     savePrefs: (prefs: Prefs) => void,
+    savedPrefs?: () => Prefs | null,
 ): Alerts {
     const [state, setState] = useState<AlertState>("working");
     const synced = useRef(-Infinity);
-    const choice = useRef<object | null>(null);
-    const left = useRef(false);
+    const choice = useRef<Choice | null>(null);
     const latest = useRef(prefs);
     latest.current = prefs;
+    const stored = useCallback(
+        () => (savedPrefs ? savedPrefs() : latest.current),
+        [savedPrefs],
+    );
     const deviceId = prefs?.deviceId;
     const wanted = prefs?.alerts === true;
 
-    useEffect(() => {
-        left.current = false;
-        return () => {
-            left.current = true;
-            choice.current = null;
-        };
-    }, []);
+    useEffect(
+        () => () => {
+            if (choice.current?.alerts) choice.current = null;
+        },
+        [],
+    );
 
     const save = useCallback(
         async (subscription: PushSubscriptionJSON, live: () => boolean) => {
             if (!deviceId) throw new Error("No device id");
             if (!live()) throw new Error("Alerts changed while subscribing");
             const result = await api.subscribe(invite, deviceId, subscription);
-            if (left.current) {
+            if (!(choice.current ?? stored())?.alerts) {
                 // An earlier unsubscribe may have reached the server before this save.
                 await api.unsubscribe(invite, deviceId);
             }
             if (!result.ok) throw new Error("Subscription was not saved");
         },
-        [api, invite, deviceId],
+        [api, invite, deviceId, stored],
     );
 
     useEffect(() => {
@@ -108,7 +116,7 @@ export function useAlerts(
 
     const turnOn = useCallback(() => {
         if (!serverKey || !prefs) return;
-        const live = claim(choice);
+        const live = claim(choice, true);
         setState("working");
         void enableNotifications(serverKey, (subscription) =>
             save(subscription, live),
@@ -117,25 +125,25 @@ export function useAlerts(
             choice.current = null;
             if (status === "on") {
                 synced.current = performance.now();
-                savePrefs({ ...(latest.current ?? prefs), alerts: true });
+                savePrefs({ ...(stored() ?? prefs), alerts: true });
             }
             setState(status);
         });
-    }, [serverKey, prefs, save, savePrefs]);
+    }, [serverKey, prefs, save, stored, savePrefs]);
 
     const turnOff = useCallback(() => {
         if (!prefs) return;
-        const live = claim(choice);
+        const live = claim(choice, false);
         setState("working");
         void api.unsubscribe(invite, prefs.deviceId).then((result) => {
             if (!live()) return;
             choice.current = null;
             if (result.ok) {
-                savePrefs({ ...(latest.current ?? prefs), alerts: false });
+                savePrefs({ ...(stored() ?? prefs), alerts: false });
             }
             setState(result.ok ? "off" : "error");
         });
-    }, [api, invite, prefs, savePrefs]);
+    }, [api, invite, prefs, stored, savePrefs]);
 
     return { state: serverKey ? state : "no-key", turnOn, turnOff };
 }

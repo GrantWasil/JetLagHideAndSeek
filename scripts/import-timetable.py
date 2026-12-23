@@ -20,6 +20,7 @@ FORMAT = "denver-timetable"
 SCHEMA = 1
 PICKUP = 1
 DROP_OFF = 2
+DIRECTIONS = {"": None, "0": 0, "1": 1}
 CLOCK = re.compile(r"(\d{1,2}):([0-5]\d):([0-5]\d)")
 
 
@@ -100,8 +101,15 @@ def build(feed, catalog):
                 platform.append(parent)
         platforms.append(platform)
 
+    catalog_routes = {row[0] for row in catalog["routes"]}
     services = {}
     for trip_id, trip in calls.items():
+        route_id = trips[trip_id]["route_id"]
+        if route_id not in catalog_routes:
+            raise rtd.FeedError(f"trip {trip_id}: route {route_id!r} is not in the catalog")
+        direction = trips[trip_id].get("direction_id", "")
+        if direction not in DIRECTIONS:
+            raise rtd.FeedError(f"trip {trip_id}: direction_id {direction!r} is not 0 or 1")
         trip.sort()
         first = previous = trip[0][3]
         pattern = []
@@ -111,7 +119,7 @@ def build(feed, catalog):
             pattern.extend((platform_index[stop_id] * 4 + flags, arrive - previous, depart - arrive))
             previous = depart
         patterns = services.setdefault(trips[trip_id]["service_id"], {})
-        patterns.setdefault(tuple(pattern), set()).add(first)
+        patterns.setdefault((tuple(pattern), route_id, direction), set()).add(first)
 
     header = {
         "format": FORMAT,
@@ -126,7 +134,10 @@ def build(feed, catalog):
         files[f"service-{service_id}.json"] = {
             **header,
             "service": service_id,
-            "patterns": [[pattern, sorted(starts)] for pattern, starts in sorted(patterns.items())],
+            "patterns": [
+                [pattern, sorted(starts), route_id, DIRECTIONS[direction]]
+                for (pattern, route_id, direction), starts in sorted(patterns.items())
+            ],
         }
     return files
 

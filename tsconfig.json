@@ -5,6 +5,7 @@
         "dist",
         "dist-live",
         ".wrangler",
+        "worker/directory.ts",
         "worker/game.ts",
         "worker/index.ts"
     ],

@@ -34,11 +34,68 @@
     font-size: 0.8125rem;
 }
 
+.setup-title > div {
+    min-width: 0;
+}
+
+.setup-when {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    min-height: 44px;
+    margin: -1.4rem -16px 0 0;
+    padding: 1.5rem 16px 0 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: #ffffff;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    text-align: left;
+    text-decoration: underline;
+    text-decoration-color: var(--sky);
+    text-underline-offset: 3px;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.setup-when svg {
+    margin: 0 -16px 0 4px;
+    vertical-align: -1px;
+    color: var(--sky);
+}
+
+.setup-when:focus-visible {
+    outline-color: #ffffff;
+}
+
+.games-back {
+    flex: none;
+    width: 44px;
+    padding: 0;
+}
+
+.setup-top > .secondary {
+    flex: none;
+}
+
+@media (max-width: 429px) {
+    .setup-top:has(.games-back) .join-more {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+}
+
 @media (max-width: 389px) {
     .setup-title img {
         display: none;
     }
-    .setup-title p {
+    .setup-title p,
+    .setup-when {
         font-size: 0.75rem;
     }
 }
@@ -414,6 +471,7 @@
 }
 
 .field input:is([type="date"], [type="time"]),
+.field > input[type="text"],
 .unit-input {
     width: 100%;
     min-height: 44px;
@@ -422,8 +480,14 @@
     background: var(--surface);
 }
 
-.field input:is([type="date"], [type="time"]) {
+.field input:is([type="date"], [type="time"]),
+.field > input[type="text"] {
     padding: 0 12px;
+}
+
+/* iOS forces its own box sizing and minimum size on native date controls. */
+.field input:is([type="date"], [type="time"]) {
+    appearance: none;
 }
 
 .field input[aria-invalid="true"],
@@ -585,6 +649,93 @@
 .setup-actions > .field {
     flex: 1 1 100%;
     margin-block: 10px 14px;
+}
+
+@media (max-width: 479px) {
+    .game-tab > fieldset {
+        margin-block: -8px -14px;
+    }
+
+    .setup-actions > .secondary {
+        flex: 1 1 0;
+        flex-direction: column;
+        gap: 3px;
+        padding: 4px 2px;
+        font-size: clamp(0.8125rem, 3.6vw, 0.875rem);
+    }
+
+    .setup-actions > .secondary svg {
+        width: 20px;
+        height: 20px;
+    }
+}
+
+.game-tab .field {
+    scroll-margin-top: 12px;
+}
+
+.name-days {
+    gap: 22px;
+}
+
+.name-days:focus {
+    outline: none;
+}
+
+@media (max-width: 479px) {
+    .game-tab .name-days {
+        gap: 12px;
+        scroll-margin-top: 4px;
+    }
+
+    .name-days .field {
+        gap: 4px;
+    }
+}
+
+.game-days {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+}
+
+.later-day {
+    position: relative;
+    padding-top: 22px;
+    border-top: 1px solid var(--line);
+}
+
+.later-day__remove {
+    position: absolute;
+    top: 4px;
+    right: 0;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 0 0 16px;
+    border: 0;
+    background: none;
+    color: var(--primary-hover);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.days-reviewed {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 4px 4px 12px;
+    border: 1px solid var(--primary-line);
+    border-radius: var(--radius);
+    background: var(--primary-wash);
+    font-size: 0.875rem;
+}
+
+.days-reviewed p {
+    flex: 1;
 }
 
 .guide,

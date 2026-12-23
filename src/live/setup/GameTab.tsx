@@ -1,17 +1,20 @@
-import { ExternalLink, MapPinned } from "lucide-react";
+import { ExternalLink, MapPinned, TrainFront } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { type Fit, type Size, SIZE_GUIDANCE } from "@/live/board";
 import {
     type Custom,
-    type FieldErrors,
     formatArea,
     formatCount,
-    formatDate,
-    type SetupAction,
-    type SetupState,
     SIZE_LABEL,
 } from "@/live/setup/draft";
+import {
+    type FieldProblem,
+    type GameAction,
+    type GameDraft,
+    NAME_FIELD,
+} from "@/live/setup/game-draft";
+import { GameDays } from "@/live/setup/GameDays";
 import type { Catalog } from "@/live/transit";
 
 const LOST_TEXT: Record<Custom, string> = {
@@ -47,6 +50,8 @@ const REFERENCES = [
 const GTFS_URL =
     "https://www.rtd-denver.com/open-records/open-spatial-information/gtfs";
 const ALERTS_URL = "https://www.rtd-denver.com/service-alerts";
+
+export const NAME_DAYS = "setup-name-days";
 
 export function sentenceList(items: string[]): string {
     if (items.length <= 1) return items.join("");
@@ -113,25 +118,62 @@ function NumberField({
     );
 }
 
+function NameField({
+    value,
+    error,
+    onChange,
+}: {
+    value: string;
+    error?: string;
+    onChange: (value: string) => void;
+}) {
+    return (
+        <div className="field">
+            <label htmlFor={NAME_FIELD}>Public game name</label>
+            <input
+                id={NAME_FIELD}
+                type="text"
+                autoComplete="off"
+                autoCapitalize="words"
+                value={value}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={`${NAME_FIELD}-help`}
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => onChange(event.target.value)}
+            />
+            <p id={`${NAME_FIELD}-help`} className={error ? "error" : "help"}>
+                {error ??
+                    "Anyone can see the name and status. Joining requires a team link."}
+            </p>
+        </div>
+    );
+}
+
 export function GameTab({
     catalog,
-    state,
-    errors,
+    game,
+    problems,
     fit,
     dispatch,
     onSuggest,
+    onService,
+    onReviewAgain,
     children,
 }: {
     catalog: Catalog;
-    state: SetupState;
-    errors: FieldErrors;
+    game: GameDraft;
+    problems: readonly FieldProblem[];
     fit: Fit | null;
-    dispatch: (action: SetupAction) => void;
+    dispatch: (action: GameAction) => void;
     onSuggest: () => void;
+    onService: () => void;
+    onReviewAgain: () => void;
     children: ReactNode;
 }) {
-    const { draft, replaced } = state;
+    const { draft, replaced } = game.setup;
     const sizeLabel = SIZE_LABEL[draft.size];
+    const errorIn = (fieldId: string) =>
+        problems.find((problem) => problem.fieldId === fieldId)?.text;
     return (
         <div className="game-tab">
             <fieldset className="field">
@@ -183,6 +225,15 @@ export function GameTab({
                         <MapPinned aria-hidden size={18} />
                         Suggest stops
                     </button>
+                    <button
+                        type="button"
+                        className="secondary"
+                        id="setup-service"
+                        onClick={onService}
+                    >
+                        <TrainFront aria-hidden size={18} />
+                        Check service
+                    </button>
                 </div>
                 {draft.startStopId ? null : (
                     <p className="help">
@@ -192,31 +243,31 @@ export function GameTab({
                 )}
                 <p className="help">
                     Use RTD schedules to suggest up to{" "}
-                    {SIZE_GUIDANCE[draft.size].stops[1]} hiding stops.
+                    {SIZE_GUIDANCE[draft.size].stops[1]} hiding stops, or check
+                    how often lines run.
                 </p>
             </div>
 
-            <div className="field">
-                <label htmlFor="setup-date">Game date</label>
-                <input
-                    id="setup-date"
-                    type="date"
-                    value={draft.date}
-                    min={catalog.validFrom}
-                    max={catalog.validTo}
-                    aria-invalid={errors.date ? true : undefined}
-                    aria-describedby="setup-date-help"
-                    onChange={(event) =>
-                        dispatch({ type: "date", date: event.target.value })
-                    }
+            <div
+                className="field name-days"
+                id={NAME_DAYS}
+                role="group"
+                aria-label="Name and days"
+                tabIndex={-1}
+            >
+                <NameField
+                    value={game.name}
+                    error={errorIn(NAME_FIELD)}
+                    onChange={(name) => dispatch({ type: "name", name })}
                 />
-                <p
-                    id="setup-date-help"
-                    className={errors.date ? "error" : "help"}
-                >
-                    {errors.date ??
-                        `${formatDate(draft.date, true)} schedule. RTD data covers ${formatDate(catalog.validFrom)} to ${formatDate(catalog.validTo)}.`}
-                </p>
+
+                <GameDays
+                    catalog={catalog}
+                    game={game}
+                    problems={problems}
+                    dispatch={dispatch}
+                    onReviewAgain={onReviewAgain}
+                />
             </div>
 
             <div className="field-pair">
@@ -226,7 +277,7 @@ export function GameTab({
                     unit="min"
                     decimal={false}
                     value={draft.hidingMinutes}
-                    error={errors.hidingMinutes}
+                    error={errorIn("setup-hidingMinutes")}
                     onChange={(value) =>
                         dispatch({ type: "hidingMinutes", value })
                     }
@@ -237,7 +288,7 @@ export function GameTab({
                     unit="mi"
                     decimal
                     value={draft.radiusMiles}
-                    error={errors.radiusMiles}
+                    error={errorIn("setup-radiusMiles")}
                     onChange={(value) =>
                         dispatch({ type: "radiusMiles", value })
                     }

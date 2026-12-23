@@ -29,6 +29,8 @@ export const W = {
     redRocks: place("34240"),
     golden: place("34241"),
 };
+export const OSAGE = place("34109");
+export const NO_STOP_NEARBY = { lat: 39.76, lng: -105.18 };
 
 export async function spotOf(page: Page, { lat, lng }: Place) {
     return page.locator(".game-map").evaluate(
@@ -57,8 +59,8 @@ export async function spotOf(page: Page, { lat, lng }: Place) {
 }
 
 export async function tapPlace(page: Page, touch: boolean, place: Place) {
-    // Leaflet reads two taps within 200 ms as one double tap.
-    await page.waitForTimeout(250);
+    // Chromium reads two taps within about 300 ms as one double tap.
+    await page.waitForTimeout(400);
     let spot = await spotOf(page, place);
     await expect
         .poll(
@@ -73,6 +75,13 @@ export async function tapPlace(page: Page, touch: boolean, place: Place) {
     const { x, y } = spot;
     if (touch) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
+}
+
+export async function pickFromLine(page: Page, name: string) {
+    const list = page.locator(".line-stops");
+    if (!(await list.evaluate((box: HTMLDetailsElement) => box.open)))
+        await list.getByText(/^See all/).click();
+    await list.getByRole("button", { name }).click();
 }
 
 export async function markAt(page: Page, place: Place) {

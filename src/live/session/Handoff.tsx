@@ -12,6 +12,7 @@ export interface HandoffProps {
     request: CreateRequest;
     saving: boolean;
     onOpen: (team: TeamId) => void;
+    onGames: () => void;
 }
 
 const TEAMS: { team: TeamId; role: string }[] = [
@@ -19,7 +20,7 @@ const TEAMS: { team: TeamId; role: string }[] = [
     { team: "b", role: "seeks first" },
 ];
 
-export function Handoff({ request, saving, onOpen }: HandoffProps) {
+export function Handoff({ request, saving, onOpen, onGames }: HandoffProps) {
     const invites = teamInvites(request);
     const [shared, setShared] = useState<Record<TeamId, boolean>>({
         a: false,
@@ -43,6 +44,13 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
                 Anyone with a link can play for that team. Share each link
                 privately with everyone on that team.
             </p>
+            {request.publicName && (
+                <p className="live-muted">
+                    Anyone can see “
+                    <bdi className="games-name">{request.publicName}</bdi>” in
+                    the games list. They need one of these links to join.
+                </p>
+            )}
             {!saving && (
                 <p className="live-message" data-tone="warning">
                     This browser isn&apos;t saving data, so these links
@@ -109,6 +117,26 @@ export function Handoff({ request, saving, onOpen }: HandoffProps) {
                                 : `I'm on ${teamName(team)}`}
                         </button>
                     ))}
+                </div>
+            </section>
+            <section
+                className="live-section"
+                aria-labelledby="live-handoff-later"
+            >
+                <h2 id="live-handoff-later">Not ready to choose?</h2>
+                <p className="live-muted">
+                    {saving
+                        ? "Both links stay on this phone until you choose a team."
+                        : "Both links stay in the games list until this page closes."}
+                </p>
+                <div className="live-page-actions">
+                    <button
+                        type="button"
+                        className="secondary"
+                        onClick={onGames}
+                    >
+                        Back to games
+                    </button>
                 </div>
             </section>
         </Page>

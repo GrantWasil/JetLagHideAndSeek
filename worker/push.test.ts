@@ -371,6 +371,47 @@ describe("sendPush", () => {
         );
     });
 
+    test("tells apart two games that share one phone's subscription", async () => {
+        const config = await syntheticConfig();
+        const phone = await syntheticDevice(APPLE);
+        const { calls, fetcher } = capture(
+            () => new Response(null, { status: 201 }),
+        );
+        const deviceIds = [
+            "3f2b8c1e-5a47-4d09-9c3e-7b1f0a6d2e84",
+            "a81d4c70-92ef-4b36-8f15-0c7e6b9d3a52",
+        ];
+        for (const deviceId of deviceIds) {
+            await sendPush(
+                config,
+                { ...phone.subscription, deviceId },
+                "question",
+                fetcher,
+            );
+        }
+
+        const payloads = await Promise.all(
+            calls.map(({ init }) =>
+                decryptAes128gcm(
+                    new Uint8Array(init.body as Uint8Array),
+                    phone,
+                ),
+            ),
+        );
+        expect(payloads.map((text) => JSON.parse(text))).toEqual(
+            deviceIds.map((deviceId) => ({ title: "New question", deviceId })),
+        );
+        for (const { url, init } of calls) {
+            expect(url).toBe(APPLE);
+            const headers = JSON.stringify([
+                ...new Headers(init.headers).entries(),
+            ]);
+            for (const deviceId of deviceIds) {
+                expect(headers).not.toContain(deviceId);
+            }
+        }
+    });
+
     test.each([
         [200, "sent"],
         [201, "sent"],

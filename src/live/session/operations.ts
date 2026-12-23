@@ -7,7 +7,13 @@ import {
 } from "@/live/api";
 import type { Preview, Setup } from "@/live/board";
 import { failureText, type GameApi } from "@/live/client";
-import { MAX_COMMAND_BYTES, type TeamId, type TeamView } from "@/live/protocol";
+import type { PlayDay } from "@/live/plan";
+import {
+    type Command,
+    MAX_COMMAND_BYTES,
+    type TeamId,
+    type TeamView,
+} from "@/live/protocol";
 import type { CommandBody, Review } from "@/live/screen";
 import type { GameSession } from "@/live/session";
 
@@ -20,22 +26,20 @@ export function rememberTeam(
     api: Pick<GameApi, "unsubscribe">,
     invite: Invite,
     team: TeamId,
-) {
-    const previous = store.savedInvite();
+    name?: string,
+): void {
+    const previous = store
+        .savedGames()
+        .find((game) => game.invite.gameId === invite.gameId)?.invite;
     if (previous && !sameInvite(previous, invite)) {
-        for (const id of ["a", "b"] as const) {
-            if (previous.gameId === invite.gameId && id === team) continue;
-            const prefs = store.prefs(previous.gameId, id);
-            if (prefs?.alerts) {
-                store.savePrefs(previous.gameId, id, {
-                    ...prefs,
-                    alerts: false,
-                });
-                void api.unsubscribe(previous, prefs.deviceId);
-            }
+        const left = team === "a" ? "b" : "a";
+        const prefs = store.prefs(invite.gameId, left);
+        if (prefs?.alerts) {
+            store.savePrefs(invite.gameId, left, { ...prefs, alerts: false });
+            void api.unsubscribe(previous, prefs.deviceId);
         }
     }
-    store.saveInvite(invite);
+    store.saveInvite(invite, { team, name });
     store.forgetCreation(invite.gameId);
 }
 
@@ -68,6 +72,17 @@ export function prepareAction(
     return parsed.data;
 }
 
+function planMoved(command: Command, { plan }: TeamView): boolean {
+    switch (command.type) {
+        case "start":
+        case "save-day":
+        case "remove-day":
+            return command.expectedPlanVersion !== plan?.version;
+        default:
+            return false;
+    }
+}
+
 export function commandOperation(
     session: GameSession,
     review: Review,
@@ -95,11 +110,12 @@ export function commandOperation(
         review,
         run: () => session.send(action),
         stale() {
-            const current = session.getState();
+            const latest = session.latestView();
             return (
-                current.stage !== "ready" ||
-                current.snapshot.view.revision !== view.revision ||
-                current.snapshot.view.phase !== view.phase
+                session.getState().stage !== "ready" ||
+                latest?.revision !== view.revision ||
+                latest.phase !== view.phase ||
+                planMoved(action.command, latest)
             );
         },
     };
@@ -111,10 +127,18 @@ export function createOperation(
     request: CreateRequest,
     review: Review,
 ): Operation {
+    const { gameId } = request;
+    const confirmed = () =>
+        store
+            .creations()
+            .some((other) => other.created && other.request.gameId === gameId);
     return {
         review,
         async run() {
-            store.saveCreation({ request, created: false });
+            const joined = store
+                .savedGames()
+                .some(({ invite }) => invite.gameId === gameId);
+            if (!joined) store.saveCreation({ request, created: confirmed() });
             const result = await api.create(request);
             if (result.ok) {
                 store.saveCreation({ request, created: true });
@@ -122,7 +146,7 @@ export function createOperation(
             }
             const message = failureText(result.failure);
             if (result.failure.kind === "rejected") {
-                store.forgetCreation(request.gameId);
+                if (!confirmed()) store.forgetCreation(gameId);
                 return { kind: "failed", message };
             }
             return { kind: "retry", message };
@@ -140,22 +164,64 @@ const DAY = new Intl.DateTimeFormat("en-US", {
 const plural = (count: number, word: string) =>
     `${count} ${word}${count === 1 ? "" : "s"}`;
 
+const shortDate = (date: string) => DAY.format(new Date(`${date}T12:00:00Z`));
+
+function clockTime(minute: number): string {
+    if (minute % (24 * 60) === 0) return "midnight";
+    const hour = Math.floor(minute / 60);
+    const past = minute % 60;
+    const time = `${hour % 12 || 12}${past ? `:${String(past).padStart(2, "0")}` : ""}`;
+    return `${time} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+export interface PlannedReview {
+    publicName?: string;
+    days: readonly (PlayDay & { count?: number })[];
+}
+
 export function createReview(
     setup: Setup,
     preview?: Pick<Preview, "stops" | "startStop">,
+    planned?: PlannedReview,
 ): Review {
     const size = setup.size === "small" ? "Small" : "Medium";
-    const day = DAY.format(new Date(`${setup.date}T12:00:00Z`));
+    const lines = plural(setup.routeIds.length, "line");
+    const rules = `${setup.radiusMiles} mi zones\n${setup.hidingMinutes}-minute hiding period`;
+    const start = preview?.startStop
+        ? `\nStart: ${preview.startStop.name}`
+        : "";
+    const title = "Create this game?";
+    const confirm = "Create game";
+    const links = "You’ll get one invite link for each team.";
+    const star = "Both teams will see the start as a star on their maps.";
+
+    if (planned) {
+        const named = planned.publicName
+            ? `${planned.publicName}\nAnyone can see this name and whether the game is waiting, playing or between rounds. Joining takes a team link.\n\n`
+            : "";
+        const days = planned.days.map(
+            ({ date, startMinute, endMinute, count }) =>
+                `${shortDate(date)} · ${clockTime(startMinute)} – ${clockTime(endMinute)} · ${count === undefined ? "every eligible stop" : plural(count, "stop")}`,
+        );
+        const locked = setup.startStopId
+            ? `hiding time and start for both teams. ${star}`
+            : "and hiding time for both teams.";
+        return {
+            title,
+            detail: `${named}${days.join("\n")}\nTimes are Denver time.\n\n${size} · ${lines} · ${rules}${start}\n\nThis locks the border, lines, zones, ${locked} Either team can change the dates and times later. ${links}`,
+            confirm,
+        };
+    }
+
     const eligible = preview
         ? ` · ${plural(preview.stops.length, "stop")}`
         : "";
-    const start = preview?.startStop && `\nStart: ${preview.startStop.name}`;
     const locked = setup.startStopId
-        ? "border, stops and start for both teams. Both teams will see the start as a star on their maps."
+        ? `border, stops and start for both teams. ${star}`
         : "border and stops for both teams.";
     return {
-        title: "Create this game?",
-        detail: `${size} · ${day}\n${plural(setup.routeIds.length, "line")}${eligible} · ${setup.radiusMiles} mi zones\n${setup.hidingMinutes}-minute hiding period${start ?? ""}\n\nThis locks the settings, ${locked} You’ll get one invite link for each team.`,
-        confirm: "Create game",
+        title,
+        detail: `${size} · ${shortDate(setup.date)}\n${lines}${eligible} · ${rules}${start}\n\nThis locks the settings, ${locked} ${links}`,
+        confirm,
     };
 }

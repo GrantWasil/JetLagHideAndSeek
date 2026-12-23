@@ -6,6 +6,7 @@ import {
     type Catalog,
     dateProblem,
     parseCatalog,
+    peekServiceDay,
     searchRoutes,
     serviceDay,
 } from "@/live/transit";
@@ -93,6 +94,18 @@ describe("serviceDay", () => {
         expect(serviceDay(catalog, "2026-12-21")).toBe(day);
         const rail = day.stops.filter((stop) => stop.mode === "rail").length;
         expect([rail, day.stops.length - rail]).toEqual([67, 7301]);
+    });
+
+    test("peeks at a date without replacing the day in use", () => {
+        const day = serviceDay(catalog, "2026-12-21");
+        const christmas = peekServiceDay(catalog, "2026-12-25");
+        expect([christmas.date, christmas.serviceIds]).toEqual([
+            "2026-12-25",
+            ["SU"],
+        ]);
+        expect(serviceDay(catalog, "2026-12-21")).toBe(day);
+        expect(peekServiceDay(catalog, "2026-12-21")).toBe(day);
+        expect(() => peekServiceDay(catalog, "2027-03-28")).toThrow(RangeError);
     });
 
     test("runs Sunday service on Christmas and New Year's Day", () => {

@@ -483,6 +483,37 @@ describe("loadTimetable", () => {
         }
     });
 
+    test("keeps lines and directions apart when their trips match", async () => {
+        const trip = ride("HOME", "B", "10:05");
+        const timetable = await loadPatterns(
+            [...trip, "103W", 0],
+            [...trip, "103W", 1],
+            [...trip, "15", 0],
+            [...trip, "15", null],
+        );
+        expect(
+            timetable.patterns.map(({ routeId, direction, starts }) => [
+                routeId,
+                direction,
+                [...starts],
+            ]),
+        ).toEqual([
+            ["103W", 0, [at("10:05")]],
+            ["103W", 1, [at("10:05")]],
+            ["15", 0, [at("10:05")]],
+            ["15", null, [at("10:05")]],
+        ]);
+        expect(reach(timetable)).toEqual({ B: 900 });
+    });
+
+    test("routes rows that predate lines and directions", async () => {
+        const timetable = await loadPatterns(ride("HOME", "B", "10:05"));
+        expect(timetable.patterns).toMatchObject([
+            { routeId: null, direction: null },
+        ]);
+        expect(reach(timetable)).toEqual({ B: 900 });
+    });
+
     test.each([
         ["another service", { service: "SU" }],
         ["no patterns", { patterns: [] }],
@@ -511,6 +542,18 @@ describe("loadTimetable", () => {
                 ],
             },
         ],
+        ["a route but no direction", { patterns: [[[1, 0, 0], [0], "103W"]] }],
+        [
+            "a route the catalog doesn't list",
+            { patterns: [[[1, 0, 0], [0], "NOPE", 0]] },
+        ],
+        ["a numeric route", { patterns: [[[1, 0, 0], [0], 15, 0]] }],
+        ["a direction but no route", { patterns: [[[1, 0, 0], [0], null, 0]] }],
+        [
+            "a direction other than 0 or 1",
+            { patterns: [[[1, 0, 0], [0], "103W", 2]] },
+        ],
+        ["a text direction", { patterns: [[[1, 0, 0], [0], "103W", "0"]] }],
     ])("rejects a service with %s", async (_, change) => {
         respond = (url) =>
             Response.json(file(url, url.includes("service-") ? change : {}));
@@ -632,6 +675,46 @@ describe("the published RTD timetable", () => {
             );
         },
     );
+
+    test("names a line and direction for every trip", async () => {
+        const { patterns } = await loadTimetable(catalog, {
+            ...SATURDAY,
+            serviceIds: catalog.services.map(({ id }) => id),
+        });
+        expect(new Set(patterns.map(({ routeId }) => routeId))).toEqual(
+            new Set(catalog.routeById.keys()),
+        );
+        expect(new Set(patterns.map(({ direction }) => direction))).toEqual(
+            new Set([0, 1]),
+        );
+    });
+
+    test("runs the W Line every 15 minutes each way at Decatur-Federal", async () => {
+        const { patterns, platforms } = await loadTimetable(catalog, SATURDAY);
+        const departures = (direction: 0 | 1) =>
+            patterns
+                .filter(
+                    (row) =>
+                        row.routeId === "103W" && row.direction === direction,
+                )
+                .flatMap((row) =>
+                    [...row.platforms].flatMap((platform, call) =>
+                        platforms[platform].stopId === "34232"
+                            ? [...row.starts].map(
+                                  (start) => start + row.departures[call],
+                              )
+                            : [],
+                    ),
+                )
+                .filter((time) => time >= at("10:00") && time < at("11:00"))
+                .sort((a, b) => a - b);
+        expect(departures(0)).toEqual(
+            ["10:09:30", "10:24:30", "10:39:30", "10:54:30"].map(at),
+        );
+        expect(departures(1)).toEqual(
+            ["10:03", "10:18", "10:33", "10:48"].map(at),
+        );
+    });
 
     test("ends every trip by 4 a.m. on the next date", () => {
         for (const { id } of catalog.services) {

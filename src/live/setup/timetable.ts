@@ -42,12 +42,22 @@ const platformSchema = z
         z.number().min(-180).max(180),
     ])
     .rest(z.string());
+const lineSchema = z
+    .tuple([z.string(), z.union([z.literal(0), z.literal(1), z.null()])])
+    .rest(z.unknown());
 
 type Point = { lat: number; lng: number };
 type Platform = Point & { stopId: string; stationId?: string };
 type Walk = { to: number; seconds: number };
 
-type Pattern = {
+type Line = {
+    routeId: string | null;
+    direction: 0 | 1 | null;
+};
+
+type Pattern = Line & {
+    /** Days from the timetable's date to the date these trips belong to. */
+    dayOffset: number;
     platforms: Int32Array;
     flags: Uint8Array;
     arrivals: Int32Array;
@@ -117,12 +127,22 @@ function parsePlatform(row: unknown): Platform {
 const isCount = (value: unknown): value is number =>
     typeof value === "number" && (value | 0) === value && value >= 0;
 
+function parseLine(fields: unknown[], routes: Catalog["routeById"]): Line {
+    if (fields.length === 0) return { routeId: null, direction: null };
+    const { data } = lineSchema.safeParse(fields);
+    if (!data || !routes.has(data[0]))
+        throw new Error("Malformed timetable line");
+    const [routeId, direction] = data;
+    return { routeId, direction };
+}
+
 function parsePattern(
     row: unknown,
+    routes: Catalog["routeById"],
     platformCount: number,
     dayOffset: number,
 ): Pattern {
-    const [calls, starts] = Array.isArray(row) ? row : [];
+    const [calls, starts, ...line] = Array.isArray(row) ? row : [];
     if (
         !Array.isArray(calls) ||
         calls.length === 0 ||
@@ -135,6 +155,8 @@ function parsePattern(
         throw new Error("Malformed timetable pattern");
     const length = calls.length / 3;
     const pattern: Pattern = {
+        ...parseLine(line, routes),
+        dayOffset,
         platforms: new Int32Array(length),
         flags: new Uint8Array(length),
         arrivals: new Int32Array(length),
@@ -228,7 +250,12 @@ export async function loadTimetable(
         patterns: runs.flatMap(({ serviceIds, dayOffset }) =>
             serviceIds.flatMap((id) =>
                 services[ids.indexOf(id)].map((row) =>
-                    parsePattern(row, platforms.length, dayOffset),
+                    parsePattern(
+                        row,
+                        catalog.routeById,
+                        platforms.length,
+                        dayOffset,
+                    ),
                 ),
             ),
         ),

@@ -1,4 +1,4 @@
-import { LoaderCircle, MapPinned, Search } from "lucide-react";
+import { LoaderCircle, MapPinned, Search, TrainFront } from "lucide-react";
 import {
     type ReactNode,
     useEffect,
@@ -9,14 +9,22 @@ import {
 } from "react";
 
 import { SIZE_GUIDANCE } from "@/live/board";
+import type { PlayDay } from "@/live/plan";
+import { dayHours } from "@/live/setup/DayFields";
 import {
     formatCount,
+    formatDate,
     searchStops,
     type SetupState,
     SIZE_LABEL,
     type SuggestAction,
-    suggestionChanges,
 } from "@/live/setup/draft";
+import {
+    type GameDraft,
+    staleReasons,
+    trialDay,
+    usedSuggestion,
+} from "@/live/setup/game-draft";
 import { sentenceList } from "@/live/setup/GameTab";
 import { describe } from "@/live/setup/StopPicker";
 import type { Sample, Start, Suggestion } from "@/live/setup/suggest";
@@ -111,10 +119,12 @@ function Trips({
 function Reach({
     run: { start, suggestion, kept, action },
     minutes,
+    onService,
     children,
 }: {
     run: Extract<SuggestRun, { status: "ready" }>;
     minutes: string;
+    onService: () => void;
     children: ReactNode;
 }) {
     const { ids, reachableCandidateCount } = suggestion;
@@ -144,12 +154,21 @@ function Reach({
                     ` The map also keeps ${formatCount(kept)} extra ${kept === 1 ? "stop" : "stops"} you added.`}
             </p>
             {children}
+            <button
+                type="button"
+                className="secondary tinted"
+                id="suggest-service"
+                onClick={onService}
+            >
+                <TrainFront aria-hidden size={18} />
+                Check service
+            </button>
             {start.kind === "varied" ? (
                 <Trips samples={samples} pool={reachableCandidateCount} />
             ) : null}
             <p className="help">
                 {action.routeIds.length > 0 &&
-                    "Using these stops also selects every RTD route running that day. "}
+                    "Using these stops also selects every RTD route. "}
                 Times come from RTD’s published schedule. They leave out delays,
                 closures and your walking route.
             </p>
@@ -251,6 +270,8 @@ function StartPicker({
 export function SuggestPanel({
     catalog,
     state,
+    day,
+    covered,
     stops,
     form,
     run,
@@ -261,10 +282,13 @@ export function SuggestPanel({
     onField,
     onRun,
     onApply,
+    onService,
     onCancel,
 }: {
     catalog: Catalog;
     state: SetupState;
+    day: PlayDay;
+    covered: boolean;
     stops: readonly DayStop[];
     form: SuggestForm;
     run: SuggestRun;
@@ -275,12 +299,14 @@ export function SuggestPanel({
     onField: (id: string) => void;
     onRun: (run: SuggestRun) => void;
     onApply: (action: SuggestAction) => void;
+    onService: () => void;
     onCancel: () => void;
 }) {
     const { draft } = state;
+    const trial = useMemo(() => trialDay(day, form), [day, form]);
     const plan = useMemo(
-        () => planSuggestion(catalog, state, form),
-        [catalog, state, form],
+        () => planSuggestion(catalog, state, form, trial ?? undefined),
+        [catalog, state, form, trial],
     );
     const job = useRef<AbortController>(null);
     useEffect(() => () => job.current?.abort(), [form]);
@@ -292,6 +318,7 @@ export function SuggestPanel({
     const scroller = useRef<HTMLDivElement>(null);
     useEffect(() => title.current?.focus(), []);
     useEffect(() => {
+        if (covered) return;
         const onKey = (event: KeyboardEvent) => {
             if (
                 event.key === "Escape" &&
@@ -302,7 +329,7 @@ export function SuggestPanel({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [onCancel]);
+    }, [covered, onCancel]);
     useEffect(() => {
         if (!ready) return;
         scroller.current?.scrollTo(0, 0);
@@ -352,7 +379,9 @@ export function SuggestPanel({
         ? working
             ? "Checking the RTD schedule. This can take a moment."
             : null
-        : plan.text;
+        : trial && plan.field === "time"
+          ? `Hiders need to leave during your hours, ${dayHours(day)}.`
+          : plan.text;
     const blockedBy = (field: string) =>
         !plan.ok && plan.field === field ? messageId : undefined;
     const [min, max] = SIZE_GUIDANCE[draft.size].stops;
@@ -391,7 +420,11 @@ export function SuggestPanel({
             <div className="panel-scroll" ref={scroller}>
                 <div className="game-tab">
                     {ready ? (
-                        <Reach run={run} minutes={draft.hidingMinutes}>
+                        <Reach
+                            run={run}
+                            minutes={draft.hidingMinutes}
+                            onService={onService}
+                        >
                             {startNote}
                         </Reach>
                     ) : null}
@@ -416,8 +449,9 @@ export function SuggestPanel({
                         </div>
                         {form.start === "varied" ? (
                             <p className="help">
-                                For role swaps, try starts across the map from 9
-                                AM to 5 PM Denver time.
+                                For role swaps, try starts across the map on{" "}
+                                {formatDate(day.date)}, {dayHours(day)} Denver
+                                time.
                             </p>
                         ) : (
                             <StartPicker
@@ -446,8 +480,9 @@ export function SuggestPanel({
                                 }
                             />
                             <p className="help">
-                                Use Denver time. Each suggested stop needs a
-                                scheduled ride from this start.
+                                Use Denver time. This is also when your game
+                                starts on {formatDate(day.date)}. Each suggested
+                                stop needs a scheduled ride from this start.
                             </p>
                         </div>
                     ) : null}
@@ -558,19 +593,22 @@ export function SuggestPanel({
 }
 
 export function SuggestStatus({
-    state,
+    game,
     onSuggest,
     onUndo,
 }: {
-    state: SetupState;
+    game: GameDraft;
     onSuggest: () => void;
     onUndo: () => void;
 }) {
-    const { suggested, size, startStopId } = state.draft;
-    const changes = suggestionChanges(state);
+    const { suggested, size, startStopId } = game.setup.draft;
+    const changes = staleReasons(game);
     const restored = ["routes", "stops"];
     if (suggested && suggested.before.startStopId !== startStopId)
         restored.push("start");
+    const startBefore = usedSuggestion(game)?.startBefore;
+    if (startBefore !== undefined && startBefore !== game.hours.start)
+        restored.push("start time");
     return (
         <div
             className="suggest-status"
