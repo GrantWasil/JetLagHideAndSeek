@@ -68,6 +68,9 @@ function drawStop(
         shape(ctx, rail, x, y, Math.max(1.2, r * 0.4));
         ctx.fillStyle = "rgba(86, 100, 117, 0.3)";
         ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+        ctx.stroke();
         return;
     }
     const half = rail ? r * 0.95 : r;

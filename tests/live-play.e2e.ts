@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { expect, type Page, test } from "@playwright/test";
 
+import { SMALL_BOUNDARY } from "@/live/board";
 import type { CommandBody } from "@/live/screen";
 
 import {
@@ -11,6 +12,7 @@ import {
     NO_STOP_NEARBY,
     OSAGE,
     pickFromLine,
+    spotOf,
     tapPlace,
     W,
 } from "./live-line-map";
@@ -18,6 +20,9 @@ import {
 const TILE = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN48/4TAAWYAs6Ajxp/AAAAAElFTkSuQmCC",
     "base64",
+);
+const STRIPED_STREETS = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><path fill="#fff" d="M0 0h256v256H0z"/><path stroke="#000" stroke-width="256" stroke-dasharray="8" d="M0 128h256"/></svg>`,
 );
 const UNION = { id: "33727", lat: 39.754338, lng: -105.00214 };
 const AURORA = { latitude: 39.7294, longitude: -104.8319, accuracy: 20 };
@@ -89,6 +94,7 @@ async function open(
     page: Page,
     team: "a" | "b",
     start?: string,
+    streets = { contentType: "image/png", body: TILE },
 ): Promise<string[]> {
     const outside: string[] = [];
     page.on("request", (request) => {
@@ -102,7 +108,7 @@ async function open(
         }
     });
     await page.route("https://tile.openstreetmap.org/**", (route) =>
-        route.fulfill({ contentType: "image/png", body: TILE }),
+        route.fulfill(streets),
     );
     await page.goto(`/?team=${team}${start ? `&start=${start}` : ""}`);
     await expect(page.locator(".play")).toBeVisible();
@@ -1038,4 +1044,293 @@ test("the first map tap on an open line in the game only closes it", async ({
         await expect(gameSearch(page)).toHaveValue("Lakewood-Wadsworth");
     }
     expect(await sent(page)).toEqual([]);
+});
+
+const INK = [31, 47, 63];
+const TINTED_WHITE = [238, 240, 242];
+const SHADED_WHITE = [98, 113, 128];
+const SPOT = 8;
+const CLEAR_OF_BORDER = 20;
+
+interface Spot {
+    x: number;
+    y: number;
+    lightest: number[];
+    darkest: number[];
+}
+
+type XY = Pick<Spot, "x" | "y">;
+
+const openWithStreets = (page: Page, team: "a" | "b", start?: string) =>
+    open(page, team, start, {
+        contentType: "image/svg+xml",
+        body: STRIPED_STREETS,
+    });
+
+function distanceTo({ x, y }: XY, from: XY, to: XY): number {
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    const along = ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy);
+    const t = Math.min(1, Math.max(0, along));
+    return Math.hypot(x - from.x - t * dx, y - from.y - t * dy);
+}
+
+function isWithin({ x, y }: XY, ring: XY[]): boolean {
+    return ring.slice(1).reduce((inside, to, i) => {
+        const from = ring[i];
+        const crosses =
+            from.y > y !== to.y > y &&
+            x < from.x + ((y - from.y) * (to.x - from.x)) / (to.y - from.y);
+        return crosses ? !inside : inside;
+    }, false);
+}
+
+async function lookAt(page: Page, points: XY[]): Promise<Spot[]> {
+    const image = (await page.screenshot({ scale: "css" })).toString("base64");
+    return page.evaluate(
+        async ({ image, points, reach }) => {
+            const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
+            const bitmap = await createImageBitmap(new Blob([bytes]));
+            const canvas = document.createElement("canvas");
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+            ctx.drawImage(bitmap, 0, 0);
+            return points.map(({ x, y }) => {
+                const { data } = ctx.getImageData(
+                    Math.round(x) - reach,
+                    Math.round(y) - reach,
+                    reach * 2,
+                    reach * 2,
+                );
+                const pixels = Array.from(
+                    { length: data.length / 4 },
+                    (_, i) => [...data.subarray(i * 4, i * 4 + 3)],
+                ).sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]);
+                return {
+                    x,
+                    y,
+                    darkest: pixels[0],
+                    lightest: pixels[pixels.length - 1],
+                };
+            });
+        },
+        { image, points, reach: SPOT },
+    );
+}
+
+async function eachSide(page: Page) {
+    const ring: XY[] = [];
+    for (const [lng, lat] of SMALL_BOUNDARY)
+        ring.push(await spotOf(page, { lat, lng }));
+    const { map, covers } = await page.evaluate(() => {
+        const box = (element: Element) => {
+            const { left, top, right, bottom } =
+                element.getBoundingClientRect();
+            return { left, top, right, bottom };
+        };
+        return {
+            map: box(document.querySelector(".game-map")!),
+            covers: [
+                ...document.querySelectorAll(
+                    ".map-tools, .map-badge, .leaflet-control, .map-label, .start-pin__star, .leaflet-marker-pane path",
+                ),
+            ].map(box),
+        };
+    });
+    const inside: XY[] = [];
+    const outside: XY[] = [];
+    const room = SPOT + 6;
+    for (let x = map.left + SPOT; x <= map.right - SPOT; x += 24)
+        for (let y = map.top + SPOT; y <= map.bottom - SPOT; y += 24) {
+            const covered = covers.some(
+                (box) =>
+                    x > box.left - room &&
+                    x < box.right + room &&
+                    y > box.top - room &&
+                    y < box.bottom + room,
+            );
+            const nearBorder = ring
+                .slice(1)
+                .some(
+                    (to, i) =>
+                        distanceTo({ x, y }, ring[i], to) < CLEAR_OF_BORDER,
+                );
+            if (covered || nearBorder) continue;
+            (isWithin({ x, y }, ring) ? inside : outside).push({ x, y });
+        }
+    expect(inside.length, "spots inside the border").toBeGreaterThan(3);
+    expect(outside.length, "spots outside the border").toBeGreaterThan(3);
+    const spots = await lookAt(page, [...inside, ...outside]);
+    return {
+        inside: spots.slice(0, inside.length),
+        outside: spots.slice(inside.length),
+    };
+}
+
+const near = (color: number[], wanted: number[]) =>
+    color.every((channel, i) => Math.abs(channel - wanted[i]) <= 4);
+const showsStreets = ({ lightest, darkest }: Spot) =>
+    lightest[1] - darkest[1] > 40;
+const isInk = ({ lightest, darkest }: Spot) =>
+    near(lightest, INK) && near(darkest, INK);
+
+async function expectShaded(page: Page) {
+    await expect(async () => {
+        const { inside, outside } = await eachSide(page);
+        expect(inside.filter((spot) => !showsStreets(spot))).toEqual([]);
+        expect(outside.filter((spot) => !showsStreets(spot))).toEqual([]);
+        expect(
+            outside.filter(({ lightest }) => !near(lightest, SHADED_WHITE)),
+        ).toEqual([]);
+        expect(
+            inside.some(({ lightest }) => near(lightest, TINTED_WHITE)),
+        ).toBe(true);
+    }).toPass({ timeout: 15_000 });
+}
+
+async function expectOnlyTheGameArea(page: Page) {
+    const { inside, outside } = await eachSide(page);
+    expect(outside.filter((spot) => !isInk(spot))).toEqual([]);
+    expect(inside.filter((spot) => !showsStreets(spot))).toEqual([]);
+    expect(inside.some(({ lightest }) => near(lightest, TINTED_WHITE))).toBe(
+        true,
+    );
+}
+
+test("streets outside the border darken before a round, disappear during it and come back with an open line", async ({
+    page,
+    hasTouch,
+}) => {
+    await openWithStreets(page, "b", "34241");
+    await expectShaded(page);
+
+    await act(page, "a", { type: "start" });
+    await expect(page.getByRole("timer")).toContainText("Hiding ends in");
+    await expect(() => expectOnlyTheGameArea(page)).toPass();
+
+    await findInGame(page, "Lakewood-Wadsworth");
+    await expectWholeLine(page);
+    await expect(
+        page.getByRole("img", { name: /^Start: .*Golden Station$/ }),
+    ).toBeInViewport({ ratio: 1 });
+    expect(await markAt(page, W.redRocks)).toBe("cross");
+    const [pastBorder] = await lookAt(page, [
+        await spotOf(page, NO_STOP_NEARBY),
+    ]);
+    expect(showsStreets(pastBorder)).toBe(true);
+    expect(near(pastBorder.lightest, SHADED_WHITE)).toBe(true);
+    await tapPlace(page, hasTouch, W.golden);
+    await expect(linePath(page)).toHaveCount(0);
+    await expectOnlyTheGameArea(page);
+
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1_000);
+    await expect(page.getByRole("timer")).toContainText("Seeking for");
+    await expect(() => expectOnlyTheGameArea(page)).toPass();
+
+    await act(page, "b", { type: "finish" });
+    await expect(page.getByRole("timer")).toContainText("Found after");
+    await expectShaded(page);
+});
+
+test("streets outside the border stay hidden while the map is dragged, pinched, zoomed and resized", async ({
+    page,
+}) => {
+    await openWithStreets(page, "b");
+    await act(page, "a", { type: "start" });
+    await expect(() => expectOnlyTheGameArea(page)).toPass();
+    const map = await page
+        .getByRole("region", { name: "Game map" })
+        .boundingBox();
+    if (!map) throw new Error("no map");
+    const middle = { x: map.x + map.width / 2, y: map.y + map.height / 2 };
+
+    await test.step("mid-drag", async () => {
+        await page.mouse.move(middle.x, middle.y);
+        await page.mouse.down();
+        await page.mouse.move(middle.x - map.width / 3, middle.y + 40, {
+            steps: 6,
+        });
+        await expectOnlyTheGameArea(page);
+        await page.mouse.move(middle.x + map.width / 3, middle.y - 40, {
+            steps: 6,
+        });
+        await expectOnlyTheGameArea(page);
+        await page.mouse.move(middle.x, middle.y);
+        await page.mouse.up();
+    });
+
+    await test.step("mid-pinch", async () => {
+        const pinch = (type: string, reaches: number[]) =>
+            page.locator(".game-map__leaflet").evaluate(
+                async (map, { type, x, y, reaches }) => {
+                    const touches = reaches.map((reach) => ({
+                        clientX: x + reach,
+                        clientY: y,
+                    }));
+                    const event = new Event(type, { bubbles: true });
+                    map.dispatchEvent(Object.assign(event, { touches }));
+                    await new Promise(requestAnimationFrame);
+                },
+                { type, ...middle, reaches },
+            );
+        await pinch("touchstart", [-80, 80]);
+        await pinch("touchmove", [-50, 50]);
+        await expectOnlyTheGameArea(page);
+        await pinch("touchmove", [-110, 110]);
+        await expectOnlyTheGameArea(page);
+        await pinch("touchend", []);
+    });
+
+    await page.getByRole("button", { name: "Show the whole border" }).click();
+    await expect(() => expectOnlyTheGameArea(page)).toPass();
+    await page.getByRole("button", { name: "Zoom out" }).click();
+    await expect(() => expectOnlyTheGameArea(page)).toPass();
+    for (const width of [411, 412]) {
+        await page.setViewportSize({ width, height: 731 });
+        await expect(() => expectOnlyTheGameArea(page)).toPass();
+        const { bottom } = await page
+            .getByRole("region", { name: "Game map" })
+            .evaluate((node) => node.getBoundingClientRect().toJSON());
+        const [corner] = await lookAt(page, [
+            { x: width - SPOT, y: bottom - 40 },
+        ]);
+        expect(isInk(corner), `the edge of a ${width}px map`).toBe(true);
+    }
+});
+
+test("clues and taps outside the border still work while its streets are hidden", async ({
+    page,
+    hasTouch,
+}) => {
+    await openWithStreets(page, "b");
+    await act(page, "a", { type: "start" });
+    await tab(page, "Plan");
+    await page.getByRole("textbox", { name: "Distance" }).fill("6");
+    await expect(
+        page.getByRole("group", { name: "Preview an answer" }),
+    ).toBeVisible();
+    const sixMilesSouthwest = { lat: 39.6801, lng: -105.0608 };
+    await expect(async () => {
+        const [clue] = await lookAt(page, [
+            await spotOf(page, sixMilesSouthwest),
+        ]);
+        expect(near(clue.darkest, INK)).toBe(true);
+        expect(clue.lightest[1]).toBeGreaterThan(200);
+    }).toPass();
+
+    await tapPlace(page, hasTouch, sixMilesSouthwest);
+    const tapped = await spotOf(page, sixMilesSouthwest);
+    await expect
+        .poll(async () => {
+            const pin = await page
+                .locator(".leaflet-marker-pane path")
+                .boundingBox();
+            if (!pin) return Infinity;
+            return Math.hypot(
+                pin.x + pin.width / 2 - tapped.x,
+                pin.y + pin.height / 2 - tapped.y,
+            );
+        })
+        .toBeLessThan(3);
 });

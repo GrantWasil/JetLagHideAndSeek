@@ -685,6 +685,9 @@ function Round({
                         onCloseLine={inspection.dismiss}
                         preview={tab === "plan" && mapQuestion !== undefined}
                         focusRequest={focusRequest}
+                        hideOutside={
+                            view.phase === "hiding" || view.phase === "seeking"
+                        }
                     />
                 </div>
                 <aside className="play-panel" data-tab={tab} aria-label="Round">
