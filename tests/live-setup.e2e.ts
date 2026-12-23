@@ -3080,3 +3080,24 @@ test("GameMap shows play overlays as text and reports taps", async ({
     await shot(page, "play-map");
     expect(outside).toEqual([]);
 });
+
+test("approving the last day moves focus into one confirmation, and one Back closes it", async ({
+    page,
+}) => {
+    await open(page, "?confirm");
+    await addSunday(page);
+    await createGame(page).click();
+    const use = page.getByRole("button", { name: "Use these stops" });
+    await use.click();
+    await expect(dayReview(page)).toContainText("Day 2 of 2");
+    await use.click();
+    await expectFocusStays(
+        page,
+        confirmation(page).getByRole("button", { name: "Cancel" }),
+    );
+    await page.goBack();
+    await expect(confirmation(page)).toHaveCount(0);
+    await expectFocusStays(page, createGame(page));
+    await page.goBack();
+    await expect(page).toHaveURL("about:blank");
+});

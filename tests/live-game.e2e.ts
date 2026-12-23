@@ -1129,3 +1129,143 @@ for (const viewport of [
             2,
         );
     });
+
+async function reviewLastDay(page: Page) {
+    await prepareGame(page);
+    await button(page, "Add another day").click();
+    await create(page).click();
+    const review = page.getByRole("dialog", { name: "Review each day" });
+    await expect(review).toContainText("Day 1 of 2");
+    await button(page, "Use these stops").click();
+    await expect(review).toContainText("Day 2 of 2");
+    await expect(button(page, "Use these stops")).toBeEnabled();
+}
+
+function approveAndLeave(page: Page, approve: string, link?: string) {
+    return page.evaluate(
+        async ({ approve, hash }) => {
+            const press = (name: string) =>
+                [...document.querySelectorAll("button")]
+                    .find((element) => element.textContent?.trim() === name)
+                    ?.click();
+            press(approve);
+            await Promise.resolve();
+            if (hash) {
+                window.location.hash = hash;
+                return;
+            }
+            press("Games");
+            await new Promise((wentBack) =>
+                window.addEventListener("popstate", wentBack, { once: true }),
+            );
+        },
+        { approve, hash: link && new URL(link).hash },
+    );
+}
+
+test("leaving setup while its last review closes never asks to create the game", async ({
+    page,
+    context,
+}) => {
+    await publish(context, []);
+    await reviewLastDay(page);
+    await approveAndLeave(page, "Use these stops");
+    await expect(ongoing(page)).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL("about:blank");
+});
+
+test("leaving a game while a day's review closes never asks to save the day", async ({
+    page,
+    context,
+}) => {
+    await publish(context, []);
+    await prepareGame(page);
+    await create(page).click();
+    await confirm(page, "Create game");
+    await button(page, "I'm on Team A").click();
+    await button(page, "Open Team A anyway").click();
+    await expect(playing(page, "Team A")).toBeVisible();
+    await tab(page, "Game");
+    await button(page, "Add a day").click();
+    await button(page, "Review stops").click();
+    await expect(button(page, "Review change")).toBeEnabled();
+    await approveAndLeave(page, "Review change");
+    await expect(ongoing(page)).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL("about:blank");
+});
+
+for (const moment of ["is open", "closes"])
+    test(`a team link opened while a review ${moment} opens that team, and Back lists games`, async ({
+        page,
+        context,
+        baseURL,
+    }) => {
+        await publish(context, []);
+        const game = await createdGame(context, baseURL, "Downtown test");
+        await reviewLastDay(page);
+        if (moment === "closes")
+            await approveAndLeave(page, "Use these stops", game.b);
+        else
+            await page.evaluate((link) => {
+                window.location.hash = new URL(link).hash;
+            }, game.b);
+        await expect(playing(page, "Team B")).toBeVisible();
+        await expect(page.getByRole("alertdialog")).toHaveCount(0);
+        await page.goBack();
+        await expect(ongoing(page)).toBeVisible();
+        await expect(page).toHaveURL("/");
+    });
+
+test("Back waits with Cancel while a new game is being sent", async ({
+    page,
+    context,
+}) => {
+    await publish(context, []);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/games", async (route) => {
+        await held;
+        await route.continue();
+    });
+    await prepareGame(page);
+    await create(page).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("button", { name: "Create game" }).click();
+    await expect(button(page, "Cancel")).toBeDisabled();
+    for (let press = 0; press < 2; press++) {
+        await page.goBack();
+        await expect(dialog).toContainText("Sending");
+    }
+    answer();
+    await expect(handoff(page)).toBeVisible();
+    await page.goBack();
+    await expect(ongoing(page)).toBeVisible();
+});
+
+test("joining from the list or the team panel adds one Back step, not two", async ({
+    page,
+    context,
+    baseURL,
+}) => {
+    await publish(context, []);
+    const game = await createdGame(context, baseURL, "Downtown test");
+    await stubTiles(page);
+    await page.goto("/");
+    await button(page, "Join game").click();
+    await page.getByLabel("Team link", { exact: true }).fill(game.a);
+    await button(page, "Open game").click();
+    await expect(playing(page, "Team A")).toBeVisible();
+    await page.getByRole("button", { name: /^Team/ }).first().click();
+    await button(page, "Join a game").click();
+    await page.getByLabel("Team link", { exact: true }).fill(game.b);
+    await button(page, "Open game").click();
+    await expect(playing(page, "Team B")).toBeVisible();
+    await page.goBack();
+    await expect(ongoing(page)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL("about:blank");
+});
