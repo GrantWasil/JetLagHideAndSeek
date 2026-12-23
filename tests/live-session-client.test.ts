@@ -137,6 +137,44 @@ describe("requests", () => {
 });
 
 describe("responses", () => {
+    const request = {
+        gameId: invites.a.gameId,
+        tokens: { a: invites.a.token, b: invites.b.token },
+        setup: board.setup,
+    };
+
+    test.each([
+        [408, { text: "", type: "text/html" }],
+        [425, { text: "Too early", type: "text/plain" }],
+        [429, { text: "<html>Slow down</html>", type: "text/html" }],
+        [429, { body: { error: "Too many requests." } }],
+        [403, { text: "<html>Checking you</html>", type: "text/html" }],
+        [413, { body: { message: "Too large" } }],
+    ])(
+        "a %i the game didn't write leaves a creation unanswered",
+        async (status, reply) => {
+            serve({ status, ...reply });
+            expect(await api.create(request)).toEqual({
+                ok: false,
+                failure: { kind: "server", status },
+            });
+        },
+    );
+
+    test.each([
+        [400, "Choose a date the transit schedule covers."],
+        [403, "Cross-site requests are not allowed."],
+        [409, "A different game already uses this id."],
+        [410, "This game has expired."],
+        [413, "The request is too large."],
+    ])("the game's own %i refuses a creation", async (status, error) => {
+        serve({ status, body: { error } });
+        expect(await api.create(request)).toEqual({
+            ok: false,
+            failure: { kind: "rejected", status, message: error },
+        });
+    });
+
     test.each([
         [409, "The game changed. Check the latest state and try again."],
         [413, "The photo is larger than 480 KB."],
@@ -222,11 +260,6 @@ describe("responses", () => {
     });
 
     test("creation reports a new game and a safe replay, and checks the id", async () => {
-        const request = {
-            gameId: invites.a.gameId,
-            tokens: { a: invites.a.token, b: invites.b.token },
-            setup: board.setup,
-        };
         const calls = serve((_url, init) => ({
             status: 201,
             body: { gameId: JSON.parse(String(init.body)).gameId },
