@@ -730,30 +730,135 @@ test("another game's link leaves an unconfirmed creation on the list", async ({
     await expect(ongoing(page)).toBeVisible();
 });
 
-test("canceling a creation from setup keeps another tab's unfinished game", async ({
+/** Creates a real game from setup whose answer never reaches this page. */
+async function loseAnswer(page: Page) {
+    const requests: CreateRequest[] = [];
+    await page.route("**/api/games", async (route) => {
+        requests.push(route.request().postDataJSON());
+        if (requests.length > 1) return route.continue();
+        const response = await route.fetch();
+        expect(response.status()).toBe(201);
+        await route.abort();
+    });
+    await prepareGame(page);
+    await create(page).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("button", { name: "Create game" }).click();
+    await expect(
+        dialog.getByRole("button", { name: "Try again" }),
+    ).toBeVisible();
+    return requests;
+}
+
+const finishing = (page: Page) =>
+    page.getByRole("heading", { name: "Finish creating your game" });
+const handoff = (page: Page) =>
+    page.getByRole("heading", { name: "Which team are you on?" });
+
+const WAYS_OUT: Record<string, (page: Page) => Promise<unknown>> = {
+    Cancel: (page) => button(page, "Cancel").click(),
+    Escape: (page) => page.keyboard.press("Escape"),
+    "the phone's Back": (page) => page.goBack(),
+};
+
+for (const [way, leave] of Object.entries(WAYS_OUT)) {
+    test(`${way} after a lost response keeps both links to a listed game`, async ({
+        page,
+        context,
+        baseURL,
+    }) => {
+        await publish(context, []);
+        const requests = await loseAnswer(page);
+        const { gameId, tokens, publicName } = requests[0];
+        const name = publicName ?? "Front Range test";
+        await publish(context, [
+            { listingId: await listingId(gameId), name, status: "waiting" },
+        ]);
+        await leave(page);
+        await expect(finishing(page)).toBeVisible();
+        await button(page, "Back to games").click();
+        await page.reload();
+        await expect(onPhone(page).getByRole("listitem")).toHaveText([
+            new RegExp(`^${name}\\s*Not finished creating\\s*Finish$`),
+        ]);
+        await expect(ongoing(page)).toContainText("No other games");
+        expect(requests).toHaveLength(1);
+
+        await row(onPhone(page), name).click();
+        await button(page, "Finish creating").click();
+        await expect(handoff(page)).toBeVisible();
+        expect(requests).toHaveLength(2);
+        expect(
+            JSON.stringify(requests[0]) === JSON.stringify(requests[1]),
+        ).toBe(true);
+        for (const team of ["A", "B"] as const) {
+            const card = page.getByRole("region", {
+                name: new RegExp(`Team ${team}`),
+            });
+            await card.getByRole("button", { name: "Show link" }).click();
+            const link = await card
+                .getByLabel(`Team ${team} link`, { exact: true })
+                .inputValue();
+            const token = team === "A" ? tokens.a : tokens.b;
+            expect(link === `${baseURL}#join=${gameId}.${token}`).toBe(true);
+        }
+    });
+}
+
+test("canceling after another tab finished the game shows its links", async ({
     page,
     context,
 }) => {
     await publish(context, []);
-    await context.route("**/api/games", (route) => route.abort());
+    await loseAnswer(page);
     const other = await context.newPage();
-    for (const tab of [page, other]) {
-        await prepareGame(tab);
-        await create(tab).click();
-        const dialog = tab.getByRole("alertdialog");
-        await dialog.getByRole("button", { name: "Create game" }).click();
-        await expect(
-            dialog.getByRole("button", { name: "Try again" }),
-        ).toBeVisible();
-    }
+    await other.goto("/");
+    await onPhone(other).getByRole("button").click();
+    await button(other, "Finish creating").click();
+    await expect(handoff(other)).toBeVisible();
     await button(page, "Cancel").click();
+    await expect(handoff(page)).toBeVisible();
+});
+
+test("a refused creation goes back to setup with nothing to finish", async ({
+    page,
+    context,
+}) => {
+    await publish(context, []);
+    await page.route("**/api/games", (route) =>
+        route.fulfill({ status: 400, json: { error: "Pick another day." } }),
+    );
+    await prepareGame(page);
+    await create(page).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("button", { name: "Create game" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Pick another day.");
+    await dialog.getByRole("button", { name: "Back" }).click();
+    await expect(create(page)).toBeVisible();
+    await page.reload();
+    await expect(ongoing(page)).toBeVisible();
+    await expect(onPhone(page)).toHaveCount(0);
+});
+
+test("starting over drops only this tab's unfinished game", async ({
+    page,
+    context,
+}) => {
+    await publish(context, []);
+    const other = await context.newPage();
+    for (const tab of [page, other]) await loseAnswer(tab);
+    await button(page, "Cancel").click();
+    await expect(finishing(page)).toBeVisible();
+    await page.reload();
+    await expect(finishing(page)).toBeVisible();
+    const startOver = button(page, "Start over");
+    await expect(startOver).toHaveAccessibleDescription(/both team links/);
+    await startOver.click();
     await expect(create(page)).toBeVisible();
     await page.reload();
     await expect(onPhone(page).getByRole("listitem")).toHaveCount(1);
     await other.reload();
-    await expect(
-        other.getByRole("button", { name: "Finish creating" }),
-    ).toBeVisible();
+    await expect(finishing(other)).toBeVisible();
 });
 
 test("an earlier version's planned creation shows every agreed detail before it finishes", async ({
