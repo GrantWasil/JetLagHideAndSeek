@@ -44,6 +44,8 @@ Choose a separate personal [Workers Free](https://developers.cloudflare.com/work
 
 ### Update an existing deployment
 
+Deploy between rounds. If the previous version already supported play days but didn't show when the game expires, reload open tabs after the update. That client rejects the new `expiresAt` field and may say “Can't reach the game” after a successful action. Reload to check the saved round before trying again. Games without a calendar keep their original response format.
+
 The public directory adds a second Durable Object class. In `wrangler.jsonc`, migration `v1` created `Game` and `v2` creates `GameDirectory`. The first `wrangler deploy` that includes `v2` applies it. Cloudflare [does not allow a gradual deployment](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/with-durable-objects/) for this change.
 
 1. Keep the Worker name, both classes, both bindings and both migration entries. Existing games are stored under `GAMES`. A migration that deletes `Game` erases them.
