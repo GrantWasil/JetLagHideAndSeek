@@ -140,11 +140,6 @@ function PickedStops({
     );
 }
 
-function BackLayer({ onBack }: { onBack: () => void }) {
-    useBackToClose(true, onBack);
-    return null;
-}
-
 export function DayReview({
     purpose,
     onBack,
@@ -188,7 +183,6 @@ export function DayReview({
 
     const [expanded, setExpanded] = useState(false);
     const [checkingService, setCheckingService] = useState(false);
-    const [backPresses, setBackPresses] = useState(0);
     const [opener] = useState(() => document.activeElement);
     const [focusRequest, focusOn] = useMapFocus();
     const title = useRef<HTMLHeadingElement>(null);
@@ -261,6 +255,7 @@ export function DayReview({
         else if (inspected) inspection.dismiss();
         else leaveDay();
     }
+    useBackToClose(true, closeOneLevel);
 
     function proceed() {
         if (stage.status === "unavailable") {
@@ -289,13 +284,6 @@ export function DayReview({
 
     return (
         <Dialog.Root open>
-            <BackLayer
-                key={backPresses}
-                onBack={() => {
-                    setBackPresses((n) => n + 1);
-                    closeOneLevel();
-                }}
-            />
             <Dialog.Portal>
                 <Dialog.Content
                     className="day-review"

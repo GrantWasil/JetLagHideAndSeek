@@ -205,10 +205,6 @@ function BackToGames({ onBack }: { onBack: () => void }) {
     return null;
 }
 
-function keepHistoryEntry() {
-    history.replaceState(null, "");
-}
-
 export default function App() {
     const store = useMemo(browserStore, []);
     const api = useMemo(() => createClient(), []);
@@ -498,10 +494,7 @@ export default function App() {
                 open={joining !== null}
                 expected={joining?.expected}
                 onClose={() => setJoining(null)}
-                onJoin={(invite) => {
-                    keepHistoryEntry();
-                    openInvite(invite);
-                }}
+                onJoin={openInvite}
             />
             <Confirmation
                 dialog={dialog}
@@ -759,7 +752,6 @@ function GameScreen(props: GameScreenProps) {
                 onAlerts={(on) => (on ? alerts.turnOn() : alerts.turnOff())}
                 onGames={onGames}
                 onJoinOther={() => {
-                    keepHistoryEntry();
                     setTeamOpen(false);
                     props.onJoin();
                 }}

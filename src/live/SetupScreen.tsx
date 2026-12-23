@@ -18,6 +18,7 @@ import {
     useRef,
     useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import {
     type Board,
@@ -136,16 +137,6 @@ function issueText(issues: Issue[]): string | null {
     if (issue.code === "invalidBoundary")
         return "The border is not a closed shape. Edit or draw it again.";
     return "This setup no longer matches the schedule. Reload the page and try again.";
-}
-
-function afterReviewLeavesHistory(run: () => void) {
-    const finish = () => {
-        window.clearTimeout(timer);
-        window.removeEventListener("popstate", finish);
-        run();
-    };
-    const timer = window.setTimeout(finish, 500);
-    window.addEventListener("popstate", finish);
 }
 
 function Legend() {
@@ -531,8 +522,8 @@ export function SetupScreen({
         if (!review) return;
         const approval = { template: review.template, days: approved };
         dispatch({ type: "approve", approval });
-        setReview(null);
-        afterReviewLeavesHistory(() => send(approval));
+        flushSync(() => setReview(null));
+        send(approval);
     }
 
     function create() {

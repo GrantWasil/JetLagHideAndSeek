@@ -35,22 +35,6 @@ type Step =
     | { at: "form" | "confirm" }
     | { at: "review"; day: PlayDay; stopIds?: string[] };
 
-function historyAt(layer: unknown): Promise<void> {
-    return new Promise((resolve) => {
-        const timer = setTimeout(done, 1_000);
-        function done() {
-            clearTimeout(timer);
-            window.removeEventListener("popstate", check);
-            resolve();
-        }
-        function check() {
-            if (history.state?.liveLayer === layer) done();
-        }
-        window.addEventListener("popstate", check);
-        check();
-    });
-}
-
 function useSchedule() {
     const [catalog, setCatalog] = useState<Catalog>();
     const [failed, setFailed] = useState(false);
@@ -91,11 +75,7 @@ export function DayEditor({
     const [step, setStep] = useState<Step>({ at: "form" });
     const [edited, setEdited] = useState<DayDraft>();
     const form = useRef<HTMLFormElement>(null);
-    const formLayer = useRef<unknown>(undefined);
     useBackToClose(true, onClose);
-    useEffect(() => {
-        formLayer.current = history.state?.liveLayer;
-    }, []);
 
     const draft =
         edited ?? (catalog && draftDay(target ?? nextPlayDay(plan, catalog)));
@@ -109,7 +89,6 @@ export function DayEditor({
         const made = createDayBoard(catalog, template, day, suggestion);
         if (!made.ok) return;
         setStep({ at: "confirm" });
-        await historyAt(formLayer.current);
         const saved = await onCommand(
             {
                 type: "save-day",
@@ -120,7 +99,6 @@ export function DayEditor({
             },
             saveReview(view, target, day, made.board.stops.length),
         );
-        await historyAt(formLayer.current);
         if (saved) onClose(day);
         else setStep({ at: "review", day, stopIds });
     }
