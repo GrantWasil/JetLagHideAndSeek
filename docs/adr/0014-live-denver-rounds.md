@@ -2,25 +2,56 @@
 
 The original GitHub Pages map remains a single-player tool. It keeps the saved files, URL format, custom shapes and offline cache used by the previous Denver group. Its page, data and deployment stay separate from the live game.
 
-The new game has three kinds of state with different audiences.
+The new game has five kinds of state with different audiences.
 
-| State                                                                         | Owner                            | What another player sees                                           |
-| ----------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------ |
-| Date, border, enabled routes, excluded stops, timer and radius                | Frozen by the server at creation | The same resolved board for both teams                             |
-| Round, questions, replies, catch time and swaps                               | One Durable Object per game      | Confirmed events only. Only current hiders receive the locked stop |
-| Trial questions, assumed answers and a local position used to suggest a reply | Each phone                       | Nothing unless a player sends a question or reply                  |
+| State                                                                                       | Owner                                         | Who sees it                                                                  |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------- |
+| Public name and status                                                                      | The game, with a copy in the public directory | Anyone                                                                       |
+| Border, enabled routes, excluded stops, timer, radius, meeting stop and suggestion settings | Frozen by the server at creation              | Both teams                                                                   |
+| Planned dates, their hours and their stops                                                  | One Durable Object per game                   | Both teams. Either team can edit them                                        |
+| Round, questions, replies, catch time and swaps                                             | One Durable Object per game                   | Both teams see confirmed events. Only current hiders receive the locked stop |
+| Trial questions, assumed answers and a local position used to suggest a reply               | Each phone                                    | Nobody else unless a player sends a question or reply                        |
 
-Team A hides first. Each team has a separate invite. Switching roles changes the round, so the same invites keep working. Anyone holding a team link can act for that team. Display names help teammates recognize each other. They cannot verify who received the invitation.
+Team A hides first. Each team has a separate invite. Switching roles changes the round, so the same invites keep working. Anyone holding a team link can act for that team, and a link cannot be replaced or revoked. Display names help teammates recognize each other. They cannot verify who received the invitation.
 
 The server uses its own clock. Seeking can begin when the hiding period ends and the hiders have locked a stop. An early lock advances the hiders' revision while the seekers' revision stays unchanged. A phone checks the phase as well as the revision because reaching the deadline can change the phase without another command. If a lock comes after the deadline, seeking starts at the lock instead. The timer measures unadjusted seeking time. A catch closes the round, including any unanswered question.
 
-Every confirmed action carries a unique ID and the revision the player reviewed. If two teammates confirm at once, one change succeeds and the other sees the updated game. An explicit retry after a lost response uses the same ID and payload. It returns the current view for that team, including after a role swap. No client can upload a board, pick its own role, or answer on behalf of the other team.
+Every confirmed action carries a unique ID and the revision the player reviewed. If two teammates confirm at once, one change succeeds and the other sees the updated game. An explicit retry after a lost response uses the same ID and payload. It returns the current view for that team, including after a role swap. A client sends settings and reviewed stop IDs, and the server builds the board from its own copy of the schedule. No client can pick its own role or answer on behalf of the other team.
 
-The live app uses Cloudflare Workers Static Assets and one SQLite-backed Durable Object per game. This accommodates a small group without a separate server or database account. The app fetches the board on entry and photos on demand. While visible it checks for changes about every five seconds. Six phones open continuously for eight hours would make about 34,560 scheduled checks, before joins, manual actions, reconnects or other games. The [Workers](https://developers.cloudflare.com/workers/platform/pricing/) and [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) free request allowances are shared with other apps in the account. Push is optional.
+## Planned dates
 
-The Worker stores photos separately from round state. Only team members can fetch them. Invitations use URL fragments to avoid exposing the secret in the request path. The server stores digests of the two tokens. Games expire 21 days after creation. A Durable Object alarm clears the game, including board, photos and notification subscriptions, and retains an expiry marker to prevent a lost setup request from recreating the game.
+A game can have up to 21 planned dates. Each has its own hours and a saved board. A game created without planned dates keeps one board for its single date.
 
-The [RTD schedule](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs) resolves service dates, calendar exceptions and scheduled passenger drop-offs. A station groups rail platforms. Bus stops and gates keep their IDs and direction. The organizer can [suggest hiding stops](0015-suggest-hiding-stops.md) using scheduled travel times. The group should check [service alerts](https://www.rtd-denver.com/service-alerts).
+- **Manual games** use every eligible stop on each date. **Suggested games** use the stops that someone reviewed for that date. The choice is made at creation and applies to every date.
+- Either team can add, change or remove a date, even during a round. A change to a suggested date must include its reviewed stops. At least one date must remain.
+- The server works out each date from the routes and exclusions chosen at creation. A route with no Sunday service returns on Monday.
+- After a schedule update, a newly saved date uses the new schedule. Dates saved earlier keep their boards.
+
+Starting a round pins the board of the chosen date. Later edits leave that round alone, even if someone removes its date. The board is released when the teams swap roles, and the next round can use any planned date.
+
+Every edit raises the calendar version. It does not change the round's revision, so an edit during hiding tells the seekers nothing about a lock. A start or an edit carries the calendar version the player reviewed. A start also names the exact saved date. If the calendar has changed since then, the server refuses the action and the phone loads the latest dates.
+
+## Public directory
+
+A separate `GameDirectory` object holds the public list. Reading it never opens a game. Each entry has a listing ID, a name and one of three statuses.
+
+- **Waiting** means the first round has not started.
+- **Playing** covers hiding and seeking. The list does not show which one, or whether the hiders have locked a stop.
+- **Between rounds** runs from a catch until the next start.
+
+A game is listed only if it was created with a public name. The name is fixed at creation. Names are not unique, and nobody verifies them. Games created without a name stay unlisted, including every game older than the directory. Listed and unlisted games open only with a team link.
+
+A game saves a status change before it tells the directory. If the directory cannot be reached, play continues and the game tries again later, so the list can be out of date.
+
+## Hosting and retention
+
+The live app uses Cloudflare Workers Static Assets, one SQLite-backed Durable Object per game and one for the directory. Games run independently, each with its own links, clock and expiry. This accommodates a small group without a separate server or database account. The app fetches the board on entry and when the round's date changes. It fetches photos on demand. While visible it checks for changes about every five seconds. Six phones open continuously for eight hours would make about 34,560 scheduled checks, before joins, manual actions, reconnects or other games. The [Workers](https://developers.cloudflare.com/workers/platform/pricing/) and [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) free request allowances are shared with other apps in the account. Push is optional.
+
+The Worker stores photos separately from round state. Only team members can fetch them. Invitations use URL fragments to avoid exposing the secret in the request path. The server stores digests of the two tokens. Games expire 21 days after creation. A Durable Object alarm clears the game, including board, photos and notification subscriptions, and retains an expiry marker to prevent a lost setup request from recreating the game. The directory drops its entry at the same time. Playing or editing dates does not extend a game.
+
+## Transit and map data
+
+The [RTD schedule](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs) resolves service dates, calendar exceptions and scheduled passenger drop-offs. A station groups rail platforms. Bus stops and gates keep their IDs and direction. The organizer can [suggest hiding stops](0015-suggest-hiding-stops.md) using scheduled travel times. [Reach](../denver-geography.md#reach) shows which stops hiders can get to at each departure minute of a date's hours. Both are estimates from the schedule. The group should check [service alerts](https://www.rtd-denver.com/service-alerts).
 
 The app uses [local area and landmark files](../denver-geography.md) for map calculations. A zone can give either answer near a border. Filtering preserves any station that might still fit a reply. A series of replies can retain false positives because each reply is tested against the full zone. A player can override a suggestion or mark a question unanswerable.
 

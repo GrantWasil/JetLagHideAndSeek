@@ -105,9 +105,13 @@ After midnight, the map can include a line or branch that ran only the night bef
 
 ### Reach
 
-Reach takes one start and a list of hiding stops, such as the reviewed list for a date. It repeats the [travel estimate](#travel-times) for up to 24 departures. Hours of two hours or less get a departure every five minutes. Longer hours get one in each of 24 equal parts. Each departure gets the full hiding time, including the last.
+Reach takes one start and a list of hiding stops, such as the reviewed list for a date. It repeats the [travel estimate](#travel-times) for a departure at every whole minute of the hours. The first minute counts and the end time doesn't, so 10 a.m. to noon has 120 departures. Each departure gets the full hiding time, including the last. The hider can ride any RTD line, including lines the host didn't select. Without a start, the report has no reach results.
 
-**Every**, **Some** and **None** count the sampled departures that reach a stop. Leaving a minute earlier or later can change the result. From Union Station between 10 a.m. and noon on December 26, 2026, all 24 samples reach 784 of the 5,586 drop-off stops inside the Medium border within 60 minutes. A check of all 120 minutes finds 101 of those 784 out of reach at least once.
+The report's `profile` counts how many departures reach each stop. A stop is within reach throughout the hours only if every departure reaches it.
+
+The report also has up to 24 `samples`, which are points for a chart. They come from the same results. Hours of two hours or less get a point every five minutes. Longer hours get one in each of 24 equal parts. A stop can be in reach at every point and out of reach in between, so use `profile` to check a stop.
+
+On December 26, 2026, the Medium border has 5,586 stops with a scheduled drop-off. From Union Station between 10 a.m. and noon, 683 of them are within 60 minutes at all 120 departures, and 1,256 are never within reach. The 24 chart points all reach 784 stops, and 101 of those are out of reach for at least one departure.
 
 ### Example on the W Line
 
@@ -115,8 +119,8 @@ On December 26, 2026, from 10 a.m. to noon, the W Line as a whole shows **Up to 
 
 | Station            | Pickups in each direction | Typical gap | Reached from Union Station within 60 minutes |
 | ------------------ | ------------------------: | ----------: | -------------------------------------------: |
-| Lakewood-Wadsworth |                         8 |      15 min |                          24 of 24 departures |
-| Red Rocks College  |                         4 |      30 min |                          16 of 24 departures |
+| Lakewood-Wadsworth |                         8 |      15 min |                        120 of 120 departures |
+| Red Rocks College  |                         4 |      30 min |                         80 of 120 departures |
 
 A frequent line can still be too slow or too far for the hiding time, so check both results. Neither one includes live delays or shows how long the seekers will take. Check [service alerts](https://www.rtd-denver.com/service-alerts) before you leave.
 

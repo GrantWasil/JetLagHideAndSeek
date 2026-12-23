@@ -28,7 +28,7 @@ With different starts, a stop within 350 meters of at least three lines gets 25%
 ## What a suggested list can't promise
 
 - The selector takes the best next stop each time. Another combination could cover more area.
-- A **One start** list is checked from the start of the hours. Stops can drop out of reach when a round begins later. From Union Station on December 26, 2026, a Small list for 10 a.m. has 100 stops. Only 33 of them are within 30 minutes at all 12 departures sampled between 10 and 11 a.m.
+- A **One start** list is checked from the start of the hours. Stops can drop out of reach when a round begins later. From Union Station on December 26, 2026, a Small list for 10 a.m. has 100 stops. Only 24 of them are within 30 minutes at all 120 departure minutes between 10 a.m. and noon.
 - A stop from **Different starts** may be out of reach from your start or at your departure time.
 - [Line frequency and reach](../denver-geography.md#line-frequency-and-reach) show how service varies during the hours. Check reach from the actual meeting stop.
 - A short or empty list can come from sparse service, a short hiding time, a narrow border or the line filter. The planner never fills the limit with stops it couldn't reach.
