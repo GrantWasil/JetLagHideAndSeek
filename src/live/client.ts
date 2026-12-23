@@ -29,7 +29,7 @@ export type Result<T> =
     | { ok: true; value: T; at: number }
     | { ok: false; failure: Failure };
 
-export type Poll = { since: number; phase: Phase };
+export type Poll = { since: number; phase: Phase; plan?: number };
 
 export interface GameApi {
     snapshot(
@@ -37,7 +37,11 @@ export interface GameApi {
         poll?: Poll,
         signal?: AbortSignal,
     ): Promise<Result<PollResult>>;
-    board(invite: Invite, signal?: AbortSignal): Promise<Result<Board>>;
+    board(
+        invite: Invite,
+        signal?: AbortSignal,
+        key?: string,
+    ): Promise<Result<Board>>;
     command(invite: Invite, action: Action): Promise<Result<Snapshot>>;
     photo(invite: Invite, id: string): Promise<Result<Blob>>;
     subscribe(
@@ -167,8 +171,9 @@ export function createClient(base = ""): GameApi {
 
     return {
         snapshot(invite, poll, signal) {
+            const plan = poll?.plan === undefined ? "" : `&plan=${poll.plan}`;
             const query = poll
-                ? `?since=${poll.since}&phase=${poll.phase}`
+                ? `?since=${poll.since}&phase=${poll.phase}${plan}`
                 : "";
             return send(
                 {
@@ -187,11 +192,13 @@ export function createClient(base = ""): GameApi {
                 },
             );
         },
-        board(invite, signal) {
+        board(invite, signal, key) {
+            const query =
+                key === undefined ? "" : `?key=${encodeURIComponent(key)}`;
             return send(
                 {
                     method: "GET",
-                    path: gamePath(invite, "/board"),
+                    path: gamePath(invite, `/board${query}`),
                     token: invite.token,
                     timeoutMs: TIMEOUT_MS.board,
                     signal,

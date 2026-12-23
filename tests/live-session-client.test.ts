@@ -49,6 +49,48 @@ describe("requests", () => {
         expect(init.cache).toBe("no-store");
     });
 
+    test("a poll names the plan it has only when the game has one", async () => {
+        const calls = serve({ body: { unchanged: true, serverNow: 5 } });
+        const poll = { since: 3, phase: "lobby" } as const;
+        await api.snapshot(invites.a, { ...poll, plan: 0 });
+        await api.snapshot(invites.a, poll);
+        const path = `/api/games/${invites.a.gameId}?since=3&phase=lobby`;
+        expect(calls.map((call) => call.url)).toEqual([`${path}&plan=0`, path]);
+    });
+
+    test("a day's board is asked for by its key, with the token in the header", async () => {
+        const calls = serve({ body: board });
+        const path = `/api/games/${invites.a.gameId}/board`;
+        const dated = await api.board(invites.a, undefined, "1-2027-01-02");
+        expect(dated).toMatchObject({ ok: true });
+        await api.board(invites.a, undefined, "1&key=2");
+        await api.board(invites.a);
+        expect(calls.map((call) => call.url)).toEqual([
+            `${path}?key=1-2027-01-02`,
+            `${path}?key=1%26key%3D2`,
+            path,
+        ]);
+        for (const { init } of calls) {
+            expect(new Headers(init.headers).get("Authorization")).toBe(
+                `Bearer ${invites.a.token}`,
+            );
+        }
+    });
+
+    test("a key the game has moved past is a rejection, not an ending", async () => {
+        serve({ status: 409, body: { error: "That day changed." } });
+        const result = await api.board(invites.a, undefined, "0-2027-01-02");
+        expect(result).toEqual({
+            ok: false,
+            failure: {
+                kind: "rejected",
+                status: 409,
+                message: "That day changed.",
+            },
+        });
+        expect(!result.ok && ending(result.failure)).toBeNull();
+    });
+
     test("offline requests are not sent", async () => {
         const calls = serve({ body: snapshot });
         vi.stubGlobal("navigator", { onLine: false });
