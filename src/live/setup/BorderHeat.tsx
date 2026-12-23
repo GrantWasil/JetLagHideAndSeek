@@ -1,12 +1,14 @@
+import { ChevronDown } from "lucide-react";
 import { useMemo } from "react";
 
 import type { PlayDay } from "@/live/plan";
+import { dayName } from "@/live/play/days";
 import { formatDate } from "@/live/setup/draft";
 import { type HeatStop, heatStops } from "@/live/setup/heat";
 import { loadServiceLines } from "@/live/setup/service-map";
 import { requestService } from "@/live/setup/service-request";
 import { formatHours } from "@/live/setup/service-text";
-import { HEAT_RAMP } from "@/live/setup/ServiceHeat";
+import { HEAT_RAMP, HeatSwatches } from "@/live/setup/ServiceHeat";
 import { type Load, useLoad } from "@/live/setup/ServiceLoad";
 import { type Catalog, dateProblem } from "@/live/transit";
 
@@ -90,19 +92,30 @@ export function BorderHeatKey({
             </p>
         );
     return (
-        <div className="border-heat num" role="status">
+        <details className="border-heat num">
+            <summary>
+                <span>
+                    <span className="border-heat__date">
+                        {dayName(day.date)} ·{" "}
+                    </span>
+                    {formatHours(day)}
+                </span>
+                <span className="border-heat__scale">
+                    <span>Best line</span>
+                    <span>≤1</span>
+                    <span
+                        className="heat-ramp"
+                        style={{ background: HEAT_RAMP }}
+                    />
+                    <span>6+/hr</span>
+                </span>
+                <ChevronDown size={16} aria-hidden />
+            </summary>
             <p>
-                {formatDate(day.date)} · {formatHours(day)}
+                {formatDate(day.date)} · Pickups per hour on each stop’s most
+                frequent line in one direction, averaged over the full window.
             </p>
-            <div className="border-heat__scale">
-                <span>≤1</span>
-                <span className="heat-ramp" style={{ background: HEAT_RAMP }} />
-                <span>6+/hr</span>
-            </div>
-            <span className="sr-only">
-                Scheduled pickups on the most frequent line in one direction.
-                Green means frequent service. Red means infrequent service.
-            </span>
-        </div>
+            <HeatSwatches />
+        </details>
     );
 }

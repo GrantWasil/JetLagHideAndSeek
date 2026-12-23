@@ -23,10 +23,32 @@ const onMap = (level: number) =>
     `rgb(${heatColor(level).map(Math.round).join(" ")} / ${HEAT_OPACITY})`;
 export const HEAT_RAMP = `linear-gradient(to right, ${[2, 3, 4, 5].map(onMap).join(", ")})`;
 
+export function HeatSwatches() {
+    return (
+        <ul className="service-key" aria-label="Pickups an hour, best line">
+            <li className="sr-only">
+                Red is 1 or less, ocher is 2, green is 4 and dark green is 6 or
+                more
+            </li>
+            <li style={bandColor(onMap(1))}>
+                <span className="heat-swatch" />1 pickup
+            </li>
+            <li style={bandColor(onMap(0))}>
+                <span className="heat-swatch" />
+                None
+            </li>
+            <li>
+                <span className="heat-swatch heat-swatch--clear" />
+                No stop
+            </li>
+        </ul>
+    );
+}
+
 export function HeatKey() {
     return (
         <div className="heat-key num">
-            <p id="heat-key-title">Pickups an hour, best line</p>
+            <p>Pickups an hour, best line</p>
             <div aria-hidden="true">
                 <div className="heat-ramp" style={{ background: HEAT_RAMP }} />
                 <div className="heat-ticks">
@@ -36,23 +58,7 @@ export function HeatKey() {
                     <span>6+</span>
                 </div>
             </div>
-            <ul className="service-key" aria-labelledby="heat-key-title">
-                <li className="sr-only">
-                    Red is 1 or less, ocher is 2, green is 4 and dark green is 6
-                    or more
-                </li>
-                <li style={bandColor(onMap(1))}>
-                    <span className="heat-swatch" />1 pickup
-                </li>
-                <li style={bandColor(onMap(0))}>
-                    <span className="heat-swatch" />
-                    None
-                </li>
-                <li>
-                    <span className="heat-swatch heat-swatch--clear" />
-                    No stop
-                </li>
-            </ul>
+            <HeatSwatches />
         </div>
     );
 }

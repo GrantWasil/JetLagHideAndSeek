@@ -1,21 +1,40 @@
 import { type Point, ringAreaSqMi } from "@/live/board";
 import { closeRing, type Corners, traceBorder } from "@/live/setup/border";
 import type { Corner, Magnet } from "@/live/setup/corner";
-import { roundPoint, snapToRoad } from "@/live/setup/roads";
+import {
+    magnetMeters,
+    metersBetween,
+    roundPoint,
+    snapToRoad,
+} from "@/live/setup/roads";
 
 const MAX_ROUNDING_SQ_MI = 0.01;
 const AREA_TOLERANCE = 0.005;
 const MAGNET_STRENGTHS = [1, 0.5, 0.25, 0];
+type FitPass = "follow" | number;
 
 function fittedCorner(
     at: Point,
+    original: Corner,
     magnet: Magnet | null,
-    strength: number,
+    pass: FitPass,
 ): Corner {
-    const snap =
-        magnet &&
-        strength > 0 &&
-        snapToRoad(magnet.roads, at, magnet.zoom, strength);
+    if (!magnet || pass === 0) return { at: roundPoint(at), roads: [] };
+    const { roads, zoom } = magnet;
+    if (pass === "follow" && original.roads.length) {
+        const chosen = original.roads
+            .map(({ road }) => road)
+            .filter((road) => roads.includes(road));
+        if (
+            chosen.length > 1 &&
+            chosen.length === original.roads.length &&
+            metersBetween(original.at, at) <= magnetMeters(at[1], zoom)
+        )
+            return original;
+        const same = snapToRoad(chosen, at, zoom);
+        if (same) return { at: same.at, roads: [same] };
+    }
+    const snap = snapToRoad(roads, at, zoom, pass === "follow" ? 1 : pass);
     return snap
         ? { at: snap.at, roads: [snap] }
         : { at: roundPoint(at), roads: [] };
@@ -46,7 +65,10 @@ export function fitToGuide(
         );
     let best: Corners | null = null;
     let bestArea = 0;
-    for (const strength of magnet ? MAGNET_STRENGTHS : [0]) {
+    const passes: FitPass[] = magnet ? [...MAGNET_STRENGTHS] : [0];
+    if (magnet && corners.some((corner) => corner.roads.length))
+        passes.unshift("follow");
+    for (const pass of passes) {
         let scale = initial;
         let low = 0;
         let high = Infinity;
@@ -58,8 +80,8 @@ export function fitToGuide(
                 )
             )
                 break;
-            const candidate = scaled.map((at) =>
-                fittedCorner(at, magnet, strength),
+            const candidate = scaled.map((at, i) =>
+                fittedCorner(at, corners[i], magnet, pass),
             );
             const { problem, ring } = traceBorder(candidate);
             if (problem) break;

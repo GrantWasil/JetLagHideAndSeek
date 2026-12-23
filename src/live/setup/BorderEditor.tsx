@@ -300,7 +300,7 @@ function onRoads(corners: Corners, index: number, others: number[]): string {
     }`;
 }
 
-function hint(editor: Editor, target: number): string {
+function hint(editor: Editor, target: number, snapTo: SnapMode): string {
     if (editor.note) return NOTES[editor.note];
     const { corners, tool, selected } = editor;
     const n = corners.length;
@@ -321,18 +321,15 @@ function hint(editor: Editor, target: number): string {
             ? `${snapped}Tap the first point to finish.`
             : "Add more points, or tap the first point to finish.";
     }
-    if (selected === null && editor.stroke) {
+    if (selected === null) {
         const count = corners.filter((c) => c.roads.length > 0).length;
-        const result =
-            editor.stroke.applied === "manual"
-                ? "Drawn by hand."
-                : count
-                  ? `${count} of ${n} points snapped to roads.`
-                  : "Kept the drawn shape.";
-        return `${result} Drag a point or tap a + to adjust.`;
-    }
-    if (selected === null)
+        const action = "Drag a point or tap a + to adjust.";
+        if (editor.stroke?.applied === "manual")
+            return `Drawn by hand. ${action}`;
+        if (count || (snapTo !== "manual" && editor.history.length))
+            return `${count} of ${n} points snapped to roads. ${action}`;
         return "Drag a point to move it. Tap a + on an edge to add a point.";
+    }
     if (corners[selected]?.roads.length)
         return `Point ${selected + 1} selected, ${onRoads(corners, selected, [
             (selected + n - 1) % n,
@@ -422,7 +419,7 @@ export function BorderBar({
                 aria-live="polite"
             >
                 {editor.note || roads.status === "ready" ? (
-                    hint(editor, target)
+                    hint(editor, target, snapTo)
                 ) : waitingForRoads ? (
                     `Loading ${roadKind} to snap your outline. Choose Manual to keep it as drawn.`
                 ) : roads.status === "loading" ? (

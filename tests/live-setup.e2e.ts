@@ -3380,6 +3380,12 @@ test("sketches a loop, adjusts it, checks service, and keeps the fitted game whe
     await expect(page.locator(".border-heat")).toContainText("10 AM to 5 PM", {
         timeout: 20_000,
     });
+    const key = page.locator(".border-heat summary");
+    await expect(key).toContainText("Best line");
+    await key.click();
+    await expect(page.locator(".border-heat")).toContainText("one direction");
+    await expect(page.locator(".border-heat .service-key")).toBeVisible();
+    await key.click();
     await expect(heatCanvas(page)).toBeVisible();
     await shot(page, "sketch-network");
     const { x, y } = await center(page.locator(".game-map__leaflet"));
@@ -3421,6 +3427,10 @@ test("sketches a loop, adjusts it, checks service, and keeps the fitted game whe
     await page.getByRole("button", { name: "Fit to 100 sq mi" }).click();
     await expect(page.locator(".border-bar__stats")).toHaveText(
         /stops · (9[8-9](\.\d)?|100) sq mi/,
+    );
+    const fittedCount = await handles.count();
+    await expect(page.locator(".border-bar__hint")).toContainText(
+        `of ${fittedCount} points snapped to roads`,
     );
     await shot(page, "sketch-fit");
     const fitted = await page.locator(".border-bar__stats").innerText();

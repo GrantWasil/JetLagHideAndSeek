@@ -57,12 +57,12 @@ The start can be outside the border or excluded. Hiders can only lock a stop in 
 
 ### Draw the border along roads
 
-Go to **Border** and tap **Draw border**. You can turn on **Heatmap** first to compare RTD service across the region during your first day's hours. Frequent pickups show in green and sparse pickups in red.
+Go to **Border** and tap **Draw border**. You can turn on **Heatmap** first to compare RTD service across the region during your first day's hours. Green shows frequent pickups and red shows sparse pickups. Tap **Best line** for the color key and how the app counts pickups.
 
 1. Use **Pan** to move the map, then choose **Freehand** to trace a loop with one finger or a mouse. The dashed line shows where the loop will close. Lift to see the editable border.
 2. For a round border, choose **Radius**. Drag from the center to the edge, or tap once to get close to 100 sq mi for Small or 1,000 sq mi for Medium.
 3. **Major roads** includes highways. The app follows nearby centerlines where it can. Switch to **Highways** or **Manual** before editing to see another version of the same drawing. You can also use **Points** to set each corner yourself. To follow a road's bends, snap two points to it. Put a point at an interchange to change roads.
-4. Drag a point, tap **+** to add one or tap a point and choose **Remove**. Watch the area and stop count. **Fit to 100** or **Fit to 1,000** resizes the outline near the top of the size guide. Check the result, especially where the roads bend. **Undo** goes back one change.
+4. Drag a point, tap **+** to add one or tap a point and choose **Remove**. Watch the area and stop count. **Fit to 100** or **Fit to 1,000** resizes the outline near the top of the size guide. It keeps your chosen roads where it can, but resizing can move an edge to another road. Check the new snap count and the bends before finishing. **Undo** goes back one change.
 5. Tap **Finish** to use the border. On **Border**, tap **Check service** to see stops inside it. Close the check and choose **Edit border** to adjust it, or **Draw border** to try another area. **Cancel** keeps the previous border.
 
 Outside streets darken after you finish. During hiding and seeking, the map hides those streets until you open a whole line. Clues and the meeting point stay visible.

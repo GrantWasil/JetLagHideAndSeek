@@ -1413,15 +1413,39 @@
 }
 
 .border-heat {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px 10px;
     color: var(--ink);
     font-size: 0.8125rem;
     font-weight: 600;
     line-height: 1.35;
+}
+
+.border-heat summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 32px;
+    margin-block: -6px;
+    cursor: pointer;
+}
+
+.border-heat summary::-webkit-details-marker {
+    display: none;
+}
+
+.border-heat[open] summary svg {
+    transform: rotate(180deg);
+}
+
+.border-heat p {
+    margin-top: 10px;
+    font-weight: 400;
+}
+
+@container (width < 364px) {
+    .border-heat__date {
+        display: none;
+    }
 }
 
 .border-heat__scale {
@@ -1434,7 +1458,7 @@
 
 .border-heat__scale .heat-ramp {
     flex: 1;
-    min-width: 48px;
+    min-width: 36px;
     margin: 0;
 }
 
