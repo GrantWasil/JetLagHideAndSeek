@@ -139,14 +139,19 @@ function onCurrentFeed(
     template: Setup,
     suggestion: SuggestionSettings | undefined,
 ): Setup {
-    if (template.feedVersion === catalog.feedVersion) return template;
+    const routeIds = template.routeIds.filter((id) =>
+        catalog.routeById.has(id),
+    );
+    const outdated =
+        template.feedVersion !== catalog.feedVersion ||
+        routeIds.length < template.routeIds.length;
     return {
         ...template,
         feedVersion: catalog.feedVersion,
         routeIds:
-            suggestion && !suggestion.chosenRoutesOnly
+            outdated && suggestion && !suggestion.chosenRoutesOnly
                 ? catalog.routes.map((route) => route.id)
-                : template.routeIds.filter((id) => catalog.routeById.has(id)),
+                : routeIds,
         excludedStopIds: template.excludedStopIds.filter((id) =>
             catalog.stopIds.has(id),
         ),
