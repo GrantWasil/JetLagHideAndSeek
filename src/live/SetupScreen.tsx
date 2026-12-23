@@ -209,6 +209,7 @@ export function SetupScreen({
     const { draft } = shown;
     const [review, setReview] = useState<ReviewGame | null>(null);
     const [serviceFrom, setServiceFrom] = useState<string | null>(null);
+    const createButton = useRef<HTMLButtonElement>(null);
     const [refused, setRefused] = useState<string | null>(null);
     const [tab, setTab] = useState<Tab>("game");
     const [expanded, setExpanded] = useState(false);
@@ -525,6 +526,9 @@ export function SetupScreen({
         const plan = { days, ...(suggestion && { suggestion }) };
         const checked = createPlan(catalog, template, plan);
         if (!checked.ok) return setRefused(issueText(checked.issues));
+        // The confirmation returns focus here. A closed review leaves it nowhere,
+        // and Safari doesn't focus a tapped button.
+        createButton.current?.focus({ preventScroll: true });
         onCreate(template, { publicName: game.name.trim(), plan });
     }
 
@@ -1083,6 +1087,7 @@ export function SetupScreen({
                                         </p>
                                     ) : null}
                                     <button
+                                        ref={createButton}
                                         type="button"
                                         className="primary"
                                         disabled={creating}

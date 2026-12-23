@@ -19,6 +19,7 @@ export function Confirmation({
     onCancel,
 }: ConfirmationProps) {
     const back = useRef<HTMLButtonElement>(null);
+    const opener = useRef<Element>(null);
     useBackToClose(dialog !== null, onCancel);
     const stage = dialog?.stage;
     const sending = stage === "sending";
@@ -40,6 +41,14 @@ export function Confirmation({
                 <AlertDialog.Content
                     className="live-dialog live-confirm"
                     aria-busy={sending}
+                    onOpenAutoFocus={() => {
+                        opener.current = document.activeElement;
+                    }}
+                    onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+                        if (opener.current instanceof HTMLElement)
+                            opener.current.focus({ preventScroll: true });
+                    }}
                     onEscapeKeyDown={(event) => {
                         if (sending) event.preventDefault();
                     }}
