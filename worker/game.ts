@@ -21,7 +21,9 @@ import {
 } from "@/live/round";
 import { type Catalog, CATALOG_PATH, parseCatalog } from "@/live/transit";
 
+import { DIRECTORY_NAME, type GameDirectory } from "./directory";
 import { fail, type Failure, ok, type Outcome } from "./failures";
+import { type ListingUpdate, publicStatus, retryDelay } from "./listing";
 import {
     parsePushConfig,
     type PushConfig,
@@ -34,6 +36,7 @@ import {
 export interface Env extends PushEnv {
     ASSETS: Fetcher;
     GAMES: DurableObjectNamespace<Game>;
+    DIRECTORY: DurableObjectNamespace<GameDirectory>;
 }
 
 const GAME_LIFETIME_MS = 21 * 24 * 60 * 60 * 1000;
@@ -71,6 +74,13 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     auth TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS listing (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    listing_id TEXT NOT NULL,
+    delivered INTEGER NOT NULL,
+    attempts INTEGER NOT NULL,
+    retry_at INTEGER NOT NULL
+);
 `;
 
 const ISSUE_FAILURES: Record<IssueCode, Failure> = {
@@ -106,12 +116,20 @@ type SubscriptionRow = {
     auth: string;
 };
 
-type Access = { team: TeamId; game: GameRow; state: GameState };
+type ListingRow = {
+    listing_id: string;
+    delivered: number;
+    attempts: number;
+    retry_at: number;
+};
+
+type Access = { team: TeamId; state: GameState };
 
 type CreateInput = {
     fingerprint: string;
     digests: Record<TeamId, string>;
     setup: Setup;
+    listing?: { id: string; name: string };
 };
 
 type Photo = { jpeg: ArrayBuffer; digest: string };
@@ -124,6 +142,9 @@ export type Poll = { since: number; phase: Phase };
 
 const otherTeam = (team: TeamId): TeamId => (team === "a" ? "b" : "a");
 
+const parseState = (game: GameRow): GameState =>
+    gameStateSchema.parse(JSON.parse(game.state));
+
 function seekingNoticeDue(
     state: GameState,
     noticedRound: number,
@@ -134,15 +155,16 @@ function seekingNoticeDue(
     );
 }
 
-function nextAlarm(game: GameRow, state: GameState, now: number): number {
-    const { round } = state;
+function deadlineAhead(
+    { round, roundNumber }: GameState,
+    noticedRound: number,
+    now: number,
+): number {
     const waiting =
         round.stage === "active" &&
-        game.noticed_round < state.roundNumber &&
+        noticedRound < roundNumber &&
         round.deadline > now;
-    return waiting
-        ? Math.min(round.deadline, game.expires_at)
-        : game.expires_at;
+    return waiting ? round.deadline : Infinity;
 }
 
 export class Game extends DurableObject<Env> {
@@ -162,7 +184,9 @@ export class Game extends DurableObject<Env> {
         fingerprint,
         digests,
         setup,
+        listing,
     }: CreateInput): Promise<Outcome<"created" | "replayed">> {
+        const push = await this.#push;
         const prior = this.#prior(fingerprint);
         if (prior) return prior;
         const catalog = await this.#catalog();
@@ -172,6 +196,10 @@ export class Game extends DurableObject<Env> {
             const code = result.issues[0]?.code ?? "invalidSetup";
             return fail(ISSUE_FAILURES[code]);
         }
+        const state: GameState = {
+            ...createGame(),
+            ...(listing && { publicName: listing.name }),
+        };
         const now = Date.now();
         const game: GameRow = {
             fingerprint,
@@ -179,7 +207,7 @@ export class Game extends DurableObject<Env> {
             team_b: digests.b,
             expires_at: now + GAME_LIFETIME_MS,
             noticed_round: 0,
-            state: JSON.stringify(createGame()),
+            state: JSON.stringify(state),
         };
         const outcome = this.ctx.storage.transactionSync(() => {
             const raced = this.#prior(fingerprint);
@@ -199,10 +227,18 @@ export class Game extends DurableObject<Env> {
                 "INSERT INTO board (singleton, json) VALUES (1, ?)",
                 JSON.stringify(result.board),
             );
+            if (listing) {
+                this.#sql.exec(
+                    `INSERT INTO listing (singleton, listing_id, delivered, attempts, retry_at)
+                     VALUES (1, ?, -1, 0, ?)`,
+                    listing.id,
+                    now,
+                );
+            }
             return ok<"created" | "replayed">("created");
         });
         if (outcome.ok && outcome.value === "created") {
-            await this.ctx.storage.setAlarm(game.expires_at);
+            await this.#runDue(push, now);
         }
         return outcome;
     }
@@ -239,7 +275,7 @@ export class Game extends DurableObject<Env> {
         const push = await this.#push;
         const access = await this.#access(digest);
         if (!access.ok) return access;
-        const { team, game, state } = access.value;
+        const { team, state } = access.value;
         const { command } = input;
         const now = Date.now();
         const photoDigest = input.photo?.digest ?? null;
@@ -272,21 +308,9 @@ export class Game extends DurableObject<Env> {
         });
         if (!decision.ok) return fail(decision.reason);
         const next = decision.state;
-        const seekingNotice = seekingNoticeDue(next, game.noticed_round, now);
-        const updated: GameRow = {
-            ...game,
-            state: JSON.stringify(next),
-            noticed_round: seekingNotice
-                ? next.roundNumber
-                : game.noticed_round,
-        };
 
         this.ctx.storage.transactionSync(() => {
-            this.#sql.exec(
-                "UPDATE game SET state = ?, noticed_round = ?",
-                updated.state,
-                updated.noticed_round,
-            );
+            this.#sql.exec("UPDATE game SET state = ?", JSON.stringify(next));
             this.#sql.exec(
                 "INSERT INTO receipts (team, command_id, signature, photo_digest, revision) VALUES (?, ?, ?, ?, ?)",
                 team,
@@ -302,16 +326,23 @@ export class Game extends DurableObject<Env> {
                     input.photo.jpeg,
                 );
             }
+            if (
+                next.publicName !== undefined &&
+                publicStatus(next).sequence !== publicStatus(state).sequence
+            ) {
+                this.#sql.exec(
+                    "UPDATE listing SET attempts = 0, retry_at = ?",
+                    now,
+                );
+            }
         });
 
-        const seekers = otherTeam(next.hidingTeam);
         if (command.type === "ask") {
             this.#notify(push, next.hidingTeam, "question");
         } else if (command.type === "answer") {
-            this.#notify(push, seekers, "answer");
+            this.#notify(push, otherTeam(next.hidingTeam), "answer");
         }
-        if (seekingNotice) this.#notify(push, seekers, "hiding-over");
-        await this.ctx.storage.setAlarm(nextAlarm(updated, next, now));
+        await this.#runDue(push, now);
         return ok(this.#snapshot(next, team, now, push));
     }
 
@@ -385,16 +416,71 @@ export class Game extends DurableObject<Env> {
             await this.#expire();
             return;
         }
-        const state = gameStateSchema.parse(JSON.parse(game.state));
+        await this.#runDue(push, now);
+    }
+
+    /** Does what is due and sets the one alarm for whatever comes next. */
+    #runDue(push: PushConfig | null, now: number): Promise<void> {
+        const game = this.#game();
+        if (!game) return Promise.resolve();
+        const state = parseState(game);
         let noticed = game.noticed_round;
         if (seekingNoticeDue(state, noticed, now)) {
             noticed = state.roundNumber;
             this.#sql.exec("UPDATE game SET noticed_round = ?", noticed);
             this.#notify(push, otherTeam(state.hidingTeam), "hiding-over");
         }
-        await this.ctx.storage.setAlarm(
-            nextAlarm({ ...game, noticed_round: noticed }, state, now),
+        return this.ctx.storage.setAlarm(
+            Math.min(
+                game.expires_at,
+                deadlineAhead(state, noticed, now),
+                this.#publishDue(game, state, now),
+            ),
         );
+    }
+
+    /** Returns when to try again. The retry is saved before the attempt, so a lost attempt is repeated. */
+    #publishDue(game: GameRow, state: GameState, now: number): number {
+        const { publicName: name } = state;
+        if (name === undefined) return Infinity;
+        const listing = this.#sql
+            .exec<ListingRow>(
+                "SELECT listing_id, delivered, attempts, retry_at FROM listing",
+            )
+            .one();
+        const { status, sequence } = publicStatus(state);
+        if (listing.delivered >= sequence) return Infinity;
+        if (listing.retry_at > now) return listing.retry_at;
+        const retryAt = now + retryDelay(listing.attempts);
+        this.#sql.exec(
+            "UPDATE listing SET attempts = attempts + 1, retry_at = ?",
+            retryAt,
+        );
+        this.ctx.waitUntil(
+            this.#publish({
+                listingId: listing.listing_id,
+                name,
+                status,
+                sequence,
+                expiresAt: game.expires_at,
+            }),
+        );
+        return retryAt;
+    }
+
+    async #publish(update: ListingUpdate): Promise<void> {
+        try {
+            await this.env.DIRECTORY.getByName(DIRECTORY_NAME).publish(update);
+        } catch {
+            return;
+        }
+        const push = await this.#push;
+        if (!this.#hasTable("listing")) return;
+        this.#sql.exec(
+            "UPDATE listing SET delivered = MAX(delivered, ?)",
+            update.sequence,
+        );
+        await this.#runDue(push, Date.now());
     }
 
     #hasTable(name: string): boolean {
@@ -443,8 +529,7 @@ export class Game extends DurableObject<Env> {
         const team =
             digest === game.team_a ? "a" : digest === game.team_b ? "b" : null;
         if (!team) return fail("forbidden");
-        const state = gameStateSchema.parse(JSON.parse(game.state));
-        return ok({ team, game, state });
+        return ok({ team, state: parseState(game) });
     }
 
     async #expire(): Promise<void> {

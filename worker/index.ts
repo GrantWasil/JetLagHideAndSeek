@@ -1,4 +1,4 @@
-import type { ZodError } from "zod";
+import type { ZodError, ZodString } from "zod";
 
 import {
     actionSchema,
@@ -10,14 +10,16 @@ import {
     tokenSchema,
     unsubscribeRequestSchema,
 } from "@/live/api";
+import { listingId, listingIdSchema } from "@/live/directory";
 import { MAX_COMMAND_BYTES, phaseSchema } from "@/live/protocol";
 
+import { DIRECTORY_NAME, GameDirectory } from "./directory";
 import { fail, type Failure, FAILURES, ok, type Outcome } from "./failures";
 import { type Env, Game, type Poll } from "./game";
 import { decodeBase64, type PhotoProblem, photoProblem } from "./photo";
 import { parsePushSubscription } from "./push";
 
-export { Game };
+export { Game, GameDirectory };
 
 const API_HEADERS = {
     "Cache-Control": "no-store",
@@ -46,7 +48,10 @@ type GameRequest = {
 };
 
 type Handler = { query?: true } & (
-    | { kind: "create"; run: (request: Request, env: Env) => Promise<Response> }
+    | {
+          kind: "open";
+          run: (request: Request, env: Env, url: URL) => Promise<Response>;
+      }
     | { kind: "game"; run: (input: GameRequest) => Promise<Response> }
 );
 
@@ -141,6 +146,17 @@ function parsePoll(params: URLSearchParams): Outcome<Poll | undefined> {
     return ok({ since: Number(since), phase: phase.data });
 }
 
+function parseParam(
+    params: URLSearchParams,
+    name: string,
+    schema: ZodString,
+): Outcome<string | undefined> {
+    if (params.size === 0) return ok(undefined);
+    if (params.size > 1 || !params.has(name)) return fail("unexpected-query");
+    const parsed = schema.safeParse(params.get(name));
+    return parsed.success ? ok(parsed.data) : fail("invalid-request");
+}
+
 function commandBytes(body: unknown): number {
     if (typeof body !== "object" || body === null || !("command" in body)) {
         return 0;
@@ -160,14 +176,25 @@ async function create(request: Request, env: Env): Promise<Response> {
     if (!body.ok) return failure(body.failure);
     const parsed = createRequestSchema.safeParse(body.value);
     if (!parsed.success) return failure("invalid-request");
-    const { gameId, tokens, setup } = parsed.data;
+    const { gameId, tokens, setup, publicName } = parsed.data;
     const outcome = await env.GAMES.getByName(gameId).create({
         fingerprint: await sha256Hex(JSON.stringify(parsed.data)),
         digests: { a: await sha256Hex(tokens.a), b: await sha256Hex(tokens.b) },
         setup,
+        listing:
+            publicName === undefined
+                ? undefined
+                : { id: await listingId(gameId), name: publicName },
     });
     if (!outcome.ok) return failure(outcome.failure);
     return json(outcome.value === "created" ? 201 : 200, { gameId });
+}
+
+async function directory(_: Request, env: Env, url: URL): Promise<Response> {
+    const after = parseParam(url.searchParams, "after", listingIdSchema);
+    if (!after.ok) return failure(after.failure);
+    const stub = env.DIRECTORY.getByName(DIRECTORY_NAME);
+    return json(200, await stub.list(after.value));
 }
 
 async function snapshot({ url, stub, digest }: GameRequest): Promise<Response> {
@@ -264,7 +291,11 @@ async function unsubscribe({
 }
 
 const ROUTES: [RegExp, Partial<Record<string, Handler>>][] = [
-    [/^\/api\/games$/, { POST: { kind: "create", run: create } }],
+    [/^\/api\/games$/, { POST: { kind: "open", run: create } }],
+    [
+        /^\/api\/directory$/,
+        { GET: { kind: "open", run: directory, query: true } },
+    ],
     [
         /^\/api\/games\/([^/]+)$/,
         { GET: { kind: "game", run: snapshot, query: true } },
@@ -297,7 +328,7 @@ async function route(request: Request, url: URL, env: Env): Promise<Response> {
             return failure("cross-site");
         }
         if (url.search && !handler.query) return failure("unexpected-query");
-        if (handler.kind === "create") return handler.run(request, env);
+        if (handler.kind === "open") return handler.run(request, env, url);
         const gameId = gameIdSchema.safeParse(match[1]);
         if (!gameId.success) return failure("game-not-found");
         const digest = await bearerDigest(request);

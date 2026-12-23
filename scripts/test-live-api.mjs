@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
     copyFileSync,
     existsSync,
@@ -13,8 +13,10 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import { startWorker } from "./live-test-server.mjs";
 
@@ -44,6 +46,7 @@ const api = await import("../src/live/api.ts");
 const { createBoard, parseBoard, starterSetup } = await import(
     "../src/live/board.ts"
 );
+const { directorySchema } = await import("../src/live/directory.ts");
 const { CATALOG_PATH, parseCatalog, serviceDay } = await import(
     "../src/live/transit.ts"
 );
@@ -899,14 +902,344 @@ async function secondRun(call, { game, story }) {
     );
 }
 
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+const listingIdOf = (game) => sha256(game.gameId);
+const publicList = new Map();
+
+async function expectListed(call, changes, timeoutMs = 5000) {
+    for (const [game, status] of changes) publicList.set(game, status);
+    const expected = [...publicList]
+        .map(([game, status]) => ({
+            listingId: listingIdOf(game),
+            name: game.publicName.trim(),
+            status,
+        }))
+        .sort((a, b) => (a.listingId < b.listingId ? -1 : 1));
+    const end = Date.now() + timeoutMs;
+    for (;;) {
+        const games = [];
+        let query = "";
+        for (;;) {
+            const response = await call("GET", `/api/directory${query}`);
+            assert.equal(response.status, 200, response.text);
+            const page = directorySchema.parse(response.json);
+            games.push(...page.games);
+            if (page.next === null) break;
+            assert.equal(page.games.length, 50);
+            query = `?after=${page.next}`;
+        }
+        if (isDeepStrictEqual(games, expected)) return;
+        if (Date.now() > end) assert.deepEqual(games, expected);
+        await sleep(50);
+    }
+}
+
+function editStorage(className, name, run) {
+    const dir = join(
+        scratch,
+        "state/v3/do",
+        `denver-hide-seek-test-${className}`,
+    );
+    const open = (file) => new DatabaseSync(join(dir, file));
+    const alarms = open("metadata.sqlite");
+    try {
+        const { actor_id } = alarms
+            .prepare("SELECT actor_id FROM _cf_ALARM WHERE actor_name = ?")
+            .get(name);
+        const database = open(`${actor_id}.sqlite`);
+        const setAlarm = (ms) => {
+            const at = BigInt(ms) * 1_000_000n;
+            alarms
+                .prepare(
+                    "UPDATE _cf_ALARM SET scheduled_time = ? WHERE actor_id = ?",
+                )
+                .run(at, actor_id);
+            database
+                .prepare("UPDATE _cf_METADATA SET value = ? WHERE key = 1")
+                .run(at);
+        };
+        try {
+            return run(database, setAlarm);
+        } finally {
+            database.close();
+        }
+    } finally {
+        alarms.close();
+    }
+}
+const editDirectory = (run) => editStorage("GameDirectory", "games", run);
+const editGame = (game, run) => editStorage("Game", game.gameId, run);
+
+const sender =
+    (call) =>
+    ({ gameId, tokens }, team, body) =>
+        gameRoutes(call, gameId).send(tokens[team], { command: body });
+
+async function openDirectory(call) {
+    const visible = newGame({ publicName: "  Capitol & Friends " });
+
+    await check("the public list is empty and read only at first", async () => {
+        const empty = await call("GET", "/api/directory");
+        assert.equal(empty.status, 200, empty.text);
+        assert.equal(empty.headers.get("cache-control"), "no-store");
+        assert.deepEqual(empty.json, { games: [], next: null });
+        const cursor = "a".repeat(64);
+        for (const query of [
+            "?after=",
+            `?after=${cursor.toUpperCase()}`,
+            `?after=${cursor}0`,
+            `?after=${randomUUID()}`,
+            `?after=${cursor}&after=${cursor}`,
+            `?after=${cursor}&limit=500`,
+            "?name=x",
+        ]) {
+            assertError(await call("GET", `/api/directory${query}`), 400);
+        }
+        for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+            const response = await call(method, "/api/directory", { body: {} });
+            assertError(response, 405);
+        }
+    });
+
+    await check("a named game is listed once it exists", async () => {
+        const body = visible;
+        const made = await call("POST", "/api/games", { body });
+        assert.equal(made.status, 201, made.text);
+        assert.deepEqual(made.json, { gameId: visible.gameId });
+        await expectListed(call, [[visible, "waiting"]]);
+    });
+
+    return visible;
+}
+
+function refuseListing(game) {
+    editDirectory((database) =>
+        database.exec(
+            `CREATE TRIGGER refuse BEFORE INSERT ON listings
+             WHEN NEW.listing_id = '${listingIdOf(game)}'
+             BEGIN SELECT RAISE(ABORT, 'refused by the test'); END`,
+        ),
+    );
+}
+
+async function playListedGames(call, visible, refused) {
+    const late = newGame({ publicName: "Late update" });
+    const expiring = newGame({ publicName: "Lakewood" });
+    const unnamed = newGame();
+    const story = { visible, refused, late, expiring, unnamed };
+    const act = sender(call);
+
+    await check(
+        "several games open at once and only named ones are listed",
+        async () => {
+            const games = [late, expiring, unnamed, refused];
+            const responses = await Promise.all(
+                games.map((body) => call("POST", "/api/games", { body })),
+            );
+            for (const response of responses) {
+                assert.equal(response.status, 201, response.text);
+            }
+            await expectListed(call, [
+                [late, "waiting"],
+                [expiring, "waiting"],
+            ]);
+            const page = await call("GET", "/api/directory");
+            for (const { gameId, tokens } of [visible, ...games]) {
+                for (const secret of [gameId, tokens.a, tokens.b]) {
+                    assert.ok(!page.text.includes(secret));
+                }
+            }
+            for (const body of [visible, refused]) {
+                const retry = await call("POST", "/api/games", { body });
+                assert.equal(retry.status, 200, retry.text);
+            }
+            for (const publicName of ["Renamed", undefined]) {
+                const body = { ...visible, publicName };
+                assertError(await call("POST", "/api/games", { body }), 409);
+            }
+            const fresh = newGame();
+            for (const publicName of ["", "Join at evil.com", fresh.gameId]) {
+                const body = { ...fresh, publicName };
+                assertError(await call("POST", "/api/games", { body }), 400);
+            }
+        },
+    );
+
+    await check("both teams see the name only if there is one", async () => {
+        for (const team of ["a", "b"]) {
+            const view = async ({ gameId, tokens }) =>
+                snapshotOf(
+                    await call("GET", `/api/games/${gameId}`, {
+                        token: tokens[team],
+                    }),
+                ).view;
+            const named = await view(visible);
+            assert.equal(named.publicName, "Capitol & Friends");
+            assert.ok(!("publicName" in (await view(unnamed))));
+        }
+    });
+
+    await check("the list shows a start and never waits for it", async () => {
+        for (const game of [visible, refused]) {
+            const { view } = snapshotOf(
+                await act(game, "a", command("start", 0)),
+            );
+            const stationId = eligible[0];
+            const lock = command("lock", view.revision, { stationId });
+            assert.equal((await act(game, "a", lock)).status, 200);
+        }
+        await expectListed(call, [[visible, "playing"]]);
+    });
+
+    return story;
+}
+
+async function finishListedGames(call, story) {
+    const { visible } = story;
+    const act = sender(call);
+
+    await check(
+        "a finished game stays between rounds after a swap",
+        async () => {
+            const seeker = { token: visible.tokens.b };
+            const path = `/api/games/${visible.gameId}`;
+            const { view } = snapshotOf(await call("GET", path, seeker));
+            assert.equal(view.phase, "seeking");
+            await expectListed(call, [[visible, "playing"]]);
+            const finish = command("finish", view.revision);
+            const finished = snapshotOf(await act(visible, "b", finish)).view;
+            await expectListed(call, [[visible, "between"]]);
+            const swap = command("swap", finished.revision);
+            const swapped = snapshotOf(await act(visible, "a", swap)).view;
+            assert.equal(swapped.phase, "lobby");
+            await sleep(300);
+            await expectListed(call, [[visible, "between"]]);
+            story.revision = swapped.revision;
+        },
+    );
+}
+
+function rewriteListings(story) {
+    const { visible, refused, late, expiring } = story;
+    for (const game of [visible, late, expiring]) {
+        const { expires_at } = editGame(game, (database) =>
+            database.prepare("SELECT expires_at FROM game").get(),
+        );
+        const row = editDirectory((database) =>
+            database
+                .prepare("SELECT expires_at FROM listings WHERE listing_id = ?")
+                .get(listingIdOf(game)),
+        );
+        assert.equal(row.expires_at, expires_at, "a status extended a listing");
+    }
+    for (const game of [visible, refused]) {
+        const { noticed_round } = editGame(game, (database) =>
+            database.prepare("SELECT noticed_round FROM game").get(),
+        );
+        assert.equal(noticed_round, 1, "the deadline alarm did not run");
+    }
+
+    story.extra = Array.from({ length: 120 }, (_, i) => ({
+        gameId: `extra-${i}`,
+        publicName: `Extra ${i}`,
+    }));
+    const past = Date.now() - 1;
+    editDirectory((database, setAlarm) => {
+        database.exec("DROP TRIGGER refuse");
+        const insert = database.prepare(
+            "INSERT INTO listings (listing_id, name, status, sequence, expires_at) VALUES (?, ?, 'waiting', 0, ?)",
+        );
+        for (const game of story.extra) {
+            insert.run(listingIdOf(game), game.publicName, past + 86_400_000);
+        }
+        database
+            .prepare("UPDATE listings SET expires_at = ? WHERE listing_id = ?")
+            .run(past, listingIdOf(expiring));
+        database
+            .prepare(
+                "UPDATE listings SET status = 'between', sequence = 1000 WHERE listing_id = ?",
+            )
+            .run(listingIdOf(late));
+        setAlarm(past);
+    });
+    editGame(expiring, (database) =>
+        database.prepare("UPDATE game SET expires_at = ?").run(past),
+    );
+    editGame(refused, (database, setAlarm) => {
+        const { attempts } = database
+            .prepare("SELECT attempts FROM listing")
+            .get();
+        assert.equal(attempts, 4, "the alarm did not keep retrying");
+        database.exec("UPDATE listing SET retry_at = 0");
+        setAlarm(past);
+    });
+}
+
+async function reopenListedGames(call, story) {
+    const { visible, refused, late, expiring, extra, revision } = story;
+    const act = sender(call);
+
+    await check(
+        "a refused listing arrives later without a visit to its game",
+        async () => {
+            publicList.delete(expiring);
+            const waiting = extra.map((game) => [game, "waiting"]);
+            await expectListed(
+                call,
+                [[late, "between"], [refused, "playing"], ...waiting],
+                15_000,
+            );
+        },
+    );
+
+    await check("an expired game cannot return to the list", async () => {
+        assertError(await act(expiring, "a", command("start", 0)), 410);
+        const retry = await call("POST", "/api/games", { body: expiring });
+        assertError(retry, 410);
+        await expectListed(call, []);
+    });
+
+    await check("a late status never replaces a newer one", async () => {
+        const start = await act(late, "a", command("start", 0));
+        assert.equal(start.status, 200, start.text);
+        const again = await act(visible, "b", command("start", revision));
+        assert.equal(again.status, 200, again.text);
+        await expectListed(call, [[visible, "playing"]]);
+    });
+}
+
+async function checkClosedDirectory({ expiring }) {
+    await check("the directory erases expired games on its own", async () => {
+        const ids = editDirectory((database) =>
+            database.prepare("SELECT listing_id AS id FROM listings").all(),
+        ).map((row) => row.id);
+        assert.equal(ids.length, publicList.size);
+        assert.ok(!ids.includes(listingIdOf(expiring)));
+    });
+}
+
 let worker;
 let failed = false;
 try {
     worker = await startWorker(scratch);
-    const context = await firstRun(client(worker.base));
+    let call = client(worker.base);
+    const visible = await openDirectory(call);
     await worker.stop();
+    const refused = newGame({ publicName: "Refused at first" });
+    refuseListing(refused);
     worker = await startWorker(scratch);
-    await secondRun(client(worker.base), context);
+    call = client(worker.base);
+    const listed = await playListedGames(call, visible, refused);
+    const context = await firstRun(call);
+    await finishListedGames(call, listed);
+    await worker.stop();
+    rewriteListings(listed);
+    worker = await startWorker(scratch);
+    call = client(worker.base);
+    await secondRun(call, context);
+    await reopenListedGames(call, listed);
+    await worker.stop();
+    await checkClosedDirectory(listed);
     console.log(`all ${passed} checks passed`);
 } catch (error) {
     failed = true;
