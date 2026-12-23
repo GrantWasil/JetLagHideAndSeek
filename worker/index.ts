@@ -11,6 +11,7 @@ import {
     unsubscribeRequestSchema,
 } from "@/live/api";
 import { listingId, listingIdSchema } from "@/live/directory";
+import { dayKeySchema } from "@/live/plan";
 import { MAX_COMMAND_BYTES, phaseSchema } from "@/live/protocol";
 
 import { DIRECTORY_NAME, GameDirectory } from "./directory";
@@ -131,19 +132,26 @@ function isCrossSite(request: Request, url: URL): boolean {
     );
 }
 
+const isCount = (value: string) => /^(0|[1-9]\d{0,15})$/.test(value);
+
 function parsePoll(params: URLSearchParams): Outcome<Poll | undefined> {
-    const keys = [...params.keys()];
-    if (keys.length === 0) return ok(undefined);
+    if (params.size === 0) return ok(undefined);
     const since = params.get("since") ?? "";
     const phase = phaseSchema.safeParse(params.get("phase"));
+    const plan = params.get("plan");
     if (
-        keys.length !== 2 ||
-        !/^(0|[1-9]\d{0,15})$/.test(since) ||
-        !phase.success
+        params.size !== (plan === null ? 2 : 3) ||
+        !isCount(since) ||
+        !phase.success ||
+        (plan !== null && !isCount(plan))
     ) {
         return fail("invalid-poll");
     }
-    return ok({ since: Number(since), phase: phase.data });
+    return ok({
+        since: Number(since),
+        phase: phase.data,
+        ...(plan !== null && { plan: Number(plan) }),
+    });
 }
 
 function parseParam(
@@ -176,11 +184,12 @@ async function create(request: Request, env: Env): Promise<Response> {
     if (!body.ok) return failure(body.failure);
     const parsed = createRequestSchema.safeParse(body.value);
     if (!parsed.success) return failure("invalid-request");
-    const { gameId, tokens, setup, publicName } = parsed.data;
+    const { gameId, tokens, setup, publicName, plan } = parsed.data;
     const outcome = await env.GAMES.getByName(gameId).create({
         fingerprint: await sha256Hex(JSON.stringify(parsed.data)),
         digests: { a: await sha256Hex(tokens.a), b: await sha256Hex(tokens.b) },
         setup,
+        plan,
         listing:
             publicName === undefined
                 ? undefined
@@ -203,8 +212,10 @@ async function snapshot({ url, stub, digest }: GameRequest): Promise<Response> {
     return respond(await stub.snapshot(digest, poll.value));
 }
 
-async function board({ stub, digest }: GameRequest): Promise<Response> {
-    const outcome = await stub.board(digest);
+async function board({ url, stub, digest }: GameRequest): Promise<Response> {
+    const key = parseParam(url.searchParams, "key", dayKeySchema);
+    if (!key.ok) return failure(key.failure);
+    const outcome = await stub.board(digest, key.value);
     if (!outcome.ok) return failure(outcome.failure);
     return new Response(outcome.value, {
         headers: { ...API_HEADERS, "Content-Type": "application/json" },
@@ -300,7 +311,10 @@ const ROUTES: [RegExp, Partial<Record<string, Handler>>][] = [
         /^\/api\/games\/([^/]+)$/,
         { GET: { kind: "game", run: snapshot, query: true } },
     ],
-    [/^\/api\/games\/([^/]+)\/board$/, { GET: { kind: "game", run: board } }],
+    [
+        /^\/api\/games\/([^/]+)\/board$/,
+        { GET: { kind: "game", run: board, query: true } },
+    ],
     [
         /^\/api\/games\/([^/]+)\/commands$/,
         { POST: { kind: "game", run: command } },

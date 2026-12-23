@@ -8,6 +8,8 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
+    symlinkSync,
+    writeFileSync,
 } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
@@ -15,7 +17,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import { startWorker } from "./live-test-server.mjs";
@@ -47,6 +49,7 @@ const { createBoard, parseBoard, starterSetup } = await import(
     "../src/live/board.ts"
 );
 const { directorySchema } = await import("../src/live/directory.ts");
+const { MAX_COMMAND_BYTES } = await import("../src/live/protocol.ts");
 const { CATALOG_PATH, parseCatalog, serviceDay } = await import(
     "../src/live/transit.ts"
 );
@@ -1218,9 +1221,575 @@ async function checkClosedDirectory({ expiring }) {
     });
 }
 
+const SAT = "2027-01-02";
+const SUN = "2027-01-03";
+const MON = "2027-01-04";
+const TUE = "2027-01-05";
+const EVERY_STOP = { [SUN]: 5366, [MON]: 6086 };
+const EARLIER_FEED = "earlier-feed";
+const everyLine = (date) => ({
+    ...starterSetup(catalog, "medium", date),
+    routeIds: catalog.routes.map((route) => route.id),
+    hidingMinutes: 1,
+    startStopId: "33727",
+});
+const day = (date, startMinute = 600, endMinute = 960) => ({
+    date,
+    startMinute,
+    endMinute,
+});
+const idsOf = (board) => board.stops.map((stop) => stop.id);
+
+function boardOn(template, date) {
+    const result = createBoard(catalog, { ...template, date });
+    assert.ok(result.ok, `${date} must resolve to a board`);
+    return JSON.parse(JSON.stringify(result.board));
+}
+
+const startOn = (plan, date) => ({
+    dayKey: plan.days.find((planned) => planned.date === date).key,
+    expectedPlanVersion: plan.version,
+});
+const saveDay = (plan, value, replaces) => ({
+    day: value,
+    ...(replaces && { replaces }),
+    expectedPlanVersion: plan.version,
+    feedVersion: catalog.feedVersion,
+});
+const removeDay = (plan, date) => ({ date, expectedPlanVersion: plan.version });
+
+function datedClient(call) {
+    const send = sender(call);
+    const get = (game, team, rest = "") =>
+        call("GET", `/api/games/${game.gameId}${rest}`, {
+            token: game.tokens[team],
+        });
+    return {
+        get,
+        view: async (game, team) => snapshotOf(await get(game, team)).view,
+        board: (game, team, key) => get(game, team, `/board?key=${key}`),
+        send,
+        act: (game, team, ...fields) => send(game, team, command(...fields)),
+    };
+}
+
+async function openDatedGames(call) {
+    const { get, view, board, act, send } = datedClient(call);
+    const template = everyLine(SAT);
+    const picks = {
+        [SAT]: idsOf(boardOn(template, SAT)).slice(0, 500),
+        [SUN]: idsOf(boardOn(template, SUN)).slice(-500),
+        [MON]: idsOf(boardOn(template, MON)).slice(0, 500),
+    };
+    const pickedDay = (date) => ({ ...day(date), stopIds: picks[date] });
+    const satOnly = picks[SAT].find((id) => !picks[SUN].includes(id));
+    const sunOnly = picks[SUN].find((id) => !picks[SAT].includes(id));
+    assert.ok(satOnly && sunOnly, "the two days need different picks");
+
+    const suggestion = { limit: 500, chosenRoutesOnly: false, start: "fixed" };
+    const picked = newGame({
+        setup: template,
+        publicName: "Weekend",
+        plan: { days: [pickedDay(SUN), pickedDay(SAT)], suggestion },
+    });
+    const manual = newGame({
+        setup: everyLine(SUN),
+        plan: { days: [day(SUN), day(MON, 0, 1440)] },
+    });
+    const later = newGame({
+        setup: everyLine(SUN),
+        plan: { days: [day(SUN)] },
+    });
+    const undated = newGame();
+    const story = { picked, later, pickedDay, sunOnly };
+
+    await check(
+        "dated games open together and a retry repeats them",
+        async () => {
+            const games = [picked, manual, later, undated];
+            const responses = await Promise.all(
+                games.map((body) => call("POST", "/api/games", { body })),
+            );
+            for (const [i, response] of responses.entries()) {
+                assert.equal(response.status, 201, response.text);
+                assert.deepEqual(response.json, { gameId: games[i].gameId });
+            }
+            for (const body of games) {
+                const retry = await call("POST", "/api/games", { body });
+                assert.equal(retry.status, 200, retry.text);
+            }
+            for (const plan of [undefined, { days: [day(SUN)] }]) {
+                const body = { ...manual, plan };
+                assertError(await call("POST", "/api/games", { body }), 409);
+            }
+            await expectListed(call, [[picked, "waiting"]]);
+        },
+    );
+
+    await check("both teams see every planned day in date order", async () => {
+        for (const team of ["a", "b"]) {
+            const { plan, publicName } = await view(manual, team);
+            assert.equal(publicName, undefined);
+            assert.deepEqual(plan.template, manual.setup);
+            const days = [
+                { ...day(SUN), key: `0-${SUN}`, count: EVERY_STOP[SUN] },
+                {
+                    ...day(MON, 0, 1440),
+                    key: `0-${MON}`,
+                    count: EVERY_STOP[MON],
+                },
+            ];
+            assert.deepEqual(plan.days, days);
+            assert.deepEqual(plan.current, days[0]);
+            assert.equal(plan.version, 0);
+
+            const suggested = await view(picked, team);
+            assert.equal(suggested.publicName, "Weekend");
+            assert.deepEqual(
+                suggested.plan.days.map(({ date, count }) => [date, count]),
+                [
+                    [SAT, 500],
+                    [SUN, 500],
+                ],
+            );
+            assert.ok(!("plan" in (await view(undated, team))));
+        }
+    });
+
+    await check("each day has its own board behind the invites", async () => {
+        const { days } = (await view(manual, "a")).plan;
+        for (const { key, date } of days) {
+            const expected = boardOn(manual.setup, date);
+            for (const team of ["a", "b"]) {
+                const response = await board(manual, team, key);
+                assert.equal(response.status, 200, response.text);
+                assert.equal(response.headers.get("cache-control"), "no-store");
+                assert.deepEqual(parseBoard(response.json), expected);
+            }
+        }
+        const current = await get(manual, "b", "/board");
+        assert.deepEqual(current.json, boardOn(manual.setup, SUN));
+        const saturday = await board(picked, "b", `0-${SAT}`);
+        assert.deepEqual(new Set(idsOf(saturday.json)), new Set(picks[SAT]));
+
+        const sunday = `/api/games/${manual.gameId}/board?key=0-${SUN}`;
+        assertError(await call("GET", sunday), 401);
+        const { a: stranger } = picked.tokens;
+        assertError(await call("GET", sunday, { token: stranger }), 403);
+        assertError(await board(manual, "a", `1-${SUN}`), 409);
+        assertError(await board(manual, "a", `0-${SAT}`), 409);
+        assertError(await board(undated, "a", `0-${SAT}`), 409);
+        for (const key of ["", SUN, `0-${SUN}&key=0-${SUN}`, `0-${SUN}&x=1`]) {
+            assertError(await board(manual, "a", key), 400);
+        }
+    });
+
+    await check("create refuses a plan that cannot be played", async () => {
+        const fresh = newGame({ setup: manual.setup, plan: manual.plan });
+        const unknown = { ...day(SUN), stopIds: ["no-such-stop"] };
+        for (const [status, change] of [
+            [400, { plan: { days: [day(MON)] } }],
+            [400, { plan: { days: [day(SUN), day("2027-06-01")] } }],
+            [400, { plan: { days: [day(SUN), day(SUN, 0, 60)] } }],
+            [400, { plan: { days: [day(SUN)], suggestion } }],
+            [400, { plan: { days: [unknown], suggestion } }],
+            [409, { setup: { ...fresh.setup, feedVersion: "old-feed" } }],
+        ]) {
+            const body = { ...fresh, ...change };
+            assertError(await call("POST", "/api/games", { body }), status);
+        }
+        assertError(await get(fresh, "a"), 404);
+    });
+
+    await check(
+        "only one of several simultaneous date edits wins",
+        async () => {
+            const before = await view(manual, "a");
+            const { plan } = before;
+            const edits = [0, 1, 2, 3].map((i) =>
+                command("save-day", 0, saveDay(plan, day(SUN, 610 + i), SUN)),
+            );
+            const team = (i) => (i % 2 ? "b" : "a");
+            const responses = await Promise.all(
+                edits.map((edit, i) => send(manual, team(i), edit)),
+            );
+            const won = snapshotOf(winners(responses)).view;
+            const winner = responses.findIndex((r) => r.status === 200);
+            const sunday = { ...day(SUN, 610 + winner), key: `1-${SUN}` };
+            assert.deepEqual(won.plan, {
+                ...plan,
+                version: 1,
+                days: [{ ...plan.days[0], ...sunday }, plan.days[1]],
+                current: { ...plan.current, ...sunday },
+            });
+            assert.equal(won.revision, before.revision);
+
+            const repeat = await send(manual, team(winner), edits[winner]);
+            assert.deepEqual(snapshotOf(repeat).view.plan, won.plan);
+            const reused = { ...edits[winner], day: day(TUE) };
+            assertError(await send(manual, team(winner), reused), 409);
+
+            assertError(await board(manual, "a", `0-${SUN}`), 409);
+            assert.equal((await board(manual, "a", `0-${MON}`)).status, 200);
+            const current = startOn(won.plan, SUN);
+            for (const fields of [
+                startOn(plan, SUN),
+                startOn(plan, MON),
+                { ...startOn(plan, SUN), expectedPlanVersion: 1 },
+                { ...current, expectedPlanVersion: undefined },
+                { ...current, dayKey: undefined },
+            ]) {
+                assertError(await act(manual, "a", "start", 0, fields), 409);
+            }
+            assert.equal((await view(manual, "a")).phase, "lobby");
+        },
+    );
+
+    await check("a poll notices a date edit on its own", async () => {
+        const { plan, revision } = await view(manual, "b");
+        const query = `?since=${revision}&phase=lobby`;
+        const same = await get(manual, "b", `${query}&plan=${plan.version}`);
+        assert.equal(api.pollSchema.parse(same.json).unchanged, true);
+        const changed = snapshotOf(await get(manual, "b", `${query}&plan=0`));
+        assert.deepEqual(changed.view.plan, plan);
+        assert.equal(changed.view.revision, revision);
+        const older = await get(manual, "b", query);
+        assert.equal(older.json.unchanged, true);
+        for (const bad of [
+            `${query}&plan=`,
+            `${query}&plan=01`,
+            `${query}&plan=0&plan=0`,
+            `${query}&key=0`,
+            "?plan=0",
+            `?since=${revision}&plan=0`,
+        ]) {
+            assertError(await get(manual, "b", bad), 400);
+        }
+    });
+
+    await check("a later day uses every line the host chose", async () => {
+        const { plan } = await view(later, "a");
+        const add = command("save-day", 0, saveDay(plan, day(MON)));
+        const added = await send(later, "a", add);
+        const monday = snapshotOf(added).view.plan.days[1];
+        assert.equal(monday.count, EVERY_STOP[MON]);
+        const response = await board(later, "b", monday.key);
+        assert.deepEqual(response.json, boardOn(later.setup, MON));
+        story.add = add;
+    });
+
+    await check("a date edit must fit its date and the schedule", async () => {
+        const { plan } = await view(picked, "a");
+        const monday = saveDay(plan, pickedDay(MON));
+        const bytes = JSON.stringify(command("save-day", 0, monday)).length;
+        assert.ok(bytes > 4000 && bytes < MAX_COMMAND_BYTES);
+        const stopIds = picks[SUN];
+        for (const [status, change] of [
+            [400, { day: day(MON) }],
+            [400, { day: { ...day(MON), stopIds } }],
+            [400, { day: { ...monday.day, date: "2027-06-01" } }],
+            [409, { feedVersion: "old-feed" }],
+            [409, { expectedPlanVersion: 1 }],
+            [409, { day: pickedDay(SUN) }],
+            [409, { replaces: TUE }],
+        ]) {
+            const fields = { ...monday, ...change };
+            const response = await act(picked, "b", "save-day", 0, fields);
+            assertError(response, status);
+        }
+        assert.deepEqual((await view(picked, "b")).plan, plan);
+        const missing = removeDay(plan, MON);
+        for (const [game, fields] of [
+            [picked, missing],
+            [undated, missing],
+        ]) {
+            assertError(await act(game, "b", "remove-day", 0, fields), 409);
+        }
+        assertError(await act(undated, "a", "save-day", 0, monday), 409);
+        assertError(
+            await act(undated, "a", "start", 0, startOn(plan, SAT)),
+            409,
+        );
+    });
+
+    await check(
+        "a started day keeps its board when it is removed",
+        async () => {
+            const { plan } = await view(picked, "a");
+            const sunday = plan.days[1];
+            const start = command("start", 0, startOn(plan, SUN));
+            assertError(await send(picked, "b", start), 409);
+            const started = snapshotOf(await send(picked, "a", start)).view;
+            assert.deepEqual(started.plan.current, sunday);
+            await expectListed(call, [[picked, "playing"]]);
+            const pinned = await board(picked, "a", sunday.key);
+            assert.deepEqual(new Set(idsOf(pinned.json)), new Set(picks[SUN]));
+
+            const { revision, deadline } = started;
+            const remove = command(
+                "remove-day",
+                revision,
+                removeDay(started.plan, SUN),
+            );
+            const removed = snapshotOf(await send(picked, "b", remove)).view;
+            assert.deepEqual(removed.plan.days, [plan.days[0]]);
+            assert.deepEqual(removed.plan.current, sunday);
+            assert.equal(removed.revision, revision);
+            assert.equal(removed.deadline, deadline);
+            for (const path of ["/board", `/board?key=${sunday.key}`]) {
+                assert.equal((await get(picked, "b", path)).text, pinned.text);
+            }
+            const retried = snapshotOf(await send(picked, "a", start)).view;
+            assert.equal(retried.deadline, deadline);
+            Object.assign(story, { sunday, remove });
+
+            const lock = (stationId) =>
+                act(picked, "a", "lock", revision, { stationId });
+            assertError(await lock(satOnly), 409);
+            const before = await view(picked, "b");
+            const locked = snapshotOf(await lock(sunOnly)).view;
+            assert.equal(locked.lock.stationId, sunOnly);
+            const hidden = await get(picked, "b");
+            assertNoStation(hidden, sunOnly);
+            sameView(snapshotOf(hidden), { ...hidden.json, view: before });
+
+            const monday = saveDay(locked.plan, pickedDay(MON));
+            const added = snapshotOf(
+                await act(picked, "a", "save-day", locked.revision, monday),
+            ).view;
+            assert.equal(added.revision, locked.revision);
+            assert.deepEqual(added.plan.current, sunday);
+            const poll = await get(
+                picked,
+                "b",
+                `?since=${before.revision}&phase=hiding&plan=${before.plan.version}`,
+            );
+            const replay = await send(picked, "b", remove);
+            for (const response of [poll, replay]) {
+                assertNoStation(response, sunOnly);
+                const seen = snapshotOf(response).view;
+                assert.equal(seen.revision, before.revision);
+                assert.deepEqual(seen.plan, added.plan);
+            }
+        },
+    );
+
+    return story;
+}
+
+async function finishDatedGames(call, story) {
+    const { picked, sunday, sunOnly } = story;
+    const { get, view, board, act } = datedClient(call);
+
+    await check("a swap releases the day the last round used", async () => {
+        const seeking = await view(picked, "b");
+        assert.equal(seeking.phase, "seeking");
+        const { revision, plan } = snapshotOf(
+            await act(picked, "b", "finish", seeking.revision),
+        ).view;
+        assert.deepEqual(plan.current, sunday);
+        assert.equal((await board(picked, "a", sunday.key)).status, 200);
+
+        const response = await act(picked, "a", "swap", revision);
+        assertNoStation(response, sunOnly);
+        const swapped = snapshotOf(response).view;
+        assert.equal(swapped.role, "seeker");
+        assert.deepEqual(
+            swapped.plan.days.map((planned) => planned.date),
+            [SAT, MON],
+        );
+        assert.deepEqual(swapped.plan.current, swapped.plan.days[0]);
+        assertError(await board(picked, "a", sunday.key), 409);
+        const current = await get(picked, "b", "/board");
+        assert.equal(current.json.setup.date, SAT);
+        await expectListed(call, [[picked, "between"]]);
+        story.swapped = swapped;
+    });
+}
+
+function ageSchedule({ later }) {
+    editGame(later, (database) => {
+        for (const [table, column] of [
+            ["game", "state"],
+            ["receipts", "signature"],
+            ["day_boards", "json"],
+        ]) {
+            database
+                .prepare(
+                    `UPDATE ${table} SET ${column} = replace(${column}, ?, ?)`,
+                )
+                .run(catalog.feedVersion, EARLIER_FEED);
+        }
+    });
+}
+
+async function reopenDatedGames(call, story) {
+    const { picked, later, pickedDay, add, remove, swapped } = story;
+    const { view, board, act, send } = datedClient(call);
+
+    await check(
+        "planned days, boards and edits survive a restart",
+        async () => {
+            const reopened = await view(picked, "a");
+            sameView({ view: reopened }, { view: swapped });
+            for (const { key, date, count } of reopened.plan.days) {
+                const response = await board(picked, "a", key);
+                assert.equal(response.json.setup.date, date);
+                assert.equal(response.json.stops.length, count);
+            }
+            const replay = snapshotOf(await send(picked, "b", remove)).view;
+            assert.deepEqual(replay.plan, swapped.plan);
+            const monday = startOn(swapped.plan, MON);
+            const started = await act(
+                picked,
+                "b",
+                "start",
+                swapped.revision,
+                monday,
+            );
+            assert.equal(snapshotOf(started).view.role, "hider");
+            const stationId = pickedDay(MON).stopIds.at(-1);
+            const { revision } = started.json.view;
+            const locked = await act(picked, "b", "lock", revision, {
+                stationId,
+            });
+            assert.equal(locked.json.view.lock.stationId, stationId);
+            await expectListed(call, [[picked, "playing"]]);
+        },
+    );
+
+    await check(
+        "a newer schedule changes only the days saved on it",
+        async () => {
+            const { plan } = await view(later, "a");
+            assert.equal(plan.template.feedVersion, EARLIER_FEED);
+            const read = () =>
+                Promise.all(plan.days.map(({ key }) => board(later, "a", key)));
+            const boards = await read();
+            const fields = saveDay(plan, day(TUE));
+            const sent = { ...add, feedVersion: EARLIER_FEED };
+            const replay = snapshotOf(await send(later, "a", sent)).view;
+            assert.deepEqual(replay.plan, plan);
+            const stale = { ...fields, feedVersion: EARLIER_FEED };
+            assertError(await act(later, "a", "save-day", 0, stale), 409);
+            const saved = snapshotOf(
+                await act(later, "a", "save-day", 0, fields),
+            ).view.plan;
+            assert.deepEqual(saved.days.slice(0, 2), plan.days);
+            const added = await board(later, "b", saved.days[2].key);
+            assert.equal(added.json.feedVersion, catalog.feedVersion);
+            for (const [i, response] of (await read()).entries()) {
+                assert.equal(response.text, boards[i].text);
+                assert.equal(response.json.feedVersion, EARLIER_FEED);
+            }
+        },
+    );
+}
+
+const SLOW_SCHEDULE = `
+import worker, { Game, GameDirectory } from "./worker/index";
+
+class SlowGame extends Game {
+    constructor(ctx, env) {
+        const fetch = async (...args) => {
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            return env.ASSETS.fetch(...args);
+        };
+        super(ctx, { ...env, ASSETS: { fetch } });
+    }
+}
+
+export { GameDirectory, SlowGame as Game };
+export default worker;
+`;
+
+async function startSlowWorker() {
+    const project = join(scratch, "slow");
+    mkdirSync(join(project, "scripts"), { recursive: true });
+    for (const name of ["dist-live", "node_modules", "src", "worker"]) {
+        symlinkSync(join(ROOT, name), join(project, name));
+    }
+    const config = readFileSync(join(ROOT, "wrangler.jsonc"), "utf8");
+    const main = config.replace("worker/index.ts", "slow.mjs");
+    assert.notEqual(main, config);
+    writeFileSync(join(project, "wrangler.jsonc"), main);
+    writeFileSync(join(project, "slow.mjs"), SLOW_SCHEDULE);
+    const launcher = join(project, "scripts/live-test-server.mjs");
+    copyFileSync(join(ROOT, "scripts/live-test-server.mjs"), launcher);
+    const { startWorker: start } = await import(pathToFileURL(launcher).href);
+    return start(project);
+}
+
+async function raceSlowSchedule() {
+    const slow = await startSlowWorker();
+    try {
+        const call = client(slow.base);
+        const { view, board, act, send } = datedClient(call);
+        const open = async () => {
+            const plan = { days: [day(setup.date)] };
+            const game = newGame({ plan });
+            const made = await call("POST", "/api/games", { body: game });
+            assert.equal(made.status, 201, made.text);
+            return { game, plan: (await view(game, "a")).plan };
+        };
+
+        await check("a start survives an edit that began first", async () => {
+            const { game, plan } = await open();
+            const edit = act(game, "b", "save-day", 0, saveDay(plan, day(SUN)));
+            await sleep(50);
+            const fields = startOn(plan, setup.date);
+            const start = await act(game, "a", "start", 0, fields);
+            assert.equal(snapshotOf(start).view.phase, "hiding");
+            assertError(await edit, 409);
+            const after = await view(game, "a");
+            assert.equal(after.phase, "hiding");
+            assert.deepEqual(after.plan, plan);
+        });
+
+        await check("overlapping date edits apply once", async () => {
+            const { game, plan } = await open();
+            const add = command("save-day", 0, saveDay(plan, day(SUN)));
+            const other = command("save-day", 0, saveDay(plan, day(MON)));
+            const [first, repeat, rival] = await Promise.all([
+                send(game, "a", add),
+                send(game, "a", add),
+                send(game, "b", other),
+            ]);
+            assert.equal(first.status, repeat.status);
+            winners([first, rival]);
+            const { plan: saved } = await view(game, "b");
+            const date = first.status === 200 ? SUN : MON;
+            assert.equal(saved.version, 1);
+            assert.deepEqual(
+                saved.days.map((planned) => planned.date),
+                [setup.date, date],
+            );
+
+            const late = act(
+                game,
+                "a",
+                "save-day",
+                0,
+                saveDay(saved, day(TUE)),
+            );
+            await sleep(50);
+            const fields = removeDay(saved, date);
+            const removed = await act(game, "b", "remove-day", 0, fields);
+            assert.deepEqual(snapshotOf(removed).view.plan.days, plan.days);
+            assertError(await late, 409);
+            assertError(await board(game, "a", `2-${TUE}`), 409);
+        });
+    } finally {
+        await slow.stop();
+    }
+}
+
 let worker;
 let failed = false;
+let races;
 try {
+    races = raceSlowSchedule();
+    races.catch(() => {});
     worker = await startWorker(scratch);
     let call = client(worker.base);
     const visible = await openDirectory(call);
@@ -1230,14 +1799,19 @@ try {
     worker = await startWorker(scratch);
     call = client(worker.base);
     const listed = await playListedGames(call, visible, refused);
+    const planned = await openDatedGames(call);
     const context = await firstRun(call);
     await finishListedGames(call, listed);
+    await races;
+    await finishDatedGames(call, planned);
     await worker.stop();
     rewriteListings(listed);
+    ageSchedule(planned);
     worker = await startWorker(scratch);
     call = client(worker.base);
     await secondRun(call, context);
     await reopenListedGames(call, listed);
+    await reopenDatedGames(call, planned);
     await worker.stop();
     await checkClosedDirectory(listed);
     console.log(`all ${passed} checks passed`);
@@ -1247,6 +1821,7 @@ try {
     if (worker) console.error(`wrangler output:\n${worker.log().slice(-4000)}`);
 } finally {
     await worker?.stop();
+    await races?.catch(() => {});
     rmSync(scratch, { recursive: true, force: true });
 }
 process.exitCode = failed ? 1 : 0;

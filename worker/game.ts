@@ -2,11 +2,19 @@ import { DurableObject } from "cloudflare:workers";
 
 import { photoId, type PollResult, type Snapshot } from "@/live/api";
 import {
+    type Board,
     createBoard,
+    type Issue,
     type IssueCode,
     parseBoard,
     type Setup,
 } from "@/live/board";
+import {
+    createDayBoard,
+    createPlan,
+    type GamePlan,
+    type PlanInput,
+} from "@/live/plan";
 import type { Command, Phase, TeamId } from "@/live/protocol";
 import {
     checkDuplicate,
@@ -74,6 +82,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     auth TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS day_boards (key TEXT PRIMARY KEY, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS listing (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     listing_id TEXT NOT NULL,
@@ -129,6 +138,7 @@ type CreateInput = {
     fingerprint: string;
     digests: Record<TeamId, string>;
     setup: Setup;
+    plan?: PlanInput;
     listing?: { id: string; name: string };
 };
 
@@ -138,9 +148,12 @@ type CommandInput =
     | { command: Command; photo?: undefined }
     | { command: Extract<Command, { type: "answer" }>; photo: Photo };
 
-export type Poll = { since: number; phase: Phase };
+export type Poll = { since: number; phase: Phase; plan?: number };
 
 const otherTeam = (team: TeamId): TeamId => (team === "a" ? "b" : "a");
+
+const issueFailure = (issues: readonly Issue[]): Failure =>
+    ISSUE_FAILURES[issues[0]?.code ?? "invalidSetup"];
 
 const parseState = (game: GameRow): GameState =>
     gameStateSchema.parse(JSON.parse(game.state));
@@ -170,7 +183,7 @@ function deadlineAhead(
 export class Game extends DurableObject<Env> {
     readonly #sql: SqlStorage;
     readonly #push: Promise<PushConfig | null>;
-    #rules: RoundRules | undefined;
+    #rules: { key: string | undefined; rules: RoundRules } | undefined;
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
@@ -184,6 +197,7 @@ export class Game extends DurableObject<Env> {
         fingerprint,
         digests,
         setup,
+        plan,
         listing,
     }: CreateInput): Promise<Outcome<"created" | "replayed">> {
         const push = await this.#push;
@@ -191,14 +205,14 @@ export class Game extends DurableObject<Env> {
         if (prior) return prior;
         const catalog = await this.#catalog();
         if (!catalog) return fail("schedule-unavailable");
-        const result = createBoard(catalog, setup);
-        if (!result.ok) {
-            const code = result.issues[0]?.code ?? "invalidSetup";
-            return fail(ISSUE_FAILURES[code]);
-        }
+        const result = plan
+            ? createPlan(catalog, setup, plan)
+            : createBoard(catalog, setup);
+        if (!result.ok) return fail(issueFailure(result.issues));
         const state: GameState = {
             ...createGame(),
             ...(listing && { publicName: listing.name }),
+            ...("plan" in result && { plan: result.plan }),
         };
         const now = Date.now();
         const game: GameRow = {
@@ -223,10 +237,16 @@ export class Game extends DurableObject<Env> {
                 game.noticed_round,
                 game.state,
             );
-            this.#sql.exec(
-                "INSERT INTO board (singleton, json) VALUES (1, ?)",
-                JSON.stringify(result.board),
-            );
+            if ("plan" in result) {
+                for (const [key, board] of result.boards) {
+                    this.#saveDayBoard(key, board);
+                }
+            } else {
+                this.#sql.exec(
+                    "INSERT INTO board (singleton, json) VALUES (1, ?)",
+                    JSON.stringify(result.board),
+                );
+            }
             if (listing) {
                 this.#sql.exec(
                     `INSERT INTO listing (singleton, listing_id, delivered, attempts, retry_at)
@@ -243,13 +263,13 @@ export class Game extends DurableObject<Env> {
         return outcome;
     }
 
-    async board(digest: string): Promise<Outcome<string>> {
+    async board(digest: string, key?: string): Promise<Outcome<string>> {
         const access = await this.#access(digest);
         if (!access.ok) return access;
-        return ok(
-            this.#sql.exec<{ json: string }>("SELECT json FROM board").one()
-                .json,
-        );
+        const { plan } = access.value.state;
+        if (key !== undefined && !plan) return fail("no-plan");
+        const json = this.#boardJson(key ?? plan?.current.key);
+        return json === undefined ? fail("stale-plan") : ok(json);
     }
 
     async snapshot(digest: string, poll?: Poll): Promise<Outcome<PollResult>> {
@@ -261,7 +281,8 @@ export class Game extends DurableObject<Env> {
         if (
             poll &&
             poll.since === visibleRevision(state, team) &&
-            poll.phase === phaseAt(state, now)
+            poll.phase === phaseAt(state, now) &&
+            (poll.plan === undefined || poll.plan === state.plan?.version)
         ) {
             return ok({ unchanged: true, serverNow: now });
         }
@@ -274,6 +295,24 @@ export class Game extends DurableObject<Env> {
     ): Promise<Outcome<Snapshot>> {
         const push = await this.#push;
         const access = await this.#access(digest);
+        if (!access.ok) return access;
+        const { plan } = access.value.state;
+        const { command } = input;
+        const result = this.#apply(digest, input, push);
+        const needsBoard = !result.ok && result.failure === "unchecked-day";
+        if (!needsBoard || !plan || command.type !== "save-day") return result;
+        const dayBoard = await this.#prepareDay(plan, command);
+        return this.#apply(digest, input, push, dayBoard);
+    }
+
+    /** Stays synchronous so that no other command can land between reading the game and saving it. */
+    #apply(
+        digest: string,
+        input: CommandInput,
+        push: PushConfig | null,
+        dayBoard?: Outcome<Board>,
+    ): Outcome<Snapshot> {
+        const access = this.#read(digest);
         if (!access.ok) return access;
         const { team, state } = access.value;
         const { command } = input;
@@ -299,14 +338,20 @@ export class Game extends DurableObject<Env> {
                 : fail("command-id-reused");
         }
 
+        const board = dayBoard?.ok ? dayBoard.value : undefined;
         const decision = decide({
-            rules: this.#roundRules(),
+            rules: { ...this.#roundRules(state), dayBoard: board },
             state,
             team,
             command,
             now,
         });
-        if (!decision.ok) return fail(decision.reason);
+        if (!decision.ok) {
+            const { reason } = decision;
+            return reason === "unchecked-day" && dayBoard?.ok === false
+                ? dayBoard
+                : fail(reason);
+        }
         const next = decision.state;
 
         this.ctx.storage.transactionSync(() => {
@@ -326,6 +371,9 @@ export class Game extends DurableObject<Env> {
                     input.photo.jpeg,
                 );
             }
+            if (next.plan && next.plan !== state.plan) {
+                this.#keepDayBoards(next.plan, board);
+            }
             if (
                 next.publicName !== undefined &&
                 publicStatus(next).sequence !== publicStatus(state).sequence
@@ -342,7 +390,7 @@ export class Game extends DurableObject<Env> {
         } else if (command.type === "answer") {
             this.#notify(push, otherTeam(next.hidingTeam), "answer");
         }
-        await this.#runDue(push, now);
+        this.ctx.waitUntil(this.#runDue(push, now));
         return ok(this.#snapshot(next, team, now, push));
     }
 
@@ -519,13 +567,16 @@ export class Game extends DurableObject<Env> {
 
     async #access(digest: string): Promise<Outcome<Access>> {
         const game = this.#game();
+        if (game && Date.now() >= game.expires_at) await this.#expire();
+        return this.#read(digest);
+    }
+
+    #read(digest: string): Outcome<Access> {
+        const game = this.#game();
         if (!game) {
             return fail(this.#tombstoned() ? "game-expired" : "game-not-found");
         }
-        if (Date.now() >= game.expires_at) {
-            await this.#expire();
-            return fail("game-expired");
-        }
+        if (Date.now() >= game.expires_at) return fail("game-expired");
         const team =
             digest === game.team_a ? "a" : digest === game.team_b ? "b" : null;
         if (!team) return fail("forbidden");
@@ -552,18 +603,63 @@ export class Game extends DurableObject<Env> {
         }
     }
 
-    #roundRules(): RoundRules {
-        if (!this.#rules) {
-            const { json } = this.#sql
-                .exec<{ json: string }>("SELECT json FROM board")
-                .one();
+    async #prepareDay(
+        { template, suggestion }: GamePlan,
+        { day, feedVersion }: Extract<Command, { type: "save-day" }>,
+    ): Promise<Outcome<Board>> {
+        const catalog = await this.#catalog();
+        if (!catalog) return fail("schedule-unavailable");
+        if (feedVersion !== catalog.feedVersion) return fail("stale-schedule");
+        const result = createDayBoard(catalog, template, day, suggestion);
+        return result.ok ? ok(result.board) : fail(issueFailure(result.issues));
+    }
+
+    #saveDayBoard(key: string, board: Board): void {
+        this.#sql.exec(
+            "INSERT INTO day_boards (key, json) VALUES (?, ?)",
+            key,
+            JSON.stringify(board),
+        );
+    }
+
+    #keepDayBoards({ days, current }: GamePlan, saved?: Board): void {
+        const added = days.find((day) => day.date === saved?.setup.date);
+        if (added && saved) this.#saveDayBoard(added.key, saved);
+        this.#sql.exec(
+            "DELETE FROM day_boards WHERE key NOT IN (SELECT value FROM json_each(?))",
+            JSON.stringify([current, ...days].map((day) => day.key)),
+        );
+    }
+
+    /** An undated game has one board and no key. */
+    #boardJson(key: string | undefined): string | undefined {
+        const rows =
+            key === undefined
+                ? this.#sql.exec<{ json: string }>("SELECT json FROM board")
+                : this.#sql.exec<{ json: string }>(
+                      "SELECT json FROM day_boards WHERE key = ?",
+                      key,
+                  );
+        return rows.toArray()[0]?.json;
+    }
+
+    #roundRules({ plan }: GameState): RoundRules {
+        const key = plan?.current.key;
+        if (!this.#rules || this.#rules.key !== key) {
+            const json = this.#boardJson(key);
+            if (json === undefined) throw new Error("The board is missing");
             const board = parseBoard(JSON.parse(json));
             this.#rules = {
-                hidingMinutes: board.setup.hidingMinutes,
-                eligibleStopIds: new Set(board.stops.map((stop) => stop.id)),
+                key,
+                rules: {
+                    hidingMinutes: board.setup.hidingMinutes,
+                    eligibleStopIds: new Set(
+                        board.stops.map((stop) => stop.id),
+                    ),
+                },
             };
         }
-        return this.#rules;
+        return this.#rules.rules;
     }
 
     #snapshot(
