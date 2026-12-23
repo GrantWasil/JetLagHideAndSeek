@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { createClient, ending, TIMEOUT_MS } from "@/live/client";
+import type { Action } from "@/live/api";
+import { createClient, ending, type Result, TIMEOUT_MS } from "@/live/client";
 
-import { board, FakeServer, invites } from "./live-session-fixtures";
+import { board, FakeServer, GAME_ID, invites } from "./live-session-fixtures";
 
 type Reply = { status?: number; body?: unknown; text?: string; type?: string };
 
@@ -143,23 +144,60 @@ describe("responses", () => {
         setup: board.setup,
     };
 
-    test.each([
-        [408, { text: "", type: "text/html" }],
-        [425, { text: "Too early", type: "text/plain" }],
-        [429, { text: "<html>Slow down</html>", type: "text/html" }],
-        [429, { body: { error: "Too many requests." } }],
-        [403, { text: "<html>Checking you</html>", type: "text/html" }],
-        [413, { body: { message: "Too large" } }],
-    ])(
-        "a %i the game didn't write leaves a creation unanswered",
-        async (status, reply) => {
+    const start: Action = {
+        command: { type: "start", id: GAME_ID, expectedRevision: 0 },
+    };
+    const requests: [string, () => Promise<Result<unknown>>][] = [
+        ["snapshot", () => api.snapshot(invites.a)],
+        ["board", () => api.board(invites.a)],
+        ["command", () => api.command(invites.a, start)],
+        ["photo", () => api.photo(invites.a, "1-1")],
+        ["subscribe", () => api.subscribe(invites.a, GAME_ID, {})],
+        ["unsubscribe", () => api.unsubscribe(invites.a, GAME_ID)],
+        ["create", () => api.create(request)],
+    ];
+
+    describe.each(requests)("%s", (_, ask) => {
+        test.each([
+            [401, { text: "<html>Sign in</html>", type: "text/html" }],
+            [403, { text: "<html>Checking you</html>", type: "text/html" }],
+            [404, { text: "<html>Not here</html>", type: "text/html" }],
+            [404, { text: "" }],
+            [404, { body: { error: { message: "Not found" } } }],
+            [408, { text: "", type: "text/html" }],
+            [409, { text: "<html>Conflict</html>", type: "text/html" }],
+            [410, { text: "Gone", type: "text/plain" }],
+            [403, { body: { error: "Forbidden", code: 1020 } }],
+            [413, { body: { message: "Too large" } }],
+            [425, { text: "Too early", type: "text/plain" }],
+            [429, { text: "<html>Slow down</html>", type: "text/html" }],
+            [429, { body: { error: "Too many requests." } }],
+        ])("a %i the game didn't write is no answer", async (status, reply) => {
             serve({ status, ...reply });
-            expect(await api.create(request)).toEqual({
+            const result = await ask();
+            expect(result).toEqual({
                 ok: false,
                 failure: { kind: "server", status },
             });
-        },
-    );
+            expect(!result.ok && ending(result.failure)).toBeNull();
+        });
+
+        test.each([
+            [401, "Open the game with a team invite.", 401],
+            [403, "This invite does not belong to this game.", 403],
+            [404, "This game does not exist.", 404],
+            [409, "The planned dates changed.", null],
+            [410, "This game has expired.", 410],
+        ])("the game's own %i is a refusal", async (status, error, end) => {
+            serve({ status, body: { error } });
+            const result = await ask();
+            expect(result).toEqual({
+                ok: false,
+                failure: { kind: "rejected", status, message: error },
+            });
+            expect(!result.ok && ending(result.failure)).toBe(end);
+        });
+    });
 
     test.each([
         [400, "Choose a date the transit schedule covers."],
@@ -188,26 +226,21 @@ describe("responses", () => {
         });
     });
 
-    test("odd error bodies fall back to plain wording", async () => {
-        serve({
-            status: 404,
-            text: "<html>Not here</html>",
-            type: "text/html",
-        });
-        expect(await api.snapshot(invites.a)).toEqual({
-            ok: false,
-            failure: {
-                kind: "rejected",
-                status: 404,
-                message: "This game does not exist.",
-            },
-        });
+    test("an overlong message falls back to plain wording", async () => {
         serve({ status: 409, body: { error: "x".repeat(500) } });
         expect(await api.snapshot(invites.a)).toMatchObject({
             failure: {
                 message:
                     "The game changed. Check the latest state and try again.",
             },
+        });
+    });
+
+    test("a server error is never a refusal", async () => {
+        serve({ status: 503, body: { error: "Try again later." } });
+        expect(await api.snapshot(invites.a)).toEqual({
+            ok: false,
+            failure: { kind: "server", status: 503 },
         });
         serve({ status: 502, text: "Bad gateway", type: "text/plain" });
         expect(await api.snapshot(invites.a)).toEqual({

@@ -1,9 +1,10 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Action } from "@/live/api";
+import { createClient } from "@/live/client";
 import { noticeBetween } from "@/live/play/notices";
 import type { Command, TeamId } from "@/live/protocol";
-import type { GameSession, SessionState } from "@/live/session";
+import { GameSession, type SessionState } from "@/live/session";
 
 import {
     board,
@@ -406,4 +407,137 @@ describe("commands", () => {
         });
         expect(env.api.pending("command")).toHaveLength(0);
     });
+});
+
+describe("a proxy in front of the game", () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    const page = (status: number) => () =>
+        new Response("<html>Temporary interruption</html>", {
+            status,
+            headers: { "Content-Type": "text/html" },
+        });
+    const refusal = (status: number) => () =>
+        Response.json({ error: "The game said no." }, { status });
+
+    /** A phone on the real client. `replies` go first; null lets the game answer. */
+    function online() {
+        const server = new FakeServer();
+        const env = new FakeEnvironment(server);
+        const replies: ((() => Response) | null)[] = [];
+        const sent: Action[] = [];
+        const paths: string[] = [];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (url: string, init: RequestInit) => {
+                const path = url.replace(/^\/api\/games\/[^/?]+/, "");
+                paths.push(path);
+                const action =
+                    init.method === "POST"
+                        ? (JSON.parse(String(init.body)) as Action)
+                        : null;
+                if (action) sent.push(action);
+                const reply = replies.shift();
+                if (reply) return reply();
+                if (path.startsWith("/board")) return Response.json(board);
+                if (!action) return Response.json(server.snapshot("a"));
+                const result = server.command("a", action);
+                if (!result.ok) throw new Error("The game refused");
+                return Response.json(result.value);
+            }),
+        );
+        const session = new GameSession(invites.a, {
+            api: createClient(),
+            monotonic: env.monotonic,
+            setTimer: env.setTimer,
+            visible: env.visible,
+        });
+        const until = (stage: SessionState["stage"], link?: string) =>
+            vi.waitFor(() => {
+                const state = session.getState();
+                expect(state.stage).toBe(stage);
+                if (state.stage !== "ended" && link) {
+                    expect(state.link).toBe(link);
+                }
+            });
+        const poll = () => env.advance(env.nextTimer() ?? 0);
+        return { env, session, replies, sent, paths, until, poll };
+    }
+
+    test.each([401, 403, 404, 410])(
+        "a %i page leaves the game open until the connection returns",
+        async (status) => {
+            const { session, replies, until, poll } = online();
+            replies.push(page(status));
+            session.start();
+            await until("joining", "unreachable");
+            await poll();
+            await until("ready", "online");
+            replies.push(page(status));
+            await poll();
+            await until("ready", "unreachable");
+            await poll();
+            await until("ready", "online");
+        },
+    );
+
+    test.each([401, 403, 404, 409, 410])(
+        "a %i page in place of the board is asked for again later",
+        async (status) => {
+            const { session, replies, paths, until, poll } = online();
+            replies.push(null, page(status));
+            session.start();
+            await until("joining", "unreachable");
+            expect(paths).toHaveLength(2);
+            await poll();
+            await until("ready", "online");
+        },
+    );
+
+    test.each([401, 403, 404, 410])(
+        "the game's own %i still ends it",
+        async (status) => {
+            const { env, session, replies, until, poll } = online();
+            session.start();
+            await until("ready", "online");
+            replies.push(refusal(status));
+            await poll();
+            await until("ended");
+            expect(session.getState()).toMatchObject({ status });
+            expect(env.nextTimer()).toBeNull();
+        },
+    );
+
+    test("the game's own 409 for a board gets the latest one at once", async () => {
+        const { env, session, replies, paths, until } = online();
+        replies.push(null, refusal(409));
+        session.start();
+        await until("ready", "online");
+        expect(paths.filter((p) => p.startsWith("/board"))).toHaveLength(2);
+        expect(env.time).toBe(0);
+    });
+
+    test.each([403, 404, 409])(
+        "a %i page on an action waits for the player to try again",
+        async (status) => {
+            const { session, replies, sent, until, poll } = online();
+            session.start();
+            await until("ready", "online");
+            const start = action(session, { type: "start" });
+            replies.push(page(status));
+            expect(await session.send(start)).toEqual({
+                kind: "retry",
+                message:
+                    "We couldn't confirm that it went through. Trying again won't repeat it.",
+            });
+            await poll();
+            await until("ready", "online");
+            expect(sent).toEqual([start]);
+            expect(await session.send(start)).toEqual({ kind: "done" });
+            expect(sent).toEqual([start, start]);
+            expect(ready(session).snapshot.view.phase).toBe("hiding");
+        },
+    );
 });
