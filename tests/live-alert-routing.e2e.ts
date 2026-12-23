@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
-import { setTimeout as sleep } from "node:timers/promises";
 
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import {
+    type BrowserContext,
+    expect,
+    type Page,
+    type Request,
+    test,
+} from "@playwright/test";
 
 import type { Invite } from "@/live/api";
 import { starterSetup } from "@/live/board";
@@ -88,41 +93,54 @@ async function allowAlerts(context: BrowserContext, baseURL: string) {
     );
 }
 
+async function pageHandledAnswer(request: Request) {
+    const response = await request.response();
+    expect(await response!.finished()).toBeNull();
+    await request
+        .frame()
+        .page()
+        .evaluate(async () => {
+            for (let trip = 0; trip < 2; trip++) {
+                await (await fetch("/", { cache: "no-store" })).text();
+            }
+        });
+}
+
 async function alertServer(context: BrowserContext) {
     const saved = new Set<string>();
-    const holds = new Map<string, () => Promise<void>>();
+    const holds = new Map<string, (request: Request) => Promise<void>>();
     await context.route("**/api/games/*/subscriptions", async (route) => {
         const request = route.request();
         const token = request.headers().authorization.replace("Bearer ", "");
         const wait = holds.get(request.method());
         holds.delete(request.method());
         if (request.method() === "POST") {
-            await wait?.();
+            await wait?.(request);
             saved.add(token);
         } else {
             saved.delete(token);
-            await wait?.();
+            await wait?.(request);
         }
         await route.fulfill({ json: { ok: true } });
     });
     return {
         has: ({ token }: Invite) => saved.has(token),
         holdNext(method: "POST" | "DELETE") {
-            let sent = () => {};
+            let sent: (request: Request) => void = () => {};
             let release = () => {};
-            const reached = new Promise<void>((resolve) => (sent = resolve));
+            const reached = new Promise<Request>((resolve) => (sent = resolve));
             const released = new Promise<void>(
                 (resolve) => (release = resolve),
             );
-            holds.set(method, () => {
-                sent();
+            holds.set(method, (request) => {
+                sent(request);
                 return released;
             });
             return {
                 reached,
                 async finish() {
                     release();
-                    await sleep(300);
+                    await pageHandledAnswer(await reached);
                 },
             };
         },
