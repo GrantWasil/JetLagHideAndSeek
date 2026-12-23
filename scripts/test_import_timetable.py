@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 sys.dont_write_bytecode = True
 SCRIPT = pathlib.Path(__file__).with_name("import-timetable.py")
@@ -63,8 +64,8 @@ class TimetableTests(unittest.TestCase):
         self.assertEqual(
             files["service-WK.json"]["patterns"],
             [
-                [(13, 0, 0, 3, 300, 0, 4, 300, 0, 10, 300, 0), [28800]],
-                [(17, 0, 0, 22, 600, 0), [28800]],
+                [(13, 0, 0, 3, 300, 0, 4, 300, 0, 10, 300, 0), [28800], "7", None],
+                [(17, 0, 0, 22, 600, 0), [28800], "L", None],
             ],
         )
         self.assertEqual(files["service-WK.json"]["service"], "WK")
@@ -90,9 +91,40 @@ class TimetableTests(unittest.TestCase):
         self.assertEqual(
             files["service-WK.json"]["patterns"],
             [
-                [(1, 0, 30, 6, 300, 0), [29100]],
-                [(1, 0, 30, 6, 840, 0), [28800, 86130]],
-                [(1, 0, 120, 6, 840, 0), [28800]],
+                [(1, 0, 30, 6, 300, 0), [29100], "7", None],
+                [(1, 0, 30, 6, 840, 0), [28800, 86130], "7", None],
+                [(1, 0, 120, 6, 840, 0), [28800], "7", None],
+            ],
+        )
+
+    def test_keeps_lines_and_directions_apart_when_every_call_matches(self):
+        trips = {
+            "a": ("L", "1", "08:00:00", "08:10:00"),
+            "b": ("7", "1", "08:00:00", "08:10:00"),
+            "c": ("7", "0", "08:00:00", "08:10:00"),
+            "d": ("7", "", "08:00:00", "08:10:00"),
+            "e": ("7", "0", "09:00:00", "09:10:00"),
+        }
+        files = export(
+            {
+                **FEED,
+                "trips.txt": "route_id,service_id,trip_id,direction_id\n"
+                + "".join(f"{route},WK,{trip},{direction}\n" for trip, (route, direction, _, _) in trips.items()),
+                "stop_times.txt": HEADER
+                + "".join(
+                    f"{trip},{leave},{leave},B1,1,0,1\n{trip},{arrive},{arrive},B3,2,1,0\n"
+                    for trip, (_, _, leave, arrive) in trips.items()
+                ),
+            }
+        )
+        calls = (1, 0, 0, 6, 600, 0)
+        self.assertEqual(
+            files["service-WK.json"]["patterns"],
+            [
+                [calls, [28800], "7", None],
+                [calls, [28800, 32400], "7", 0],
+                [calls, [28800], "7", 1],
+                [calls, [28800], "L", 1],
             ],
         )
 
@@ -102,6 +134,9 @@ class TimetableTests(unittest.TestCase):
             "blank time": {"stop_times.txt": HEADER + row + "t1,,,P2,2,1,0\n"},
             "backwards": {"stop_times.txt": HEADER + row + "t1,07:59:59,08:01:00,P2,2,1,0\n"},
             "frequencies": {"frequencies.txt": "trip_id,start_time,end_time,headway_secs\n"},
+            "unknown direction": {
+                "trips.txt": "route_id,service_id,trip_id,direction_id\nL,WK,t1,2\nL,SU,t2,0\n7,WK,t3,0\n7,WK2,t4,0\n"
+            },
         }
         for label, change in cases.items():
             with self.subTest(label), self.assertRaises(rtd.FeedError):
@@ -114,6 +149,7 @@ class TimetableTests(unittest.TestCase):
             for change in (
                 {"source": {**catalog["source"], "sha256": "0" * 64}},
                 {"stops": catalog["stops"][1:]},
+                {"routes": catalog["routes"][1:]},
             ):
                 with self.assertRaises(rtd.FeedError):
                     import_timetable.import_timetable(feed, {**catalog, **change})
@@ -140,7 +176,7 @@ class TimetableTests(unittest.TestCase):
             self.assertNotIn("service-OLD.json", first)
             self.assertEqual(first["service-notes.json"], b'{"notes":"keep"}')
             self.assertIn("other.json", first)
-            self.assertEqual(json.loads(first["service-SU.json"])["patterns"], [[[23, 0, 0], [32400]]])
+            self.assertEqual(json.loads(first["service-SU.json"])["patterns"], [[[23, 0, 0], [32400], "L", None]])
             self.assertEqual(run_cli(feed, catalog, out).returncode, 0)
             self.assertEqual(contents(), first)
 
@@ -158,6 +194,28 @@ class TimetableTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             published = {path.name: path.read_bytes() for path in (LIVE / "times").iterdir()}
             self.assertEqual({path.name: path.read_bytes() for path in out.iterdir()}, published)
+
+    @unittest.skipUnless(os.environ.get("RTD_ZIP"), "set RTD_ZIP to check the published files")
+    def test_published_starts_belong_to_their_line_and_direction(self):
+        with zipfile.ZipFile(os.environ["RTD_ZIP"]) as archive:
+            feed = rtd.Feed(archive)
+            first_calls = {}
+            for _, row in feed.rows("stop_times.txt"):
+                call = (int(row["stop_sequence"]), row["arrival_time"])
+                first_calls[row["trip_id"]] = min(call, first_calls.get(row["trip_id"], call))
+            scheduled = {}
+            for _, row in feed.rows("trips.txt"):
+                direction = {"": None, "0": 0, "1": 1}[row["direction_id"]]
+                hours, minutes, seconds = map(int, first_calls[row["trip_id"]][1].split(":"))
+                scheduled.setdefault((row["service_id"], row["route_id"], direction), set()).add(
+                    hours * 3600 + minutes * 60 + seconds
+                )
+        published = {}
+        for path in (LIVE / "times").glob("service-*.json"):
+            file = json.loads(path.read_text("utf-8"))
+            for _, starts, route_id, direction in file["patterns"]:
+                published.setdefault((file["service"], route_id, direction), set()).update(starts)
+        self.assertEqual(published, scheduled)
 
 
 if __name__ == "__main__":

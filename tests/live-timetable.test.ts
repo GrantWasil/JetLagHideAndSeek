@@ -676,6 +676,46 @@ describe("the published RTD timetable", () => {
         },
     );
 
+    test("names a line and direction for every trip", async () => {
+        const { patterns } = await loadTimetable(catalog, {
+            ...SATURDAY,
+            serviceIds: catalog.services.map(({ id }) => id),
+        });
+        expect(new Set(patterns.map(({ routeId }) => routeId))).toEqual(
+            new Set(catalog.routeById.keys()),
+        );
+        expect(new Set(patterns.map(({ direction }) => direction))).toEqual(
+            new Set([0, 1]),
+        );
+    });
+
+    test("runs the W Line every 15 minutes each way at Decatur-Federal", async () => {
+        const { patterns, platforms } = await loadTimetable(catalog, SATURDAY);
+        const departures = (direction: 0 | 1) =>
+            patterns
+                .filter(
+                    (row) =>
+                        row.routeId === "103W" && row.direction === direction,
+                )
+                .flatMap((row) =>
+                    [...row.platforms].flatMap((platform, call) =>
+                        platforms[platform].stopId === "34232"
+                            ? [...row.starts].map(
+                                  (start) => start + row.departures[call],
+                              )
+                            : [],
+                    ),
+                )
+                .filter((time) => time >= at("10:00") && time < at("11:00"))
+                .sort((a, b) => a - b);
+        expect(departures(0)).toEqual(
+            ["10:09:30", "10:24:30", "10:39:30", "10:54:30"].map(at),
+        );
+        expect(departures(1)).toEqual(
+            ["10:03", "10:18", "10:33", "10:48"].map(at),
+        );
+    });
+
     test("ends every trip by 4 a.m. on the next date", () => {
         for (const { id } of catalog.services) {
             const { patterns }: { patterns: [number[], number[]][] } =
