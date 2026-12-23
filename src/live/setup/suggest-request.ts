@@ -193,7 +193,7 @@ export function planSuggestion(
                     : boundary,
                 radiusMiles,
                 hidingMinutes,
-                limit: limit - kept,
+                limit: planning ? limit : limit - kept,
                 start,
                 ...(hours && { hours }),
             },

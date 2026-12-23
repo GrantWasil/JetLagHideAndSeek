@@ -248,13 +248,13 @@ export function ServicePanel({
                 return null;
             const stopIds = hidingStops.map(({ id }) => id);
             return async (signal: AbortSignal) => {
-                const { profile, finalRunProfile } = await requestService(
+                const { rides, withRuns } = await requestService(
                     { ...query, stopIds, origin: { lat, lng } },
                     signal,
                 );
-                if (!profile || !finalRunProfile)
+                if (!rides || !withRuns)
                     throw new Error("The report has no reach");
-                return { rides: profile, withRuns: finalRunProfile };
+                return { rides, withRuns };
             };
         }, [covered, reachOpened, query, hidingStops, lat, lng]),
     );
@@ -288,7 +288,7 @@ export function ServicePanel({
                 : reach,
         [profile, departure, reach],
     );
-    const runIds = useMemo(
+    const runOnlyIds = useMemo(
         () =>
             profiles && finalRun && departure !== null
                 ? reachedByRun(profiles.rides, profiles.withRuns, departure)
@@ -301,8 +301,8 @@ export function ServicePanel({
         return [...hidingStops].sort((a, b) => compare(a.name, b.name));
     }, [hidingStops]);
     const reachGroups = useMemo(
-        () => (shownReach ? stopsByReach(byName, shownReach, runIds) : []),
-        [byName, shownReach, runIds],
+        () => (shownReach ? stopsByReach(byName, shownReach, runOnlyIds) : []),
+        [byName, shownReach, runOnlyIds],
     );
     const drawnReach = useDeferredValue(reachGroups);
 
@@ -611,7 +611,7 @@ export function ServicePanel({
                                                                   !!shownReach?.hits.get(
                                                                       located.id,
                                                                   ),
-                                                              byRun: runIds.has(
+                                                              byRun: runOnlyIds.has(
                                                                   located.id,
                                                               ),
                                                           },

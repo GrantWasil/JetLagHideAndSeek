@@ -5,7 +5,7 @@ import { buildFinalRun } from "@/live/setup/final-run";
 import { proposeBorder } from "@/live/setup/propose-border";
 import type { Road, RoadSnap } from "@/live/setup/roads";
 import {
-    type Arrivals,
+    type ElapsedSecondsByStop,
     type Reach,
     type Suggestion,
     type SuggestionInput,
@@ -13,19 +13,19 @@ import {
 } from "@/live/setup/suggest";
 import type { DayStop } from "@/live/transit";
 
-export interface StartReach {
+export interface NetworkReachAtDeparture {
     rideIds: string[];
-    runIds: string[];
+    runOnlyIds: string[];
 }
 
 export interface Proposal<Border = EditableBorder> {
     border: Border;
-    beyond: number;
-    leftOut: number;
+    reachableOutside: number;
+    addedOutside: number;
 }
 
 export interface Found<Border = EditableBorder> extends Suggestion {
-    reach?: StartReach;
+    reach?: NetworkReachAtDeparture;
     proposal?: Proposal<Border>;
 }
 
@@ -54,28 +54,32 @@ export function suggestFromStart(
     const finalRun = buildFinalRun(dayStops);
     const departures = new Map<
         number,
-        Record<"rides" | "finishes", Arrivals>
+        Record<"rides" | "runOnly" | "finishes", ElapsedSecondsByStop>
     >();
     const reach: Reach = (query) => {
         let departure = departures.get(query.departureMinutes);
         if (!departure) {
             const byRide = rides(query);
+            const runOnly = finalRun(byRide, query.hidingMinutes);
             departure = {
                 rides: byRide,
-                finishes: finalRun(byRide, query.hidingMinutes),
+                runOnly,
+                finishes: new Map([...byRide, ...runOnly]),
             };
             departures.set(query.departureMinutes, departure);
         }
         return departure.finishes;
     };
 
-    const spread = suggestStops(input, reach);
+    const reserved = outline?.added.length ?? 0;
+    const spread = suggestStops(
+        { ...input, limit: input.limit - reserved },
+        reach,
+    );
     const first = departures.get(spread.samples[0].departureMinutes)!;
     const rideIds = [...first.rides.keys()];
-    const runIds = [...first.finishes.keys()].filter(
-        (id) => !first.rides.has(id),
-    );
-    const found = { ...spread, reach: { rideIds, runIds } };
+    const runOnlyIds = [...first.runOnly.keys()];
+    const found = { ...spread, reach: { rideIds, runOnlyIds } };
     if (!outline) return found;
 
     const { size, added, roads } = outline;
@@ -92,7 +96,7 @@ export function suggestFromStart(
     });
     if (!border) return found;
     const { ring, corners } = border;
-    const leftOut = added.length - stopsInside(added, ring).length;
+    const addedInside = stopsInside(added, ring).length;
     const reached = dayStops.filter(({ id }) => first.finishes.has(id));
     return {
         ...found,
@@ -101,7 +105,7 @@ export function suggestFromStart(
                 ...input,
                 candidates: stopsInside(input.candidates, ring),
                 boundary: ring,
-                limit: input.limit + leftOut,
+                limit: input.limit - addedInside,
             },
             reach,
         ),
@@ -116,8 +120,9 @@ export function suggestFromStart(
                     })),
                 })),
             },
-            beyond: reached.length - stopsInside(reached, ring).length,
-            leftOut,
+            reachableOutside:
+                reached.length - stopsInside(reached, ring).length,
+            addedOutside: added.length - addedInside,
         },
     };
 }

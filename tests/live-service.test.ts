@@ -529,14 +529,14 @@ test("answers a query with a start with its reach and any other with the lines",
         }),
     ).toEqual({
         lines: [],
-        profile: expect.objectContaining({ hits: Uint16Array.of(2) }),
+        rides: expect.objectContaining({ hits: Uint16Array.of(2) }),
     });
 });
 
 describe("reach at every departure minute", () => {
     async function profileOf(input: Case) {
         const query = { origin: MAIN_STREET, stopIds: ["AWAY"] };
-        const { profile } = await analyze({
+        const { rides: profile } = await analyze({
             ...input,
             query: { ...query, ...input.query },
         });
@@ -767,7 +767,7 @@ describe("the published timetable", () => {
             },
             (reach) => reachableStops(timetable, reach),
         );
-        const { profile } = analyzeService(timetable, {
+        const { rides: profile } = analyzeService(timetable, {
             ...query,
             stopIds: ids,
         });
@@ -818,7 +818,7 @@ describe("the published timetable", () => {
                 origin,
             };
             const { timetable, report } = await published(query);
-            const { profile } = report;
+            const { rides: profile } = report;
             if (!profile) throw new Error("The report has no profile");
             const reached = Array.from(profile.counts, (_, i) => {
                 const departureMinutes = query.startMinute + i;

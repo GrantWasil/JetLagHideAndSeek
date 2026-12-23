@@ -15,22 +15,23 @@ type Run = { to: number; seconds: number };
 export type FinalRun = ReturnType<typeof buildFinalRun>;
 
 export function buildFinalRun(
-    stops: readonly Pick<TransitStop, "id" | "lat" | "lng">[],
+    dayStops: readonly Pick<TransitStop, "id" | "lat" | "lng">[],
 ): (
     rides: ReadonlyMap<string, number>,
     hidingMinutes: number,
 ) => Map<string, number> {
-    const indexById = new Map(stops.map(({ id }, index) => [id, index]));
-    const runsFrom = stops.map((): Run[] => []);
-    const northward = stops
+    const indexById = new Map(dayStops.map(({ id }, index) => [id, index]));
+    const runsFrom = dayStops.map((): Run[] => []);
+    const northward = dayStops
         .map((_, index) => index)
-        .sort((a, b) => stops[a].lat - stops[b].lat);
+        .sort((a, b) => dayStops[a].lat - dayStops[b].lat);
     northward.forEach((a, position) => {
         for (let next = position + 1; next < northward.length; next++) {
             const b = northward[next];
-            if (stops[b].lat - stops[a].lat > MAX_LAT) break;
+            if (dayStops[b].lat - dayStops[a].lat > MAX_LAT) break;
             const miles =
-                (metersBetween(stops[a], stops[b]) * DETOUR) / METERS_PER_MILE;
+                (metersBetween(dayStops[a], dayStops[b]) * DETOUR) /
+                METERS_PER_MILE;
             if (miles > MAX_RUN_MILES) continue;
             const seconds = Math.ceil(miles * SECONDS_PER_MILE);
             runsFrom[a].push({ to: b, seconds });
@@ -39,19 +40,19 @@ export function buildFinalRun(
     });
 
     return (rides, hidingMinutes) => {
-        const earliest = new Float64Array(stops.length).fill(Infinity);
+        const earliest = new Float64Array(dayStops.length).fill(Infinity);
         for (const [id, arrival] of rides) {
             const from = indexById.get(id);
             if (from === undefined) continue;
             for (const { to, seconds } of runsFrom[from])
                 earliest[to] = Math.min(earliest[to], arrival + seconds);
         }
-        const finishes = new Map(rides);
+        const runOnly = new Map<string, number>();
         earliest.forEach((finish, index) => {
-            const { id } = stops[index];
+            const { id } = dayStops[index];
             if (finish <= hidingMinutes * 60 && !rides.has(id))
-                finishes.set(id, finish);
+                runOnly.set(id, finish);
         });
-        return finishes;
+        return runOnly;
     };
 }

@@ -341,9 +341,11 @@ describe("the suggestion worker", () => {
             },
         );
         const saturday = serviceDay(catalog, night.date).stops;
-        const finishes = buildFinalRun(saturday)(lastTrips, 60);
+        const runOnly = buildFinalRun(saturday)(lastTrips, 60);
         expect(ids).toHaveLength(100);
-        expect(ids.filter((id) => !finishes.has(id))).toEqual([]);
+        expect(
+            ids.filter((id) => !lastTrips.has(id) && !runOnly.has(id)),
+        ).toEqual([]);
         expect(ids.some((id) => lastTrips.has(id))).toBe(true);
         expect(samples).toMatchObject([
             { departureMinutes: 0, reachedCount: 100 },

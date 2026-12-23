@@ -124,16 +124,16 @@ const NO_IDS: ReadonlySet<string> = new Set();
 export function stopsByReach(
     stops: readonly TransitStop[],
     reach: ReachTally,
-    runIds = NO_IDS,
+    runOnlyIds = NO_IDS,
 ): ReachGroup[] {
     const { total } = reach;
     const hits = (stop: TransitStop) => reach.hits.get(stop.id) ?? 0;
     const labelOf = (stop: TransitStop) =>
-        runIds.has(stop.id) ? "Run" : reachBand(hits(stop), total).label;
+        runOnlyIds.has(stop.id) ? "Run" : reachBand(hits(stop), total).label;
     const titles = total === 1 ? AT_ONE_TIME : ACROSS_TIMES;
     return reachGroups.flatMap(({ label, color }) => {
         const title =
-            label === "Every" && runIds.size ? "By ride" : titles[label];
+            label === "Every" && runOnlyIds.size ? "By ride" : titles[label];
         const items = stops
             .filter((stop) => labelOf(stop) === label)
             .sort((a, b) => hits(b) - hits(a));

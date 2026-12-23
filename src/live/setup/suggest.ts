@@ -45,13 +45,13 @@ export interface Suggestion {
     samples: Sample[];
 }
 
-export type Arrivals = ReadonlyMap<string, number>;
+export type ElapsedSecondsByStop = ReadonlyMap<string, number>;
 
 export type Reach = (query: {
     origin: { lat: number; lng: number };
     departureMinutes: number;
     hidingMinutes: number;
-}) => Arrivals;
+}) => ElapsedSecondsByStop;
 
 type Meters = { x: number; y: number };
 type Place = Meters & { stop: DayStop };

@@ -397,7 +397,10 @@ describe("around Denver's rail stations", () => {
             departureMinutes: 600,
             hidingMinutes: 30,
         });
-        const reached = buildFinalRun(day.stops)(rides, 30);
+        const reached = new Map([
+            ...rides,
+            ...buildFinalRun(day.stops)(rides, 30),
+        ]);
         const stops = day.stops.filter((stop) => reached.has(stop.id));
         expect(stops.length).toBeGreaterThan(0);
         expect(reached.has(start.id)).toBe(false);

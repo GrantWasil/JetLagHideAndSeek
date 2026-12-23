@@ -138,7 +138,7 @@ async function planFromStart(game: GameDraft, change?: Partial<SuggestForm>) {
         },
         start: form.time,
     };
-    const reached = [...reach.rideIds, ...reach.runIds];
+    const reached = [...reach.rideIds, ...reach.runOnlyIds];
     return { ...proposal, ids, reach, reached, use };
 }
 
@@ -156,7 +156,10 @@ async function finishesFrom({ lat, lng }: DayStop, hidingMinutes: number) {
     });
     return {
         rides,
-        withRuns: buildFinalRun(day.stops)(rides, hidingMinutes),
+        withRuns: new Map([
+            ...rides,
+            ...buildFinalRun(day.stops)(rides, hidingMinutes),
+        ]),
     };
 }
 
@@ -219,13 +222,13 @@ describe("a plan from the start", () => {
                 ringContains(SMALL_BOUNDARY, [AIRPORT.lng, AIRPORT.lat]),
             ).toBe(false);
             const game = setUp({ type: "size", size }, from(AIRPORT.id));
-            const { border, ids, reach, reached, beyond } =
+            const { border, ids, reach, reached, reachableOutside } =
                 await planFromStart(game);
             const { rides, withRuns } = await finishesFrom(AIRPORT, minutes);
             expect(new Set(reach.rideIds)).toEqual(new Set(rides.keys()));
             expect(new Set(reached)).toEqual(new Set(withRuns.keys()));
-            expect(reach.runIds.length).toBeGreaterThan(0);
-            expect(beyond).toBe(
+            expect(reach.runOnlyIds.length).toBeGreaterThan(0);
+            expect(reachableOutside).toBe(
                 reached.filter((id) => !holds(border.ring, id)).length,
             );
 
@@ -281,7 +284,7 @@ describe("a plan from the start", () => {
             { type: "stops", ids: [near, far], excluded: false },
         );
         const again = await planFromStart(edited);
-        expect(again.leftOut).toBe(1);
+        expect(again.addedOutside).toBe(1);
         expect(again.ids).toHaveLength(44);
         for (const id of [excluded, near, far])
             expect(again.ids).not.toContain(id);

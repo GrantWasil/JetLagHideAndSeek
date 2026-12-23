@@ -41,31 +41,29 @@ beforeEach(() => {
     );
 });
 
+const EXPECTED_DETOUR = 1.23;
 const DEGREES_PER_METER = 180 / (Math.PI * 6_371_008.8);
 
-const street = (miles: Record<string, number>) =>
+const stopsAtRunMiles = (miles: Record<string, number>) =>
     Object.entries(miles).map(([id, mile]) => ({
         id,
-        lat: 39.7 + ((mile * 1609.344) / 1.23) * DEGREES_PER_METER,
+        lat: 39.7 + ((mile * 1609.344) / EXPECTED_DETOUR) * DEGREES_PER_METER,
         lng: -105,
     }));
 
 describe("a final run", () => {
     test("runs once from a ride's stop, never from the start or another run", () => {
         const finalRun = buildFinalRun(
-            street({ ride: 0, near: 0.3999, far: 0.7999 }),
+            stopsAtRunMiles({ ride: 0, near: 0.3999, far: 0.7999 }),
         );
         expect(finalRun(new Map([["ride", 600]]), 30)).toEqual(
-            new Map([
-                ["ride", 600],
-                ["near", 600 + 288],
-            ]),
+            new Map([["near", 600 + 288]]),
         );
         expect(finalRun(new Map(), 30)).toEqual(new Map());
     });
 
     test("covers up to half a mile in any direction and rounds seconds up", () => {
-        const [center, ...others] = street({
+        const [center, ...others] = stopsAtRunMiles({
             center: 0,
             north: 0.4999,
             south: -0.4999,
@@ -77,7 +75,7 @@ describe("a final run", () => {
             id,
             lng:
                 center.lng +
-                (((mile * 1609.344) / 1.23) * DEGREES_PER_METER) /
+                (((mile * 1609.344) / EXPECTED_DETOUR) * DEGREES_PER_METER) /
                     Math.cos((center.lat * Math.PI) / 180),
         });
         const finalRun = buildFinalRun([
@@ -89,7 +87,6 @@ describe("a final run", () => {
         expect(
             Object.fromEntries(finalRun(new Map([["center", 0]]), 30)),
         ).toEqual({
-            center: 0,
             north: 360,
             south: 360,
             east: 360,
@@ -98,7 +95,9 @@ describe("a final run", () => {
     });
 
     test("may end at the deadline and not a second later", () => {
-        const finalRun = buildFinalRun(street({ ride: 0, hide: 0.2499 }));
+        const finalRun = buildFinalRun(
+            stopsAtRunMiles({ ride: 0, hide: 0.2499 }),
+        );
         const finish = (arrival: number, hidingMinutes: number) =>
             finalRun(new Map([["ride", arrival]]), hidingMinutes).get("hide");
         expect(finish(1620, 30)).toBe(1800);
@@ -106,9 +105,14 @@ describe("a final run", () => {
         expect(finish(1621, 60)).toBe(1801);
     });
 
-    test("takes the earliest finish and keeps every scheduled arrival", () => {
+    test("reports only new finishes, using the earliest possible run", () => {
         const finalRun = buildFinalRun(
-            street({ early: 0, hide: 0.3999, late: 0.4998, next: 0.0999 }),
+            stopsAtRunMiles({
+                early: 0,
+                hide: 0.3999,
+                late: 0.4998,
+                next: 0.0999,
+            }),
         );
         const rides = new Map([
             ["early", 600],
@@ -118,7 +122,7 @@ describe("a final run", () => {
         ]);
         const before = new Map(rides);
         const finishes = finalRun(rides, 30);
-        expect(finishes).toEqual(new Map([...before, ["hide", 772]]));
+        expect(finishes).toEqual(new Map([["hide", 772]]));
         expect(rides).toEqual(before);
     });
 });
@@ -146,30 +150,32 @@ async function fromUnionStation(hidingMinutes: number) {
         );
     };
     const analyze = (query: Partial<ServiceQuery>) => {
-        const full: ServiceQuery = {
+        const full = {
             date: DATE,
             startMinute: AT_10_26 - 1,
             endMinute: AT_10_26 + 1,
             boundary: SMALL_BOUNDARY,
             hidingMinutes,
             stopIds: [WESTMINSTER],
-            origin,
             ...query,
+            origin,
         };
         return {
             byRide: analyzeService(timetable, full),
             both: profilesOf(
-                analyzeService(timetable, full, buildFinalRun(day.stops)),
+                analyzeService(timetable, {
+                    ...full,
+                    finalRun: buildFinalRun(day.stops),
+                }),
             ),
         };
     };
     return { stops: day.stops, ridesAt, analyze };
 }
 
-function profilesOf({ profile, finalRunProfile }: ServiceReport) {
-    if (!profile || !finalRunProfile)
-        throw new Error("The report has no final runs");
-    return { rides: profile, withRuns: finalRunProfile };
+function profilesOf({ rides, withRuns }: ServiceReport) {
+    if (!rides || !withRuns) throw new Error("The report has no final runs");
+    return { rides, withRuns };
 }
 
 describe("runs after the published RTD schedule", () => {
@@ -224,13 +230,14 @@ describe("runs after the published RTD schedule", () => {
             const finalRun = buildFinalRun(stops);
             for (const departure of departures) {
                 const rides = ridesAt(departure);
-                const expected = new Map(rides);
+                const expected = new Map<string, number>();
                 const alighting = stops.filter(({ id }) => rides.has(id));
                 for (const stop of stops) {
                     if (rides.has(stop.id)) continue;
                     const finishes = alighting.map((from) => {
                         const miles =
-                            (metersBetween(from, stop) * 1.23) / 1609.344;
+                            (metersBetween(from, stop) * EXPECTED_DETOUR) /
+                            1609.344;
                         return miles <= 0.5
                             ? rides.get(from.id)! + Math.ceil(miles * 720)
                             : Infinity;
@@ -239,7 +246,7 @@ describe("runs after the published RTD schedule", () => {
                     if (earliest <= hidingMinutes * 60)
                         expected.set(stop.id, earliest);
                 }
-                expect(expected.size).toBeGreaterThan(rides.size);
+                expect(expected.size).toBeGreaterThan(0);
                 expect(finalRun(rides, hidingMinutes)).toEqual(expected);
             }
         },
@@ -252,15 +259,17 @@ describe("runs after the published RTD schedule", () => {
             endMinute: AT_10_26 + 4,
             stopIds: inside.map(({ id }) => id),
         });
-        expect(both.rides).toEqual(byRide.profile);
-        expect(byRide.finalRunProfile).toBeUndefined();
+        expect(both.rides).toEqual(byRide.rides);
+        expect(byRide.withRuns).toBeUndefined();
 
         const finalRun = buildFinalRun(stops);
         for (let i = 0; i < both.withRuns.counts.length; i++) {
             const minute = both.withRuns.startMinute + i;
             const rides = ridesAt(minute);
-            const finishes = finalRun(rides, 30);
-            const reached = inside.filter(({ id }) => finishes.has(id));
+            const runOnly = finalRun(rides, 30);
+            const reached = inside.filter(
+                ({ id }) => rides.has(id) || runOnly.has(id),
+            );
             expect(reachAt(both.withRuns, minute).reachedIds).toEqual(
                 reached.map(({ id }) => id),
             );
@@ -278,10 +287,12 @@ describe("runs after the published RTD schedule", () => {
         const { rides, withRuns } = analyze({
             stopIds: inside.map(({ id }) => id),
         }).both;
-        const groups = (departure: number | null, runIds?: Set<string>) =>
-            stopsByReach(inside, tallyReach(withRuns, departure), runIds).map(
-                ({ title, items }) => [title, items.length],
-            );
+        const groups = (departure: number | null, runOnlyIds?: Set<string>) =>
+            stopsByReach(
+                inside,
+                tallyReach(withRuns, departure),
+                runOnlyIds,
+            ).map(({ title, items }) => [title, items.length]);
         expect(
             groups(AT_10_26, reachedByRun(rides, withRuns, AT_10_26)),
         ).toEqual([
@@ -340,5 +351,5 @@ test("the worker adds final runs to reach and not to the lines", async () => {
     const { rides, withRuns } = profilesOf(report);
     expect([...rides.hits]).toEqual([0]);
     expect([...withRuns.hits]).toEqual([1]);
-    expect(await ask()).not.toHaveProperty("finalRunProfile");
+    expect(await ask()).not.toHaveProperty("withRuns");
 });

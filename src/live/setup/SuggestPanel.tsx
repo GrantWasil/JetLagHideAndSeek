@@ -182,8 +182,8 @@ function Reach({
 }) {
     const { start, suggestion, kept, action } = run;
     const { ids, reachableCandidateCount, reach: all, proposal } = suggestion;
-    const runIds = new Set(all?.runIds);
-    const byRun = ids.filter((id) => runIds.has(id)).length;
+    const runOnlyIds = new Set(all?.runOnlyIds);
+    const byRun = ids.filter((id) => runOnlyIds.has(id)).length;
     const samples = [...suggestion.samples].sort(
         (a, b) => a.reachedCount - b.reachedCount,
     );
@@ -200,7 +200,7 @@ function Reach({
                 ? "the suggested stop"
                 : `all ${total} suggested stops`
             : `${range} of the ${total} suggested ${ids.length === 1 ? "stop" : "stops"}`;
-    const inReach = all ? all.rideIds.length + all.runIds.length : 0;
+    const inReach = all ? all.rideIds.length + all.runOnlyIds.length : 0;
     const reached = proposal
         ? `${formatCount(inReach)} ${inReach === 1 ? "stop" : "stops"}`
         : reach;
@@ -222,14 +222,14 @@ function Reach({
                     ? `Leaving ${start.stop.name} at ${formatTime(start.departureMinutes)} Denver time, hiders could reach ${reached} in ${minutes} min.`
                     : `Hiders could reach ${reached} in ${minutes} min, depending on where and when they start.`}
                 {proposal &&
-                    ` This border keeps ${total} of them as hiding stops and leaves ${formatCount(proposal.beyond)} outside.`}
+                    ` This border keeps ${total} of them as hiding stops and leaves ${formatCount(proposal.reachableOutside)} outside.`}
                 {byRun > 0 &&
                     ` ${formatCount(byRun)} suggested ${byRun === 1 ? "stop needs" : "stops need"} a final run.`}
                 {kept > 0 &&
                     ` The map also keeps ${formatCount(kept)} extra ${kept === 1 ? "stop" : "stops"} you added.`}
                 {proposal &&
-                    proposal.leftOut > 0 &&
-                    ` ${formatCount(proposal.leftOut)} ${proposal.leftOut === 1 ? "stop you added is" : "stops you added are"} outside this border.`}
+                    proposal.addedOutside > 0 &&
+                    ` ${formatCount(proposal.addedOutside)} ${proposal.addedOutside === 1 ? "stop you added is" : "stops you added are"} outside this border.`}
             </p>
             {proposal &&
             !proposal.border.corners.some((corner) => corner.roads.length) ? (
@@ -448,7 +448,7 @@ export function SuggestPanel({
             status: "ready",
             start,
             suggestion,
-            kept: kept - (proposal?.leftOut ?? 0),
+            kept: kept - (proposal?.addedOutside ?? 0),
             view: proposal ? "reach" : "stops",
             action: {
                 type: "suggest",

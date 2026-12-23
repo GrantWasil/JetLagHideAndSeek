@@ -53,8 +53,8 @@ export type ReachProfile = {
 
 export type ServiceReport = {
     lines: LineService[];
-    profile?: ReachProfile;
-    finalRunProfile?: ReachProfile;
+    rides?: ReachProfile;
+    withRuns?: ReachProfile;
 };
 
 type Hours = Pick<ServiceQuery, "startMinute" | "endMinute">;
@@ -173,10 +173,11 @@ function addDeparture(
     { stopIds, hits, counts, reached }: ReachProfile,
     minute: number,
     arrivals: ReadonlyMap<string, number>,
+    runOnly?: ReadonlyMap<string, number>,
 ) {
     const row = minute * Math.ceil(stopIds.length / 8);
     stopIds.forEach((id, stop) => {
-        if (!arrivals.has(id)) return;
+        if (!arrivals.has(id) && !runOnly?.has(id)) return;
         hits[stop]++;
         counts[minute]++;
         reached[row + (stop >> 3)] |= 1 << (stop & 7);
@@ -188,27 +189,28 @@ function profileReach(
     query: ServiceQuery,
     origin: NonNullable<ServiceQuery["origin"]>,
     finalRun?: FinalRun,
-): Pick<ServiceReport, "profile" | "finalRunProfile"> {
+): Pick<ServiceReport, "rides" | "withRuns"> {
     const { startMinute, endMinute, hidingMinutes, stopIds } = query;
     if (stopIds.length > MAX_STOPS)
         throw new RangeError(`Can't count more than ${MAX_STOPS} stops`);
-    const profile = emptyProfile(query);
-    const finalRunProfile = finalRun && emptyProfile(query);
+    const byRide = emptyProfile(query);
+    const withRuns = finalRun && emptyProfile(query);
     for (let minute = 0; minute < endMinute - startMinute; minute++) {
         const rides = reachableStops(timetable, {
             origin,
             departureMinutes: startMinute + minute,
             hidingMinutes,
         });
-        addDeparture(profile, minute, rides);
-        if (finalRun && finalRunProfile)
+        addDeparture(byRide, minute, rides);
+        if (finalRun && withRuns)
             addDeparture(
-                finalRunProfile,
+                withRuns,
                 minute,
+                rides,
                 finalRun(rides, hidingMinutes),
             );
     }
-    return { profile, finalRunProfile };
+    return { rides: byRide, withRuns };
 }
 
 /** Throws a `RangeError` unless `departureMinutes` is a whole minute in the hours. */
@@ -241,16 +243,21 @@ export function reachedByRun(
     );
 }
 
+type Analysis = ServiceQuery &
+    (
+        | { finalRun?: never }
+        | { origin: NonNullable<ServiceQuery["origin"]>; finalRun: FinalRun }
+    );
+
 /**
  * `timetable` must cover the hours plus `hidingMinutes`, including the
  * neighboring dates that `loadTimetable` adds for that window.
  */
 export function analyzeService(
     timetable: Timetable,
-    query: ServiceQuery,
-    finalRun?: FinalRun,
+    query: Analysis,
 ): ServiceReport {
-    const { startMinute, endMinute, origin } = query;
+    const { startMinute, endMinute, origin, finalRun } = query;
     if (
         !(
             Number.isInteger(startMinute) &&

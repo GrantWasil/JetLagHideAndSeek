@@ -136,7 +136,7 @@ function issueText(issues: Issue[]): string | null {
 function reachedIn(run: SuggestRun | null): ReadonlySet<string> | undefined {
     if (run?.status !== "ready" || run.view !== "reach") return undefined;
     const { reach } = run.suggestion;
-    return reach && new Set([...reach.rideIds, ...reach.runIds]);
+    return reach && new Set([...reach.rideIds, ...reach.runOnlyIds]);
 }
 
 function ReachLegend() {
@@ -785,7 +785,7 @@ export function SetupScreen({
                             }
                             possibleIds={possibleIds}
                             excludedIds={planning ? undefined : excludedIds}
-                            reachedIds={reachedIds}
+                            showReach={planning && !!reachedIds}
                             selectedId={inspected?.id}
                             radiusMiles={radius}
                             onStop={inspect}

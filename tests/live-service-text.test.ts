@@ -196,7 +196,7 @@ describe("reach", () => {
             serviceDay(catalog, DAY.date).stops,
             MEDIUM_BOUNDARY,
         );
-        const { profile } = await analyzeDay({
+        const { rides: profile } = await analyzeDay({
             stopIds: inside.map(({ id }) => id),
             origin: inside.find(({ id }) => id === "33727"),
         });

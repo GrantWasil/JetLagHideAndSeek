@@ -25,8 +25,13 @@ async function measure(query: ServiceQuery): Promise<ServiceReport> {
     });
     return analyzeService(
         timetable,
-        query,
-        query.origin && buildFinalRun(day.stops),
+        query.origin
+            ? {
+                  ...query,
+                  origin: query.origin,
+                  finalRun: buildFinalRun(day.stops),
+              }
+            : query,
     );
 }
 
