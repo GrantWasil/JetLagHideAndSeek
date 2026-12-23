@@ -2192,6 +2192,7 @@ test("reviews each day's suggested stops, then creates one game after one confir
         await dismiss();
         await expect(confirmation(page)).toHaveCount(0);
         await expect(dayReview(page)).toHaveCount(0);
+        await expect(createGame(page)).toBeFocused();
         expect(await requests(page)).toEqual([]);
         await createGame(page).click();
     }
@@ -2436,6 +2437,21 @@ test("checks service from setup, a preview and a day's review without losing any
     await expect(dayReview(page)).toContainText("Day 2 of 2");
     expect(await reviewedStops(page)).toBe(sunday);
     expect(await requests(page)).toEqual([]);
+
+    await press(check);
+    await lineRow(page, "W").click();
+    await expect(lineTitle).toBeFocused();
+    await press(close);
+    await expect(panel).toHaveCount(0);
+    await expectFocusStays(page, check);
+    await page.goBack();
+    await expect(dayReview(page)).toContainText("Day 1 of 2");
+    await page.goBack();
+    await expect(dayReview(page)).toHaveCount(0);
+    await expect(createGame(page)).toBeVisible();
+    // The closed line and panel leave no step behind, so this Back leaves.
+    await page.goBack();
+    await expect(page).toHaveURL("about:blank");
 });
 
 test("offers the way back to all games without crowding a small phone", async ({

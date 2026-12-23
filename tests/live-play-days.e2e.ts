@@ -625,6 +625,53 @@ test("Back and Escape close one layer at a time and never reopen a review", asyn
     expect(await sent(page)).toEqual([]);
 });
 
+test("a service check returns to its button and takes its Back steps with it", async ({
+    page,
+    hasTouch,
+}) => {
+    const press = (target: Locator) =>
+        hasTouch ? target.tap() : target.click();
+    await open(page);
+    await tab(page, "Game");
+    await button(page, "Add a day").click();
+    const form = page.getByRole("dialog", { name: "Add a day" });
+    await form.getByRole("button", { name: "Review stops" }).click();
+    const check = review(page).getByRole("button", { name: "Check service" });
+    const service = page.getByRole("dialog", { name: "Check service" });
+    const lineW = service
+        .getByRole("list", { name: "Lines by frequency" })
+        .getByRole("button", { name: /^W / });
+
+    await press(check);
+    await expect(lineW).toBeVisible({ timeout: 20_000 });
+    await page.goBack();
+    await expect(service).toHaveCount(0);
+    await expectFocusStays(page, check);
+
+    await press(check);
+    await press(lineW);
+    await expect(
+        service.getByRole("heading", { name: /^W Line/ }),
+    ).toBeFocused();
+    await press(service.getByRole("button", { name: "Close service check" }));
+    await expect(service).toHaveCount(0);
+    await expectFocusStays(page, check);
+
+    await review(page).getByRole("button", { name: "Review change" }).click();
+    await cancel(page);
+    await expect(review(page)).toBeVisible();
+    await page.goBack();
+    await expect(review(page)).toHaveCount(0);
+    await expect(form).toBeVisible();
+    await page.goBack();
+    await expect(form).toHaveCount(0);
+    await expect(button(page, "Add a day")).toBeFocused();
+    expect(await sent(page)).toEqual([]);
+    // Every closed layer took its step, so this Back leaves the game.
+    await page.goBack();
+    await expect(page).toHaveURL("about:blank");
+});
+
 test("offline phones can't edit days and say why", async ({ page }) => {
     await open(page);
     await tab(page, "Game");
