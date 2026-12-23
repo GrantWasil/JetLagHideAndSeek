@@ -253,7 +253,8 @@ export function GameTab({
                     </button>
                 </div>
                 <p className="help" id="setup-plan-help">
-                    Plan from start maps your reach, then a border.
+                    Plan from start finds stops you can reach and draws a border
+                    around them.
                 </p>
                 {draft.startStopId ? null : (
                     <p className="help">

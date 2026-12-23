@@ -2105,6 +2105,41 @@ test("keeps a planned border that was edited when suggesting again", async ({
     expect(undone.startStopId).toBeUndefined();
 });
 
+test("shows the reachable and hiding counts even when the road map is unavailable", async ({
+    page,
+}) => {
+    await page.route("**/live/denver-roads.json", (route) => route.abort());
+    await open(page);
+    await page.getByLabel("Game date").fill("2026-12-22");
+    await page.getByRole("radio", { name: "Small" }).check();
+    await planButton(page).click();
+    await pickPlanStart(page, "Union Station");
+    await page.getByLabel("Leaving at").fill("10:26");
+    await previewPlan(page);
+    const result = plannedBorder(page);
+    await expect(result.getByText("All in reach (761)")).toBeInViewport({
+        ratio: 1,
+    });
+    await expect(result.getByText("Hiding stops (45)")).toBeInViewport({
+        ratio: 1,
+    });
+    await expect(result).toContainText("No points snapped to roads.");
+    const allStops = await streetView(page);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    expect((await streetView(page)).zoom).toBeGreaterThan(allStops.zoom);
+    await page.getByRole("button", { name: "Show all stops in reach" }).click();
+    await expectSameView(page, allStops);
+    await page.getByRole("radio", { name: "Hiding stops" }).check();
+    await expect(
+        page.getByRole("button", { name: "Show the whole border" }),
+    ).toBeVisible();
+    await expect.poll(() => reachedMarks(page)).toBe(0);
+    await expectWholeBorder(page);
+    await usePlan(page).click();
+    await page.getByRole("button", { name: "Edit border" }).click();
+    await expect(page.locator(".border-corner").first()).toBeVisible();
+});
+
 test("keeps the old map when a plan finds nothing or can't load", async ({
     page,
     hasTouch,
@@ -2123,7 +2158,7 @@ test("keeps the old map when a plan finds nothing or can't load", async ({
     await page.getByLabel("Leaving at").fill("02:30");
     await preview.click();
     await expect(page.getByRole("alert")).toHaveText(
-        "No stop is in reach within 30 min. Change the start or allow more hiding time.",
+        "No eligible hiding stop is in reach within 30 min. Change the start or allow more hiding time.",
     );
     await expect(page.locator(".map-badge")).toHaveCount(0);
     await shot(page, "plan-empty");

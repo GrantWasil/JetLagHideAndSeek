@@ -255,6 +255,16 @@ export function SetupScreen({
         () => new Set(preview.stops.map((stop) => stop.id)),
         [preview],
     );
+    const planning = previewing && form.mode === "fromStart";
+    const mapStops = useMemo(
+        () =>
+            planning
+                ? day.stops.filter(
+                      ({ id }) => possibleIds.has(id) || reachedIds?.has(id),
+                  )
+                : day.stops,
+        [planning, day, possibleIds, reachedIds],
+    );
     const [excludedIds, filteredIds] = useMemo(() => {
         const excluded = new Set<string>();
         const filtered = new Set<string>();
@@ -451,12 +461,7 @@ export function SetupScreen({
         setSuggesting(run);
         if (run.status !== "ready") return;
         setExpanded(false);
-        const reached = reachedIn(run);
-        focusOn(
-            reached
-                ? { stops: day.stops.filter(({ id }) => reached.has(id)) }
-                : { wholeBorder: true },
-        );
+        focusOn({ wholeBorder: true });
     }
 
     function chooseStart(stop: TransitStop) {
@@ -776,10 +781,10 @@ export function SetupScreen({
                             stops={
                                 heat?.status === "ready" && heat.value.length
                                     ? []
-                                    : day.stops
+                                    : mapStops
                             }
                             possibleIds={possibleIds}
-                            excludedIds={excludedIds}
+                            excludedIds={planning ? undefined : excludedIds}
                             reachedIds={reachedIds}
                             selectedId={inspected?.id}
                             radiusMiles={radius}

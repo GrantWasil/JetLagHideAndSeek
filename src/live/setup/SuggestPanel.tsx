@@ -127,15 +127,19 @@ function Trips({
 
 function ViewPicker({
     view,
+    inReach,
+    hiding,
     onView,
 }: {
     view: ReadyRun["view"];
+    inReach: number;
+    hiding: number;
     onView: (view: ReadyRun["view"]) => void;
 }) {
     return (
         <fieldset className="field">
             <legend className="sr-only">Stops on the map</legend>
-            <div className="segmented">
+            <div className="segmented reach-views">
                 {VIEWS.map((option) => (
                     <label key={option.view}>
                         <input
@@ -144,14 +148,20 @@ function ViewPicker({
                             checked={view === option.view}
                             onChange={() => onView(option.view)}
                         />
-                        <span>{option.label}</span>
+                        <span>
+                            {option.label} (
+                            {formatCount(
+                                option.view === "reach" ? inReach : hiding,
+                            )}
+                            )
+                        </span>
                     </label>
                 ))}
             </div>
             <p className="help">
                 {view === "reach"
-                    ? "Small green dots are in reach but aren’t hiding stops."
-                    : "The map shows only the hiding stops."}
+                    ? "Green dots are for travel only."
+                    : "Only these stops count for hiding."}
             </p>
         </fieldset>
     );
@@ -202,6 +212,8 @@ function Reach({
             {proposal ? (
                 <ViewPicker
                     view={run.view}
+                    inReach={inReach}
+                    hiding={ids.length + kept}
                     onView={(view) => onRun({ ...run, view })}
                 />
             ) : null}
@@ -212,13 +224,20 @@ function Reach({
                 {proposal &&
                     ` This border keeps ${total} of them as hiding stops and leaves ${formatCount(proposal.beyond)} outside.`}
                 {byRun > 0 &&
-                    ` ${formatCount(byRun)} of the hiding stops ${byRun === 1 ? "needs" : "need"} a final run.`}
+                    ` ${formatCount(byRun)} suggested ${byRun === 1 ? "stop needs" : "stops need"} a final run.`}
                 {kept > 0 &&
                     ` The map also keeps ${formatCount(kept)} extra ${kept === 1 ? "stop" : "stops"} you added.`}
                 {proposal &&
                     proposal.leftOut > 0 &&
                     ` ${formatCount(proposal.leftOut)} ${proposal.leftOut === 1 ? "stop you added is" : "stops you added are"} outside this border.`}
             </p>
+            {proposal &&
+            !proposal.border.corners.some((corner) => corner.roads.length) ? (
+                <p className="help">
+                    No points snapped to roads. Use Edit border to adjust the
+                    straight edges.
+                </p>
+            ) : null}
             {children}
             <button
                 type="button"
@@ -234,12 +253,11 @@ function Reach({
             ) : null}
             {start.kind === "fixed" ? (
                 <p className="help">
-                    In Check service, open Reach to compare every minute with
-                    and without a final run.
+                    Open Reach to compare departure times with and without a
+                    final run.
                 </p>
             ) : null}
             <p className="help">
-                {proposal && "You can edit the border after you use it. "}
                 {action.routeIds.length > 0 &&
                     "Using these stops also selects every RTD route. "}
                 Times come from RTD’s published schedule. They leave out delays,
@@ -445,11 +463,14 @@ export function SuggestPanel({
     }
 
     const messageId = useId();
+    const noMatch = form.chosenRoutesOnly
+        ? `No hiding stop on your selected routes is in reach within ${draft.hidingMinutes} min. Try all routes or another start.`
+        : `No eligible hiding stop is in reach within ${draft.hidingMinutes} min. Change the start or allow more hiding time.`;
     const failure =
         run.status === "unavailable"
             ? "Couldn't work out stops from the RTD schedule. Check your connection and try again."
             : run.status === "empty"
-              ? `No stop is in reach within ${draft.hidingMinutes} min. Change the start or allow more hiding time.`
+              ? noMatch
               : null;
     const note = plan.ok
         ? working
@@ -466,10 +487,12 @@ export function SuggestPanel({
     const chosen = form.start === "fixed" ? stopNamed(form.startId) : undefined;
     const gameStart = stopNamed(draft.startStopId);
     const startText =
-        chosen && chosen.id !== gameStart?.id
-            ? `If you use ${planning ? "this border" : "these stops"}, ${chosen.name} becomes the start both teams see.`
-            : gameStart &&
-              `${gameStart.name} ${chosen ? "is" : "stays"} the start both teams see.`;
+        planning && chosen
+            ? `Both teams will see ${chosen.name} as the start.`
+            : chosen && chosen.id !== gameStart?.id
+              ? `If you use these stops, ${chosen.name} becomes the start both teams see.`
+              : gameStart &&
+                `${gameStart.name} ${chosen ? "is" : "stays"} the start both teams see.`;
     const startNote = startText ? (
         <p className="start-note" role="status">
             <StartStar />
@@ -547,15 +570,15 @@ export function SuggestPanel({
                         )}
                         {planning && !chosen ? (
                             <p className="help">
-                                Search, or tap a stop on the map, then Use as
-                                start.
+                                Search or tap a stop on the map and choose Use
+                                as start.
                             </p>
                         ) : null}
                         {ready ? null : startNote}
                         {planning && !ready ? (
                             <p className="help">
-                                This looks past your current border. Nothing
-                                changes until you use the new one.
+                                Preview a new border using stops across RTD. You
+                                can edit it afterward.
                             </p>
                         ) : null}
                     </fieldset>

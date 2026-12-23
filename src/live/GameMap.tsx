@@ -39,14 +39,12 @@ export interface LatLng {
     lng: number;
 }
 
-/** `stops` fits those stops together with the border. */
-export type MapFocus = FocusRequest | { stops: readonly LatLng[] };
-
 export function useMapFocus() {
     return useReducer(
-        (_current: MapFocus | undefined, next: MapFocus): MapFocus => ({
-            ...next,
-        }),
+        (
+            _current: FocusRequest | undefined,
+            next: FocusRequest,
+        ): FocusRequest => ({ ...next }),
         undefined,
     );
 }
@@ -66,7 +64,7 @@ export interface GameMapProps {
     line?: MapLine;
     onCloseLine?: () => void;
     preview?: boolean;
-    focusRequest?: MapFocus;
+    focusRequest?: FocusRequest;
     children?: ReactNode;
     excludedIds?: ReadonlySet<string>;
     /** Stops to mark as in reach when they aren't in `possibleIds`. */
@@ -206,7 +204,7 @@ function ViewKeeper({
     bounds: L.LatLngBounds;
     fitBounds: L.LatLngBounds;
     editingBorder: boolean;
-    focusRequest?: MapFocus;
+    focusRequest?: FocusRequest;
     line?: MapLine;
 }) {
     const map = useMapEvents({ movestart: () => camera.onMoveStart() });
@@ -246,11 +244,6 @@ function ViewKeeper({
         if (!focusRequest) return;
         if ("wholeBorder" in focusRequest)
             camera.showWhole(fitBounds, editingBorder);
-        else if ("stops" in focusRequest)
-            camera.showWhole(
-                L.latLngBounds([...focusRequest.stops]).extend(fitBounds),
-                editingBorder,
-            );
         else camera.focus(focusRequest);
     }, [camera, focusRequest]);
 
@@ -446,10 +439,13 @@ export function GameMap({
         () => editRing && toLatLngs(editRing),
         [editRing],
     );
-    const fitBounds = useMemo(
-        () => (draftRing ? L.latLngBounds(draftRing) : bounds),
-        [draftRing, bounds],
-    );
+    const fitBounds = useMemo(() => {
+        if (draftRing) return L.latLngBounds(draftRing);
+        if (!reachedIds) return bounds;
+        const all = L.latLngBounds(ring);
+        for (const stop of stops) if (reachedIds.has(stop.id)) all.extend(stop);
+        return all;
+    }, [draftRing, bounds, ring, reachedIds, stops]);
     const selected = useMemo(
         () =>
             selectedId
@@ -691,7 +687,11 @@ export function GameMap({
                 <button
                     type="button"
                     className="icon-button"
-                    aria-label="Show the whole border"
+                    aria-label={
+                        reachedIds
+                            ? "Show all stops in reach"
+                            : "Show the whole border"
+                    }
                     onClick={() => camera?.showWhole(fitBounds, editingBorder)}
                 >
                     <Maximize2 aria-hidden size={18} />
