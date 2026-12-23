@@ -1223,16 +1223,21 @@ test("edits the border with drag, keyboard, midpoint and undo", async ({
     expect(Math.abs(back.y - points[0].y - drift.y)).toBeLessThan(3);
     await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
 
+    // Holding a point near the map's edge keeps panning the map.
+    const full = page.getByRole("button", { name: "Show the whole border" });
+    await full.click();
+    const start = await center(corners.nth(0));
     const out = { x: points[0].x - mid.x, y: points[0].y - mid.y };
     const length = Math.hypot(out.x, out.y);
-    await drag(page, back, {
-        x: back.x + (out.x / length) * 40,
-        y: back.y + (out.y / length) * 40,
+    await drag(page, start, {
+        x: start.x + (out.x / length) * 40,
+        y: start.y + (out.y / length) * 40,
     });
     await expect(stats).not.toHaveText(before ?? "");
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(stats).toHaveText(before ?? "");
 
+    await full.click();
     await page.locator(".border-mid").first().click();
     await expect(corners).toHaveCount(SMALL_BOUNDARY.length);
     await expect(page.locator(".border-bar__hint")).toContainText("selected");
