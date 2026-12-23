@@ -268,7 +268,14 @@
 
 .live-confirm-body {
     display: grid;
+    min-height: 3rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     gap: 14px;
+}
+
+.live-confirm .live-dialog-actions {
+    flex-shrink: 0;
 }
 
 .live-confirm-detail {

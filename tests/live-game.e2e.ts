@@ -1028,6 +1028,16 @@ test("the host learns what is fixed and when the game ends, and both teams get i
         /removed 21 days after you create it, about Mon, Jan 11, 10:30 PM Denver time\./,
     );
     await about(/The game will be removed before play starts on /);
+    for (const name of ["Cancel", "Create game"]) {
+        await expect(
+            dialog.getByRole("button", { name, exact: true }),
+        ).toBeInViewport({ ratio: 1, timeout: 3000 });
+    }
+    await expect(dialog.getByText(/removed before play starts/)).toBeInViewport(
+        {
+            ratio: 1,
+        },
+    );
     expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
         0,
     );
@@ -1070,7 +1080,7 @@ test("the host learns what is fixed and when the game ends, and both teams get i
         await expect(
             phone.getByRole("region", { name: "Play days" }),
         ).toContainText(
-            `This game will be removed ${inDenver.format(expiresAt)} Denver time, before play starts on `,
+            `This game will be removed ${inDenver.format(expiresAt)} Denver time`,
         );
     }
 

@@ -202,7 +202,7 @@ export function createReview(
 
     if (planned) {
         const named = planned.publicName
-            ? `${planned.publicName}\nAnyone can see this name and whether the game is waiting, playing or between rounds until the game is removed. You can’t change the name later. Joining takes a team link.\n\n`
+            ? `${planned.publicName}\nAnyone can see this name and the game’s status until the game is removed. You can’t change the name later. Joining takes a team link.\n\n`
             : "";
         const days = planned.days.map(
             ({ date, startMinute, endMinute, count }) =>
@@ -211,7 +211,10 @@ export function createReview(
         const locked = setup.startStopId
             ? `hiding time and start for both teams. ${star}`
             : "and hiding time for both teams.";
-        const removedAt = planned.now && planned.now + GAME_LIFETIME_MS;
+        const removedAt =
+            planned.now === undefined
+                ? undefined
+                : planned.now + GAME_LIFETIME_MS;
         const lifetime = removedAt
             ? `you create it, about ${removalTime(removedAt)}`
             : "it’s created";

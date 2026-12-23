@@ -59,10 +59,7 @@ export function Confirmation({
                                 {dialog.review.title}
                             </AlertDialog.Title>
                             <AlertDialog.Description asChild>
-                                <div className="live-confirm-body">
-                                    <p className="live-confirm-detail">
-                                        {dialog.review.detail}
-                                    </p>
+                                <div className="live-confirm-body" tabIndex={0}>
                                     {dialog.review.warning && (
                                         <p
                                             className="live-message"
@@ -71,6 +68,9 @@ export function Confirmation({
                                             {dialog.review.warning}
                                         </p>
                                     )}
+                                    <p className="live-confirm-detail">
+                                        {dialog.review.detail}
+                                    </p>
                                 </div>
                             </AlertDialog.Description>
                             {(dialog.stage === "retry" ||
