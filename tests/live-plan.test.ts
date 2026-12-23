@@ -25,6 +25,7 @@ import {
     dayRefSchema,
     type GamePlan,
     gamePlanSchema,
+    isDayCurrent,
     MAX_PLAY_DAYS,
     type PlanInput,
     planInputSchema,
@@ -612,6 +613,107 @@ describe("creating a plan", () => {
         for (const [what, value] of damaged) {
             expect(gamePlanSchema.safeParse(value).success, what).toBe(false);
         }
+    });
+});
+
+describe("checking a saved day before a round", () => {
+    const LAKEWOOD = "34237";
+    type Row = [id: string, ...rest: unknown[]];
+    const republish = (change: object) => parseCatalog({ ...raw, ...change });
+    const edit = (rows: Row[], id: string, change: (row: Row) => Row) =>
+        rows.map((row) => (row[0] === id ? change(row) : row));
+    const without = (id: string) =>
+        republish({ stops: raw.stops.filter((row: Row) => row[0] !== id) });
+
+    function saved(template: Setup, stopIds?: string[]) {
+        const day = { date: SUN, ...hours, ...(stopIds && { stopIds }) };
+        const { plan, boards } = planned(
+            { ...template, date: SUN },
+            { days: [day], ...(stopIds && { suggestion: anyRoute }) },
+        );
+        const board = parseBoard(
+            JSON.parse(JSON.stringify(boards.get(plan.current.key))),
+        );
+        return { plan, board };
+    }
+
+    const everyStop = ids(manualBoard(small(), SUN));
+    const others = everyStop.filter((id) => id !== LAKEWOOD);
+
+    it("accepts a day the schedule still matches", () => {
+        for (const { plan, board } of [
+            saved(small({ startStopId: UNION })),
+            saved(small(), others),
+        ]) {
+            expect(isDayCurrent(catalog, plan, board)).toBe(true);
+        }
+    });
+
+    it("refuses a newer schedule even if nothing else changed", () => {
+        const { plan, board } = saved(small());
+        const newer = republish({ feedVersion: "next-feed" });
+        expect(isDayCurrent(newer, plan, board)).toBe(false);
+        const reviewed = dayBoard(newer, plan.template, { date: SUN });
+        expect(isDayCurrent(newer, plan, reviewed)).toBe(true);
+        expect(isDayCurrent(catalog, plan, reviewed)).toBe(false);
+    });
+
+    it("refuses a day that lost an approved stop", () => {
+        for (const { plan, board } of [
+            saved(small()),
+            saved(small(), everyStop),
+        ]) {
+            expect(isDayCurrent(without(LAKEWOOD), plan, board)).toBe(false);
+        }
+    });
+
+    it("compares suggested days by their approved stops only", () => {
+        const { plan, board } = saved(small(), others);
+        expect(isDayCurrent(without(LAKEWOOD), plan, board)).toBe(true);
+    });
+
+    it("refuses a manual day that would gain a stop", () => {
+        const { plan } = saved(small());
+        const before = dayBoard(without(LAKEWOOD), plan.template, {
+            date: SUN,
+        });
+        expect(isDayCurrent(catalog, plan, before)).toBe(false);
+    });
+
+    it.each<[string, object]>([
+        [
+            "a stop moved",
+            {
+                stops: edit(raw.stops, LAKEWOOD, ([id, name, lat, ...rest]) => [
+                    id,
+                    name,
+                    (lat as number) + 0.001,
+                    ...rest,
+                ]),
+            },
+        ],
+        [
+            "a line changed its name",
+            {
+                routes: edit(raw.routes, "A", ([id, code, , ...rest]) => [
+                    id,
+                    code,
+                    "Renamed line",
+                    ...rest,
+                ]),
+            },
+        ],
+        [
+            "the start lost its service",
+            { stops: raw.stops.filter((row: Row) => row[0] !== UNION) },
+        ],
+        ["the date left the schedule", { validTo: SAT }],
+    ])("refuses a day after %s", (_, change) => {
+        const { plan, board } = saved(
+            small({ startStopId: UNION }),
+            everyStop.filter((id) => id !== UNION),
+        );
+        expect(isDayCurrent(republish(change), plan, board)).toBe(false);
     });
 });
 

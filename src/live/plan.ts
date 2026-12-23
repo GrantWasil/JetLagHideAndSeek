@@ -4,6 +4,7 @@ import {
     type Board,
     createBoard,
     type Issue,
+    parseBoard,
     type Setup,
     setupIssues,
     setupSchema,
@@ -160,7 +161,7 @@ const invalid = (path: string, message: string) => ({
 export function createDayBoard(
     catalog: Catalog,
     template: Setup,
-    day: DayInput,
+    day: Pick<DayInput, "date" | "stopIds">,
     suggestion?: SuggestionSettings,
 ): { ok: true; board: Board } | { ok: false; issues: Issue[] } {
     const { date, stopIds } = day;
@@ -198,6 +199,27 @@ export function createDayBoard(
             ...eligibleIds.filter((id) => !picked.has(id)),
         ].sort(),
     });
+}
+
+/** Parsing puts the fields in one order, so equal maps give equal text. */
+function mapText(board: Board): string {
+    const { stops, routes, startStop } = parseBoard(board);
+    return JSON.stringify([stops, routes, startStop]);
+}
+
+/** Whether the schedule still gives a saved day the map that players reviewed. */
+export function isDayCurrent(
+    catalog: Catalog,
+    { template, suggestion }: GamePlan,
+    saved: Board,
+): boolean {
+    // Line paths load only for the schedule version named on the board.
+    if (saved.feedVersion !== catalog.feedVersion) return false;
+    const { date } = saved.setup;
+    const stopIds = suggestion && saved.stops.map((stop) => stop.id);
+    const day = { date, stopIds };
+    const result = createDayBoard(catalog, template, day, suggestion);
+    return result.ok && mapText(result.board) === mapText(saved);
 }
 
 export function createPlan(
