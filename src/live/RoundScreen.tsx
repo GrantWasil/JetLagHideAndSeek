@@ -353,10 +353,7 @@ export function RoundScreen({
         else inspect(stop);
     });
     const onPoint = useStable((point: LatLng) => {
-        if (tab !== "plan") {
-            if (!line) inspection.close();
-            return;
-        }
+        if (tab !== "plan") return inspection.close();
         if (needsStop(plan.draft) && plan.draft.target === "point") {
             const stop = nearestStop(board.stops, point);
             if (stop) placePin(stopPin(stop));
@@ -633,7 +630,7 @@ export function RoundScreen({
                         circles={shapes.circles}
                         lines={shapes.lines}
                         line={line}
-                        onLineStop={inspect}
+                        onCloseLine={inspection.dismiss}
                         preview={tab === "plan" && mapQuestion !== undefined}
                         focusRequest={focusRequest}
                     />

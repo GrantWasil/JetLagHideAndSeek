@@ -19,6 +19,8 @@ import {
     markAt,
     NO_STOP_NEARBY,
     OSAGE,
+    pickFromLine,
+    spotOf,
     tapPlace,
     W,
 } from "./live-line-map";
@@ -661,13 +663,13 @@ test("one tap on a suggested stop shows the whole W and crosses out what the gam
     await shot(page, "line-w");
 
     const whole = await streetView(page);
-    await tapPlace(page, hasTouch, W.golden);
-    await expect(card.getByRole("heading")).toHaveText(
+    await card.getByText("See all 15 stops").click();
+    await pickFromLine(page, "Jefferson CO Government-Golden Station");
+    await expect(card.getByRole("heading").first()).toHaveText(
         "Jefferson CO Government-Golden Station",
     );
     await expect(card.locator(".stop-status")).toHaveText("Outside the border");
     await expectSameView(page, whole);
-    await card.getByText("See all 15 stops").click();
     const left = card.getByRole("list", { name: "Left out" });
     await expect(left.getByRole("button")).toHaveText([
         /^Federal Center Station/,
@@ -724,6 +726,26 @@ test("the first map tap on an open line goes back to the suggested stops, wherev
     await expect(card.getByRole("heading")).toHaveText("Garrison Station");
 });
 
+test("a double tap still zooms the map and counts as one tap on it", async ({
+    page,
+}) => {
+    await open(page);
+    await starterSmall(page);
+    const card = stopCard(page);
+    const doubleTap = async (place: { lat: number; lng: number }) => {
+        const { zoom } = await streetView(page);
+        const { x, y } = await spotOf(page, place);
+        await page.mouse.dblclick(x, y);
+        expect((await streetView(page)).zoom).toBeGreaterThan(zoom + 0.9);
+    };
+    await doubleTap(W.lakewood);
+    await expect(card.getByRole("heading")).toHaveText(
+        "Lakewood-Wadsworth Station",
+    );
+    await doubleTap(W.garrison);
+    await expect(card).toHaveCount(0);
+});
+
 test("one map tap closes a line that is still loading or failed to load", async ({
     page,
     hasTouch,
@@ -749,7 +771,6 @@ test("one map tap closes a line that is still loading or failed to load", async 
 
 test("a hub offers its lines by name, keeps the chosen one along the way and hands the search back", async ({
     page,
-    hasTouch,
 }) => {
     await open(page);
     await starterSmall(page);
@@ -770,11 +791,11 @@ test("a hub offers its lines by name, keeps the chosen one along the way and han
     await expect(card.getByText("3 left out")).toBeInViewport({ ratio: 1 });
     await expectWholeLine(page);
     const whole = await streetView(page);
-    await tapPlace(page, hasTouch, W.knox);
-    await expect(card.getByRole("heading")).toHaveText("Knox Station");
+    await pickFromLine(page, "Knox Station");
+    await expect(card.getByRole("heading").first()).toHaveText("Knox Station");
     await expectSameView(page, whole);
-    await tapPlace(page, hasTouch, W.union);
-    await expect(card.getByRole("heading")).toHaveText("Union Station");
+    await pickFromLine(page, "Union Station");
+    await expect(card.getByRole("heading").first()).toHaveText("Union Station");
     await expect(chip(page, "W Line")).toHaveAttribute("aria-pressed", "true");
     await expectSameView(page, whole);
     await shot(page, "line-hub");
@@ -930,11 +951,11 @@ test("excluding a stop and choosing a start from the card show on the line", asy
     await expect(card).toContainText("11 of 15 stops in the game");
     await expect(card).toContainText("1 excluded");
     await expect(card).toContainText("3 left out");
-    await tapPlace(page, hasTouch, W.garrison);
+    await pickFromLine(page, "Garrison Station");
     expect(await markAt(page, W.lakewood)).toBe("hollow");
     await expectSameView(page, whole);
 
-    await tapPlace(page, hasTouch, W.golden);
+    await pickFromLine(page, "Jefferson CO Government-Golden Station");
     await expect(card.locator(".stop-status")).toHaveText("Outside the border");
     await card.getByRole("button", { name: "Use as start" }).click();
     await expect(card).toHaveCount(0);
@@ -1079,6 +1100,7 @@ test("a tapped stop can be both the start and excluded, and the star never takes
         ),
     ).toContain("leaflet-container");
     expect(Math.hypot(x - map.x, y - map.y)).toBeGreaterThan(20);
+    await page.waitForTimeout(400);
     await tap(page, hasTouch, map.x, map.y);
     await expect(card).toContainText("Excluded");
     await expect(card).toContainText("Start for both teams");

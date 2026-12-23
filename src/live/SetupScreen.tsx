@@ -507,9 +507,7 @@ export function SetupScreen({
     ) : null;
 
     const mapClick = !editor
-        ? line
-            ? undefined
-            : inspection.close
+        ? inspection.close
         : editor.mode === "draw"
           ? (point: LatLng) =>
                 editBorder({ type: "append", at: [point.lng, point.lat] })
@@ -554,7 +552,7 @@ export function SetupScreen({
                         onStop={inspect}
                         onPoint={mapClick}
                         line={line}
-                        onLineStop={inspect}
+                        onCloseLine={inspection.dismiss}
                         focusRequest={focusRequest}
                         editingBorder={editing}
                         start={mapStart}
