@@ -220,22 +220,28 @@ export function proposeBorder({
             all.some((other) => p !== other && apart(p, other) <= guideRadius),
     );
     const places = connected.length >= minimum ? connected : all;
-    const middle: Flat = [
-        median(places.map(([east]) => east)),
-        median(places.map(([, north]) => north)),
-    ];
-    const nearestFirst = [...places].sort(
-        (a, b) =>
-            apart(a, middle) - apart(b, middle) || a[0] - b[0] || a[1] - b[1],
-    );
-    let hull: Flat[] = [origin];
+    let hull = hullOf([origin, ...places]);
     let outline = outlineOf(hull);
-    for (const place of nearestFirst) {
-        const wider = hullOf([...hull, place]);
-        if (!wider.includes(place)) continue;
-        const around = outlineOf(wider);
-        if (ringAreaSqMi(closeRing(around)) > ceiling) continue;
-        [hull, outline] = [wider, around];
+    if (ringAreaSqMi(closeRing(outline)) > ceiling) {
+        const middle: Flat = [
+            median(places.map(([east]) => east)),
+            median(places.map(([, north]) => north)),
+        ];
+        places.sort(
+            (a, b) =>
+                apart(a, middle) - apart(b, middle) ||
+                a[0] - b[0] ||
+                a[1] - b[1],
+        );
+        hull = [origin];
+        outline = outlineOf(hull);
+        for (const place of places) {
+            const wider = hullOf([...hull, place]);
+            if (!wider.includes(place)) continue;
+            const around = outlineOf(wider);
+            if (ringAreaSqMi(closeRing(around)) > ceiling) continue;
+            [hull, outline] = [wider, around];
+        }
     }
     const drawn = borderFromRing(closeRing(outline));
     if (!roads.length) return drawn;
