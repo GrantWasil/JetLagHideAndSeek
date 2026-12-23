@@ -6,6 +6,7 @@ import {
     type Invite,
     tokenSchema,
 } from "@/live/api";
+import type { TeamId } from "@/live/protocol";
 import {
     inviteFromHash,
     inviteLink,
@@ -702,5 +703,83 @@ describe("storage the browser refuses", () => {
         allow();
         openStore(local, memory()).saveInvite(gameX.b);
         expect(savedInvites(store)).toEqual([gameX.b]);
+    });
+});
+
+describe("confirming a team", () => {
+    const setUp = () => {
+        const local = memory();
+        const store = openStore(local, memory());
+        const unsubscribe = vi.fn(async () => ({
+            ok: true as const,
+            value: true as const,
+            at: 0,
+        }));
+        const join = (invite: Invite, team: TeamId, name?: string) =>
+            rememberTeam(store, { unsubscribe }, invite, team, name);
+        const alertsOn = (invite: Invite, team: TeamId) => {
+            const prefs = {
+                deviceId: crypto.randomUUID(),
+                name: "Sam",
+                alerts: true,
+            };
+            store.savePrefs(invite.gameId, team, prefs);
+            return prefs;
+        };
+        return { local, store, unsubscribe, join, alertsOn };
+    };
+
+    test("the team and public name are listed, and a later visit keeps the name", () => {
+        const { store, join } = setUp();
+        join(gameX.a, "a", "Saturday");
+        join(gameY.b, "b");
+        join(gameX.a, "a");
+        expect(store.savedGames()).toStrictEqual([
+            { invite: gameX.a, team: "a", name: "Saturday" },
+            { invite: gameY.b, team: "b" },
+        ]);
+    });
+
+    test("moving between games leaves every game's alerts and settings alone", () => {
+        const { store, unsubscribe, join, alertsOn } = setUp();
+        join(gameX.a, "a");
+        const x = alertsOn(gameX.a, "a");
+        join(gameY.b, "b");
+        const y = alertsOn(gameY.b, "b");
+        join(gameX.a, "a");
+        expect(unsubscribe).not.toHaveBeenCalled();
+        expect(store.prefs(gameX.a.gameId, "a")).toEqual(x);
+        expect(store.prefs(gameY.b.gameId, "b")).toEqual(y);
+    });
+
+    test("switching teams after visiting another game retires only the old team", () => {
+        const { store, unsubscribe, join, alertsOn } = setUp();
+        join(gameX.a, "a");
+        const x = alertsOn(gameX.a, "a");
+        join(gameY.b, "b");
+        const y = alertsOn(gameY.b, "b");
+        join(gameX.b, "b");
+        expect(unsubscribe).toHaveBeenCalledExactlyOnceWith(
+            gameX.a,
+            x.deviceId,
+        );
+        expect(store.prefs(gameX.a.gameId, "a")).toEqual({
+            ...x,
+            alerts: false,
+        });
+        expect(store.prefs(gameY.b.gameId, "b")).toEqual(y);
+    });
+
+    test("choosing a team resolves that game and no other unfinished game", () => {
+        const { local, store, join } = setUp();
+        const waiting = newCreation(false);
+        const chosen = newCreation();
+        const team = teamInvites(chosen.request);
+        store.saveCreation(chosen);
+        store.saveCreation(waiting);
+        join(team.a, "a");
+        expect(store.creations()).toEqual([waiting]);
+        expect(store.tabCreation()).toEqual(waiting);
+        expect(JSON.stringify([...local.data])).not.toContain(team.b.token);
     });
 });

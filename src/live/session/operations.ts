@@ -20,22 +20,20 @@ export function rememberTeam(
     api: Pick<GameApi, "unsubscribe">,
     invite: Invite,
     team: TeamId,
-) {
-    const previous = store.savedInvite();
+    name?: string,
+): void {
+    const previous = store
+        .savedGames()
+        .find((game) => game.invite.gameId === invite.gameId)?.invite;
     if (previous && !sameInvite(previous, invite)) {
-        for (const id of ["a", "b"] as const) {
-            if (previous.gameId === invite.gameId && id === team) continue;
-            const prefs = store.prefs(previous.gameId, id);
-            if (prefs?.alerts) {
-                store.savePrefs(previous.gameId, id, {
-                    ...prefs,
-                    alerts: false,
-                });
-                void api.unsubscribe(previous, prefs.deviceId);
-            }
+        const left = team === "a" ? "b" : "a";
+        const prefs = store.prefs(invite.gameId, left);
+        if (prefs?.alerts) {
+            store.savePrefs(invite.gameId, left, { ...prefs, alerts: false });
+            void api.unsubscribe(previous, prefs.deviceId);
         }
     }
-    store.saveInvite(invite);
+    store.saveInvite(invite, { team, name });
     store.forgetCreation(invite.gameId);
 }
 
