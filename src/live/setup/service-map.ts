@@ -1,9 +1,10 @@
 import { type Point, type Ring, ringContains } from "@/live/board";
 import { loadLine, type TransitLine } from "@/live/lines";
-import type {
-    LineService,
-    ReachSample,
-    StopService,
+import {
+    type LineService,
+    reachAt,
+    type ReachProfile,
+    type StopService,
 } from "@/live/setup/service";
 import { type Catalog, dateProblem, serviceDay } from "@/live/transit";
 
@@ -112,17 +113,26 @@ export const reachBands = [
     { label: "None", color: "#db2615" },
 ] as const;
 
-/** How many of the samples reach each stop. Stops no sample reaches are absent. */
-export function countReached(
-    samples: readonly ReachSample[],
-): Map<string, number> {
-    const hits = new Map<string, number>();
-    for (const { reachedIds } of samples)
-        for (const id of reachedIds) hits.set(id, (hits.get(id) ?? 0) + 1);
-    return hits;
+/** How many of `total` departures reach each stop. A missing stop has none. */
+export type ReachTally = { hits: ReadonlyMap<string, number>; total: number };
+
+/** Counts one departure minute, or with null every minute of the hours. */
+export function tallyReach(
+    profile: ReachProfile,
+    departure: number | null,
+): ReachTally {
+    if (departure === null)
+        return {
+            hits: new Map(
+                profile.stopIds.map((id, i) => [id, profile.hits[i]]),
+            ),
+            total: profile.counts.length,
+        };
+    const { reachedIds } = reachAt(profile, departure);
+    return { hits: new Map(reachedIds.map((id) => [id, 1])), total: 1 };
 }
 
-/** `hits` counts the sampled departures that reach a stop, out of `total`. */
+/** `hits` counts the departures that reach a stop, out of `total`. */
 export function reachBand(hits: number, total: number): Band {
     const [every, some, none] = reachBands;
     if (hits === 0) return none;

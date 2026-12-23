@@ -7,14 +7,15 @@ import type { TransitLine } from "@/live/lines";
 import {
     analyzeService,
     type LineService,
+    type ReachProfile,
     type StopService,
 } from "@/live/setup/service";
 import {
-    countReached,
     frequencyBand,
     insideBorder,
     leastFrequentByStop,
     reachBand,
+    tallyReach,
 } from "@/live/setup/service-map";
 import { loadTimetable } from "@/live/setup/timetable";
 import { parseCatalog, serviceDay } from "@/live/transit";
@@ -307,25 +308,47 @@ describe("frequencyBand", () => {
     });
 });
 
-test("a stop's reach counts every start, some starts or none", () => {
-    const samples = [
-        { departureMinutes: 600, reachedIds: ["ALWAYS", "ONCE"] },
-        { departureMinutes: 605, reachedIds: ["ALWAYS"] },
-        { departureMinutes: 610, reachedIds: ["TWICE", "ALWAYS"] },
-        { departureMinutes: 615, reachedIds: ["TWICE", "ALWAYS"] },
-    ];
-    const hits = countReached(samples);
-    expect(
-        ["ALWAYS", "TWICE", "ONCE", "NEVER"].map((id) => {
+describe("a stop's reach", () => {
+    const [always, twice, once] = [1, 2, 4];
+    const profile: ReachProfile = {
+        startMinute: 600,
+        stopIds: ["ALWAYS", "TWICE", "ONCE", "NEVER"],
+        hits: Uint16Array.of(4, 2, 1, 0),
+        counts: Uint16Array.of(2, 1, 2, 2),
+        reached: Uint8Array.of(
+            always | once,
+            always,
+            always | twice,
+            always | twice,
+        ),
+    };
+    const bands = (departure: number | null) => {
+        const { hits, total } = tallyReach(profile, departure);
+        return profile.stopIds.map((id) => {
             const count = hits.get(id) ?? 0;
-            return [count, reachBand(count, samples.length).label];
-        }),
-    ).toEqual([
-        [4, "Every"],
-        [2, "Some"],
-        [1, "Some"],
-        [0, "None"],
-    ]);
+            return [count, total, reachBand(count, total).label];
+        });
+    };
+
+    test("counts every departure minute, some or none", () => {
+        expect(bands(null)).toEqual([
+            [4, 4, "Every"],
+            [2, 4, "Some"],
+            [1, 4, "Some"],
+            [0, 4, "None"],
+        ]);
+    });
+
+    test("at one minute is only yes or no", () => {
+        expect(bands(600)).toEqual([
+            [1, 1, "Every"],
+            [0, 1, "None"],
+            [1, 1, "Every"],
+            [0, 1, "None"],
+        ]);
+        expect(bands(603).map(([count]) => count)).toEqual([1, 1, 0, 0]);
+        expect(() => tallyReach(profile, 604)).toThrow(RangeError);
+    });
 });
 
 test("a stop shows its less frequent direction, in either order", () => {

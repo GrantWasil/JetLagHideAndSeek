@@ -310,59 +310,48 @@
     font-weight: 700;
 }
 
-.departures__bars {
-    display: flex;
-    height: 88px;
-}
-
-.departures__bars label {
+.departures__chart {
     position: relative;
-    flex: 1;
-    display: flex;
-    align-items: flex-end;
-    min-width: 0;
-    padding: 0 1.5px;
-    cursor: pointer;
-}
-
-.departures__bars label::before {
-    content: "";
-    position: absolute;
-    inset: 0 1.5px;
+    height: 64px;
     border-radius: 3px 3px 0 0;
     background: #eef2f6;
+    cursor: pointer;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
-.departures__bars input {
+.departures__chart svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    fill: var(--muted);
+}
+
+.departures__chart input {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     margin: 0;
     opacity: 0;
-    cursor: pointer;
-}
-
-.departures__bar {
-    position: relative;
-    width: 100%;
-    border-radius: 3px 3px 0 0;
-    background: var(--muted);
     pointer-events: none;
 }
 
-.departures__bars input:checked ~ .departures__bar {
-    background: var(--primary);
-}
-
-.departures__bars label:has(input:checked)::before {
-    background: #b9cdf2;
-}
-
-.departures__bars label:has(input:focus-visible) {
-    border-radius: 3px;
+.departures__chart:has(input:focus-visible) {
     outline: 3px solid var(--primary);
     outline-offset: 1px;
+}
+
+.departures__mark {
+    position: absolute;
+    inset-block: -4px;
+    width: 4px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background: var(--primary);
+    box-shadow: 0 0 0 2px #ffffff;
+    pointer-events: none;
 }
 
 .departures__axis {
@@ -378,12 +367,14 @@
 .departures__pick {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
 }
 
 .departures__pick p {
     flex: 1;
+    align-content: center;
     min-width: 0;
+    min-height: 4.05em;
     font-size: 0.9375rem;
     line-height: 1.35;
     text-align: center;
@@ -420,7 +411,7 @@
 }
 
 @media (forced-colors: active) {
-    .service :is(.service-dot, .departures__bar) {
+    .service :is(.service-dot, .departures__chart, .departures__mark) {
         forced-color-adjust: none;
     }
 }

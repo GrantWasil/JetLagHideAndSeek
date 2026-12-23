@@ -7,7 +7,7 @@ import {
     frequencyBands,
     leastFrequentByStop,
 } from "@/live/setup/service-map";
-import type { ReachGroup } from "@/live/setup/service-text";
+import { formatTime, type ReachGroup } from "@/live/setup/service-text";
 
 const SHORT_BAND: Record<(typeof frequencyBands)[number]["label"], string> = {
     "Up to 10 min": "≤10",
@@ -59,9 +59,23 @@ export function FrequencyKey({ points }: { points?: readonly StopService[] }) {
     );
 }
 
-export function ReachKey({ groups }: { groups: readonly ReachGroup[] }) {
+/** Names the departure on show, or how many the counts cover. */
+export function ReachKey({
+    groups,
+    departure,
+    departures,
+}: {
+    groups: readonly ReachGroup[];
+    departure: number | null;
+    departures: number;
+}) {
     return (
         <ul className="service-key num" aria-label="Hiding stops in reach">
+            <li>
+                {departure === null
+                    ? `Of ${formatCount(departures)} departures`
+                    : `Leaving at ${formatTime(departure)}`}
+            </li>
             {groups.map(({ label, title, color, items }) => (
                 <li key={label} style={bandColor(color)}>
                     <span className="service-dot" />

@@ -3,19 +3,23 @@ import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 
 import { MEDIUM_BOUNDARY } from "@/live/board";
+import { stopsInside } from "@/live/setup/draft";
 import {
     analyzeService,
     type LineService,
+    type ServiceQuery,
     type StopService,
 } from "@/live/setup/service";
+import { tallyReach } from "@/live/setup/service-map";
 import {
-    describeSamples,
+    describeDepartures,
+    describeReach,
     formatGap,
     formatHours,
     lineCaveat,
     lineGap,
     otherWay,
-    reachTimes,
+    reachCount,
     stopGap,
     stopsByBand,
     stopsByReach,
@@ -48,27 +52,34 @@ function line(
 
 const DAY = { date: "2026-12-26", startMinute: 600, endMinute: 720 };
 
+const HIDING_MINUTES = 60;
+const catalog = parseCatalog(
+    JSON.parse(readPublic("/live/denver-transit.json")),
+);
+
+/** Reads the published schedule for `DAY` and the Medium border. */
+async function analyzeDay(query: Pick<ServiceQuery, "stopIds" | "origin">) {
+    vi.stubGlobal("fetch", async (url: string) => {
+        return new Response(readPublic(url));
+    });
+    const timetable = await loadTimetable(
+        catalog,
+        serviceDay(catalog, DAY.date),
+        { window: { ...DAY, endMinute: DAY.endMinute + HIDING_MINUTES } },
+    );
+    return analyzeService(timetable, {
+        ...DAY,
+        boundary: MEDIUM_BOUNDARY,
+        hidingMinutes: HIDING_MINUTES,
+        ...query,
+    });
+}
+
 describe("the W on December 26 from 10 to noon", () => {
     let w: LineService;
 
     beforeAll(async () => {
-        vi.stubGlobal("fetch", async (url: string) => {
-            return new Response(readPublic(url));
-        });
-        const catalog = parseCatalog(
-            JSON.parse(readPublic("/live/denver-transit.json")),
-        );
-        const timetable = await loadTimetable(
-            catalog,
-            serviceDay(catalog, DAY.date),
-            { window: DAY },
-        );
-        const { lines } = analyzeService(timetable, {
-            ...DAY,
-            boundary: MEDIUM_BOUNDARY,
-            hidingMinutes: 60,
-            stopIds: [],
-        });
+        const { lines } = await analyzeDay({ stopIds: [] });
         w = lines.find(
             ({ routeId }) => catalog.routeById.get(routeId)?.code === "W",
         )!;
@@ -151,11 +162,11 @@ describe("reach", () => {
         mode: "bus" as const,
         routeIds: ["1"],
     }));
-    const samples = [
-        { departureMinutes: 600, reachedIds: ["always", "early"] },
-        { departureMinutes: 605, reachedIds: ["always", "late"] },
-        { departureMinutes: 610, reachedIds: ["always", "late"] },
-    ];
+    const tally = (total: number, hits: Record<string, number>) => ({
+        total,
+        hits: new Map(Object.entries(hits)),
+    });
+    const hours = tally(120, { always: 120, early: 1, late: 119, never: 0 });
     const summary = (...group: Parameters<typeof stopsByReach>) =>
         stopsByReach(...group).map(({ title, items }) => [
             title,
@@ -163,7 +174,7 @@ describe("reach", () => {
         ]);
 
     test("groups every hiding stop by how many departures reach it", () => {
-        expect(summary(stops, samples, false)).toEqual([
+        expect(summary(stops, hours)).toEqual([
             ["Every time", "always"],
             ["Sometimes", "late", "early"],
             ["Never", "never"],
@@ -171,40 +182,77 @@ describe("reach", () => {
     });
 
     test("one departure either reaches a stop or misses it", () => {
-        expect(summary(stops, samples.slice(0, 1), true)).toEqual([
+        const once = tally(1, { always: 1, early: 1 });
+        expect(summary(stops, once)).toEqual([
             ["Reached", "always", "early"],
             ["Missed", "late", "never"],
         ]);
-        expect(summary(stops.slice(0, 2), samples.slice(0, 1), true)).toEqual([
+        expect(summary(stops.slice(0, 2), once)).toEqual([
             ["Reached", "always", "early"],
         ]);
     });
 
-    test("names the departures that change the answer", () => {
-        expect(reachTimes(samples, "early")).toBe(
-            "In reach only when leaving at 10:00 AM.",
+    test("finds the minutes between samples from Union Station", async () => {
+        const inside = stopsInside(
+            serviceDay(catalog, DAY.date).stops,
+            MEDIUM_BOUNDARY,
         );
-        expect(reachTimes(samples, "late")).toBe(
-            "Out of reach when leaving at 10:00 AM.",
+        const { profile } = await analyzeDay({
+            stopIds: inside.map(({ id }) => id),
+            origin: inside.find(({ id }) => id === "33727"),
+        });
+        const sizes = (departure: number | null) =>
+            stopsByReach(inside, tallyReach(profile!, departure)).map(
+                ({ title, items }) => [title, items.length],
+            );
+        expect(sizes(null)).toEqual([
+            ["Every time", 683],
+            ["Sometimes", 3647],
+            ["Never", 1256],
+        ]);
+        expect(sizes(612)).toEqual([
+            ["Reached", 2174],
+            ["Missed", 3412],
+        ]);
+    });
+
+    test("counts a stop's departures out of all of them", () => {
+        expect(describeReach(119, 120)).toBe("119 of 120 departures reach it.");
+        expect(describeReach(1, 120)).toBe("1 of 120 departures reaches it.");
+        expect(describeReach(120, 120)).toBe("All 120 departures reach it.");
+        expect(describeReach(0, 120)).toBe(
+            "None of the 120 departures reach it.",
         );
-        expect(reachTimes(samples, "always")).toBe(
-            "In reach at every departure we tried.",
+        expect(reachCount(119, 120)).toBe("119 of 120");
+    });
+
+    test("answers for the chosen minute before the hours", () => {
+        const at = (reached: boolean) => ({ minute: 612, reached });
+        expect(describeReach(119, 120, at(false))).toBe(
+            "Out of reach leaving at 10:12 AM. 119 of 120 departures reach it.",
         );
-        expect(reachTimes(samples, "never")).toBe(
-            "Out of reach at every departure we tried.",
+        expect(describeReach(1, 120, at(true))).toBe(
+            "In reach leaving at 10:12 AM. 1 of 120 departures reaches it.",
         );
     });
 
-    test("says how the departures are spaced and that each gets the full timer", () => {
-        expect(describeSamples(samples, DAY, 30)).toBe(
-            "3 departures, 5 min apart. Each gets the full 30 min.",
+    test("hours of one minute have no count to give", () => {
+        expect(describeReach(1, 1, { minute: 600, reached: true })).toBe(
+            "In reach leaving at 10:00 AM.",
         );
-        const spread = [600, 611, 618].map((departureMinutes) => ({
-            departureMinutes,
-            reachedIds: [],
-        }));
-        expect(describeSamples(spread, DAY, 60)).toBe(
-            "3 departures spread over 10 AM to 12 PM. Each gets the full 60 min.",
+        expect(reachCount(1, 1)).toBe("Reached");
+        expect(reachCount(0, 1)).toBe("Missed");
+    });
+
+    test("names the first and last departure and gives each the full timer", () => {
+        expect(describeDepartures(DAY, 30)).toBe(
+            "120 departures, one each minute from 10:00 AM to 11:59 AM Denver time. Each gets the full 30 min.",
+        );
+        expect(
+            describeDepartures({ ...DAY, startMinute: 0, endMinute: 1440 }, 60),
+        ).toContain("1,440 departures, one each minute from 12:00 AM to 11:59");
+        expect(describeDepartures({ ...DAY, endMinute: 601 }, 60)).toBe(
+            "1 departure, at 10:00 AM Denver time. It gets the full 60 min.",
         );
     });
 });

@@ -4,13 +4,13 @@ import { useMap } from "react-leaflet";
 
 import type { Ring } from "@/live/board";
 import type { TransitLine } from "@/live/lines";
-import type { LineService, ReachSample } from "@/live/setup/service";
+import type { LineService } from "@/live/setup/service";
 import {
-    countReached,
     frequencyBand,
     insideBorder,
     leastFrequentByStop,
     reachBand,
+    type ReachTally,
 } from "@/live/setup/service-map";
 import { INK } from "@/live/stop-tiles";
 import type { TransitStop } from "@/live/transit";
@@ -184,30 +184,29 @@ export function FrequencyLayer({
     return null;
 }
 
-/** Colors each stop by how many of the sampled departures reach it. */
+/** Colors each stop by how many of the tallied departures reach it. */
 export function ReachLayer({
     stops,
-    samples,
+    reach,
 }: {
     stops: readonly TransitStop[];
-    samples: readonly ReachSample[];
+    reach?: ReachTally;
 }) {
     const dots = useMemo(() => {
-        if (samples.length === 0) return [];
-        const reached = countReached(samples);
+        if (!reach) return [];
         return stops
             .map(({ id, lat, lng }) => ({
                 lat,
                 lng,
-                hits: reached.get(id) ?? 0,
+                hits: reach.hits.get(id) ?? 0,
             }))
             .sort((a, b) => a.hits - b.hits)
             .map(({ lat, lng, hits }) => ({
                 lat,
                 lng,
-                color: reachBand(hits, samples.length).color,
+                color: reachBand(hits, reach.total).color,
             }));
-    }, [stops, samples]);
+    }, [stops, reach]);
     useDots(dots);
     return null;
 }

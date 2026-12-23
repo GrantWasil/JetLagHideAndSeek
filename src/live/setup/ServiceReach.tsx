@@ -1,14 +1,22 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type ComponentProps, useId, useMemo, useRef, useState } from "react";
+import {
+    type ComponentProps,
+    type MouseEvent,
+    type PointerEvent,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 
 import type { PlayDay } from "@/live/plan";
 import { HEADING } from "@/live/play/stops";
 import { formatCount, searchStops } from "@/live/setup/draft";
-import type { ReachSample } from "@/live/setup/service";
-import { countReached } from "@/live/setup/service-map";
+import type { ReachProfile } from "@/live/setup/service";
+import type { ReachTally } from "@/live/setup/service-map";
 import {
-    describeSamples,
+    describeDepartures,
     formatTime,
+    reachCount,
     type ReachGroup,
 } from "@/live/setup/service-text";
 import { bandColor } from "@/live/setup/ServiceKey";
@@ -19,6 +27,7 @@ import { StopGlyph } from "@/live/StopGlyph";
 import type { TransitRoute, TransitStop } from "@/live/transit";
 
 const PAGE = 20;
+const DRAG_START_PX = 6;
 
 export type Origin = Pick<TransitStop, "id" | "name" | "lat" | "lng">;
 
@@ -142,122 +151,197 @@ export function OriginPicker({
     );
 }
 
+/** Steps along each minute's count, in a box as tall as `total`. */
+function outline(counts: Uint16Array, total: number): string {
+    const steps = Array.from(
+        counts,
+        (count, i) => `V${total - count}H${i + 1}`,
+    );
+    return `M0 ${total}${steps.join("")}V${total}Z`;
+}
+
 function DepartureChart({
-    samples,
+    profile: { startMinute, counts },
     total,
     departure,
     onDeparture,
 }: {
-    samples: readonly ReachSample[];
+    profile: ReachProfile;
     total: number;
     departure: number | null;
-    onDeparture: (departureMinutes: number | null) => void;
+    onDeparture: (departure: number | null) => void;
 }) {
-    const name = useId();
-    const counts = samples.map(({ reachedIds }) => reachedIds.length);
-    const [fewest, most] = [Math.min(...counts), Math.max(...counts)];
-    const timeOf = (count: number) =>
-        formatTime(samples[counts.indexOf(count)].departureMinutes);
-    const index = samples.findIndex(
-        ({ departureMinutes }) => departureMinutes === departure,
+    const press = useRef({ x: 0, y: 0, dragging: false });
+    const slider = useRef<HTMLInputElement>(null);
+    const path = useMemo(() => outline(counts, total), [counts, total]);
+    const [fewest, most] = useMemo(
+        () => [Math.min(...counts), Math.max(...counts)],
+        [counts],
     );
-    const step = (by: number) => () =>
-        onDeparture(samples[index + by].departureMinutes);
+    const last = startMinute + counts.length - 1;
+    const timeOf = (count: number) =>
+        formatTime(startMinute + counts.indexOf(count));
+
+    const pick = ({ currentTarget, clientX }: MouseEvent<HTMLElement>) => {
+        const { left, width } = currentTarget.getBoundingClientRect();
+        const minute = Math.floor(((clientX - left) / width) * counts.length);
+        onDeparture(
+            Math.min(Math.max(startMinute + minute, startMinute), last),
+        );
+    };
+    const drag = (event: PointerEvent<HTMLElement>) => {
+        if (event.buttons !== 1) return;
+        const { x, y, dragging } = press.current;
+        if (!dragging) {
+            const across = Math.abs(event.clientX - x);
+            const down = Math.abs(event.clientY - y);
+            if (across < DRAG_START_PX || across < down) return;
+            press.current.dragging = true;
+            event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        pick(event);
+    };
+
+    const readout = (
+        <p className="num" role="status">
+            {departure !== null ? (
+                <>
+                    Leaving at <strong>{formatTime(departure)}</strong>
+                    <br />
+                    <strong>
+                        {formatCount(counts[departure - startMinute])} of{" "}
+                        {formatCount(total)}
+                    </strong>{" "}
+                    stops
+                </>
+            ) : fewest === most ? (
+                <>
+                    <strong>
+                        {formatCount(most)} of {formatCount(total)}
+                    </strong>{" "}
+                    stops at every departure
+                </>
+            ) : (
+                <>
+                    <strong>
+                        {formatCount(fewest)} to {formatCount(most)}
+                    </strong>{" "}
+                    of {formatCount(total)}
+                    <br />
+                    Fewest {timeOf(fewest)}, most {timeOf(most)}
+                </>
+            )}
+        </p>
+    );
 
     return (
         <fieldset className="departures">
             <legend>Hiding stops in reach, by departure</legend>
-            <div className="departures__bars">
-                {samples.map(({ departureMinutes }, i) => (
-                    <label key={departureMinutes}>
+            {counts.length === 1 ? (
+                readout
+            ) : (
+                <>
+                    <div className="departures__pick">
+                        <button
+                            type="button"
+                            className="icon-button"
+                            aria-label="One minute earlier"
+                            disabled={
+                                departure === null || departure === startMinute
+                            }
+                            onClick={() =>
+                                departure !== null && onDeparture(departure - 1)
+                            }
+                        >
+                            <ChevronLeft aria-hidden size={20} />
+                        </button>
+                        {readout}
+                        <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={
+                                departure === null
+                                    ? "First departure"
+                                    : "One minute later"
+                            }
+                            disabled={departure === last}
+                            onClick={() =>
+                                onDeparture(
+                                    departure === null
+                                        ? startMinute
+                                        : departure + 1,
+                                )
+                            }
+                        >
+                            <ChevronRight aria-hidden size={20} />
+                        </button>
+                    </div>
+                    <div
+                        className="departures__chart"
+                        onPointerDown={({ clientX: x, clientY: y }) => {
+                            press.current = { x, y, dragging: false };
+                        }}
+                        onPointerMove={drag}
+                        onClick={(event) => {
+                            pick(event);
+                            slider.current?.focus({ preventScroll: true });
+                        }}
+                    >
+                        <svg
+                            viewBox={`0 0 ${counts.length} ${total}`}
+                            preserveAspectRatio="none"
+                            aria-hidden="true"
+                        >
+                            <path d={path} />
+                        </svg>
+                        {/* The place before the first minute means all of them. */}
                         <input
-                            type="radio"
-                            name={name}
-                            checked={i === index}
-                            onChange={() => onDeparture(departureMinutes)}
+                            ref={slider}
+                            type="range"
+                            aria-label="Departure time"
+                            aria-valuetext={
+                                departure === null
+                                    ? "All departures together"
+                                    : formatTime(departure)
+                            }
+                            min={startMinute - 1}
+                            max={last}
+                            value={departure ?? startMinute - 1}
+                            onChange={({ target }) =>
+                                onDeparture(
+                                    target.valueAsNumber < startMinute
+                                        ? null
+                                        : target.valueAsNumber,
+                                )
+                            }
                         />
-                        <span className="sr-only">
-                            {formatTime(departureMinutes)},{" "}
-                            {formatCount(counts[i])} of {formatCount(total)}{" "}
-                            stops
-                        </span>
-                        <span
-                            className="departures__bar"
-                            style={{ height: `${(counts[i] / total) * 100}%` }}
+                        {departure !== null ? (
+                            <span
+                                className="departures__mark"
+                                style={{
+                                    left: `${((departure - startMinute + 0.5) / counts.length) * 100}%`,
+                                }}
+                            />
+                        ) : null}
+                    </div>
+                    <div className="departures__axis num" aria-hidden="true">
+                        <span>{formatTime(startMinute)}</span>
+                        <span>Tap or drag</span>
+                        <span>{formatTime(last)}</span>
+                    </div>
+                    <label className="departures__all num">
+                        <input
+                            type="checkbox"
+                            checked={departure === null}
+                            onChange={({ target }) =>
+                                onDeparture(target.checked ? null : startMinute)
+                            }
                         />
+                        Show all {formatCount(counts.length)} departures
+                        together
                     </label>
-                ))}
-            </div>
-            <div className="departures__axis num" aria-hidden="true">
-                <span>{formatTime(samples[0].departureMinutes)}</span>
-                {samples.length > 1 ? (
-                    <span>
-                        {formatTime(
-                            samples[samples.length - 1].departureMinutes,
-                        )}
-                    </span>
-                ) : null}
-            </div>
-            <div className="departures__pick">
-                <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Earlier departure"
-                    disabled={index <= 0}
-                    onClick={step(-1)}
-                >
-                    <ChevronLeft aria-hidden size={20} />
-                </button>
-                <p className="num" role="status">
-                    {index < 0 ? (
-                        fewest === most ? (
-                            <>
-                                <strong>
-                                    {formatCount(most)} of {formatCount(total)}
-                                </strong>{" "}
-                                stops at every departure
-                            </>
-                        ) : (
-                            <>
-                                <strong>
-                                    {formatCount(fewest)} to {formatCount(most)}
-                                </strong>{" "}
-                                of {formatCount(total)} stops. Fewest at{" "}
-                                {timeOf(fewest)}, most at {timeOf(most)}.
-                            </>
-                        )
-                    ) : (
-                        <>
-                            Leaving at{" "}
-                            {formatTime(samples[index].departureMinutes)}
-                            <br />
-                            <strong>
-                                {formatCount(counts[index])} of{" "}
-                                {formatCount(total)}
-                            </strong>{" "}
-                            stops
-                        </>
-                    )}
-                </p>
-                <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Later departure"
-                    disabled={index === samples.length - 1}
-                    onClick={step(1)}
-                >
-                    <ChevronRight aria-hidden size={20} />
-                </button>
-            </div>
-            <label className="departures__all">
-                <input
-                    type="radio"
-                    name={name}
-                    checked={index < 0}
-                    onChange={() => onDeparture(null)}
-                />
-                Show all departures together
-            </label>
+                </>
+            )}
         </fieldset>
     );
 }
@@ -329,7 +413,8 @@ function ReachList({
 
 export function ReachResults({
     stops,
-    samples,
+    profile,
+    reach: { hits, total },
     groups,
     day,
     hidingMinutes,
@@ -340,7 +425,9 @@ export function ReachResults({
 }: {
     /** Sorted by name. */
     stops: readonly TransitStop[];
-    samples: readonly ReachSample[];
+    profile: ReachProfile;
+    /** Over all the hours, whatever the chosen departure. */
+    reach: ReachTally;
     groups: readonly ReachGroup[];
     day: PlayDay;
     hidingMinutes: number;
@@ -354,9 +441,8 @@ export function ReachResults({
         () => searchStops(stops, query, PAGE),
         [stops, query],
     );
-    const reached = useMemo(() => countReached(samples), [samples]);
     const rows = {
-        hitsOf: (id: string) => `${reached.get(id) ?? 0} of ${samples.length}`,
+        hitsOf: (id: string) => reachCount(hits.get(id) ?? 0, total),
         locatedId,
         onLocate,
     };
@@ -364,14 +450,12 @@ export function ReachResults({
     return (
         <>
             <DepartureChart
-                samples={samples}
+                profile={profile}
                 total={stops.length}
                 departure={departure}
                 onDeparture={onDeparture}
             />
-            <p className="help num">
-                {describeSamples(samples, day, hidingMinutes)}
-            </p>
+            <p className="help num">{describeDepartures(day, hidingMinutes)}</p>
             <section className="service-stops">
                 <h3>Departures that reach each stop</h3>
                 <SearchField
@@ -413,9 +497,13 @@ export function ReachNotes({ total }: { total: number }) {
                     to from the start may still show as missed.
                 </li>
                 <li>
-                    Every departure is checked against the same{" "}
-                    {formatCount(total)} hiding stops. A time between two
-                    departures can differ from both.
+                    Every whole minute in the hours counts as one departure,
+                    checked against the same {formatCount(total)} hiding stops.
+                </li>
+                <li>
+                    “Every time” means the schedule works at each of those
+                    minutes. It isn’t a promise. One late ride can make you miss
+                    the next.
                 </li>
             </ul>
         </details>

@@ -23,12 +23,13 @@ import type { PlayDay } from "@/live/plan";
 import { routeLabel } from "@/live/play/stops";
 import { useBackToClose } from "@/live/session/useBackToClose";
 import { formatDate, sameRing } from "@/live/setup/draft";
-import type { LineService, ReachSample } from "@/live/setup/service";
-import { loadServiceLines } from "@/live/setup/service-map";
+import type { LineService } from "@/live/setup/service";
+import { loadServiceLines, tallyReach } from "@/live/setup/service-map";
 import { requestService } from "@/live/setup/service-request";
 import {
+    describeReach,
     formatHours,
-    reachTimes,
+    reachCount,
     stopsByReach,
 } from "@/live/setup/service-text";
 import { FrequencyKey, ReachKey } from "@/live/setup/ServiceKey";
@@ -60,7 +61,6 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 const NO_LINES: LineService[] = [];
 const NO_SHAPES = new Map<string, TransitLine>();
-const NO_SAMPLES: ReachSample[] = [];
 const TAP_REACH = 22;
 const TRY_AGAIN =
     "Check your connection and try again. If that doesn’t help, reload the page.";
@@ -217,16 +217,17 @@ export function ServicePanel({
             )
                 return null;
             const stopIds = hidingStops.map(({ id }) => id);
-            return async (signal: AbortSignal) =>
-                (
-                    await requestService(
-                        { ...query, stopIds, origin: { lat, lng } },
-                        signal,
-                    )
-                ).samples;
+            return async (signal: AbortSignal) => {
+                const { profile } = await requestService(
+                    { ...query, stopIds, origin: { lat, lng } },
+                    signal,
+                );
+                if (!profile) throw new Error("The report has no reach");
+                return profile;
+            };
         }, [covered, reachOpened, query, hidingStops, lat, lng]),
     );
-    const samples = reachLoad.status === "ready" ? reachLoad.value : NO_SAMPLES;
+    const profile = reachLoad.status === "ready" ? reachLoad.value : undefined;
 
     const line =
         view.tab === "lines"
@@ -235,26 +236,35 @@ export function ServicePanel({
     const route = line && catalog.routeById.get(line.routeId);
     const lineId = route?.id ?? null;
     const shape = lineId === null ? undefined : shapes.get(lineId);
-    const departure =
-        view.tab === "reach" &&
-        samples.some((sample) => sample.departureMinutes === view.departure)
-            ? view.departure
+    const departure = useMemo(() => {
+        if (!profile || view.tab !== "reach") return null;
+        const { startMinute, counts } = profile;
+        if (counts.length === 1) return startMinute;
+        const { departure } = view;
+        return departure !== null && departure - startMinute in counts
+            ? departure
             : null;
-    const shownSamples = useMemo(
-        () =>
-            departure === null
-                ? samples
-                : samples.filter((s) => s.departureMinutes === departure),
-        [samples, departure],
+    }, [profile, view]);
+    const reach = useMemo(
+        () => profile && tallyReach(profile, null),
+        [profile],
     );
-    const drawnSamples = useDeferredValue(shownSamples);
+    const shownReach = useMemo(
+        () =>
+            profile && departure !== null
+                ? tallyReach(profile, departure)
+                : reach,
+        [profile, departure, reach],
+    );
+    const drawnReach = useDeferredValue(shownReach);
+    const hoursHit = (stopId: string) => reach?.hits.get(stopId) ?? 0;
     const byName = useMemo(() => {
         const { compare } = new Intl.Collator("en", { numeric: true });
         return [...hidingStops].sort((a, b) => compare(a.name, b.name));
     }, [hidingStops]);
     const reachGroups = useMemo(
-        () => stopsByReach(byName, shownSamples, departure !== null),
-        [byName, shownSamples, departure],
+        () => (shownReach ? stopsByReach(byName, shownReach) : []),
+        [byName, shownReach],
     );
 
     const catalogStops = useMemo(
@@ -320,11 +330,8 @@ export function ServicePanel({
         focusOn({ ...place, onlyIfOffscreen: true });
     }
     function locateReach(stop: TransitStop | null) {
-        if (!stop) return setLocated(undefined);
-        const hits = samples.filter(({ reachedIds }) =>
-            reachedIds.includes(stop.id),
-        ).length;
-        locate(stop, `${hits} of ${samples.length}`);
+        if (!stop || !reach) return setLocated(undefined);
+        locate(stop, reachCount(hoursHit(stop.id), reach.total));
     }
 
     function retry(load: { retry: () => void }) {
@@ -448,7 +455,7 @@ export function ServicePanel({
                                     <>
                                         <ReachLayer
                                             stops={hidingStops}
-                                            samples={drawnSamples}
+                                            reach={drawnReach}
                                         />
                                         <TapStop
                                             stops={hidingStops}
@@ -511,20 +518,33 @@ export function ServicePanel({
                                 {toggle}
                                 {view.tab === "lines" ? (
                                     <FrequencyKey points={line?.points} />
-                                ) : samples.length > 0 ? (
-                                    <ReachKey groups={reachGroups} />
+                                ) : reach ? (
+                                    <ReachKey
+                                        groups={reachGroups}
+                                        departure={departure}
+                                        departures={reach.total}
+                                    />
                                 ) : null}
                                 {view.tab === "reach" ? (
                                     <p
                                         className="service-located num"
                                         role="status"
                                     >
-                                        {located && samples.length > 0 ? (
+                                        {located && reach ? (
                                             <>
                                                 <strong>{located.name}.</strong>{" "}
-                                                {reachTimes(
-                                                    samples,
-                                                    located.id,
+                                                {describeReach(
+                                                    hoursHit(located.id),
+                                                    reach.total,
+                                                    departure === null
+                                                        ? undefined
+                                                        : {
+                                                              minute: departure,
+                                                              reached:
+                                                                  !!shownReach?.hits.get(
+                                                                      located.id,
+                                                                  ),
+                                                          },
                                                 )}
                                             </>
                                         ) : null}
@@ -644,15 +664,16 @@ export function ServicePanel({
                                                 Couldn’t check these trips.{" "}
                                                 {TRY_AGAIN}
                                             </Problem>
-                                        ) : reachLoad.status === "loading" ? (
+                                        ) : !profile || !reach ? (
                                             <Waiting>
-                                                Trying departures from{" "}
+                                                Trying every minute from{" "}
                                                 {origin.name}…
                                             </Waiting>
                                         ) : (
                                             <ReachResults
                                                 stops={byName}
-                                                samples={samples}
+                                                profile={profile}
+                                                reach={reach}
                                                 groups={reachGroups}
                                                 day={day}
                                                 hidingMinutes={hidingMinutes}
