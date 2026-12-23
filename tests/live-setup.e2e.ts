@@ -2136,7 +2136,14 @@ test("says which Denver hours a game created now wouldn't last for, and still cr
         else await expect(notice, at).toHaveCount(0);
     }
     const more = page.getByRole("button", { name: "Show more settings" });
-    if (await more.isVisible()) await more.click();
+    if (await more.isVisible()) {
+        await more.click();
+        const panel = page.getByRole("complementary", { name: "Game setup" });
+        await panel.evaluate(async (element) => {
+            const transitions = element.getAnimations();
+            await Promise.all(transitions.map((motion) => motion.finished));
+        });
+    }
     await notice.scrollIntoViewIfNeeded();
     await expect(notice).toBeInViewport({ ratio: 1 });
     expect(await notice.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(

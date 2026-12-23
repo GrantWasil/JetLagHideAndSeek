@@ -14,10 +14,10 @@ import { fileURLToPath } from "node:url";
 import { build } from "astro";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const outDir = join(root, "node_modules/.cache/live-setup-e2e");
+const port = Number(process.env.LIVE_SETUP_PORT ?? 4329);
+const outDir = join(root, `node_modules/.cache/live-setup-e2e-${port}`);
 const app = join(root, "src/live/App");
 const harness = join(root, "tests/live-setup-harness.tsx");
-const port = Number(process.env.LIVE_SETUP_PORT ?? 4329);
 
 function target(source, importer) {
     const path = source.split("?")[0].replace(/\.tsx$/, "");
