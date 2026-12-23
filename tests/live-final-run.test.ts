@@ -134,8 +134,18 @@ async function fromUnionStation(hidingMinutes: number) {
     const origin = day.stops.find(({ id }) => id === "33727");
     if (!origin) throw new Error("Union Station is missing");
     const timetable = await loadTimetable(catalog, day);
-    const ridesAt = (departureMinutes: number) =>
-        reachableStops(timetable, { origin, departureMinutes, hidingMinutes });
+    const ridesAt = (departureMinutes: number, mode?: "bus" | "rail") => {
+        const patterns = mode
+            ? timetable.patterns.filter(
+                  ({ routeId }) =>
+                      routeId && catalog.routeById.get(routeId)?.mode === mode,
+              )
+            : timetable.patterns;
+        return reachableStops(
+            { ...timetable, patterns },
+            { origin, departureMinutes, hidingMinutes },
+        );
+    };
     const analyze = (query: Partial<ServiceQuery>) => {
         const full: ServiceQuery = {
             date: DATE,
@@ -164,6 +174,20 @@ function profilesOf({ profile, finalRunProfile }: ServiceReport) {
 }
 
 describe("runs after the published RTD schedule", () => {
+    test("needs both rail and bus before the run to Bruce Randolph Ave & Franklin St", async () => {
+        const { stops, ridesAt } = await fromUnionStation(30);
+        const finish = "10947";
+        const finalRun = buildFinalRun(stops);
+        for (const mode of ["rail", "bus"] as const) {
+            const oneMode = ridesAt(AT_10_26, mode);
+            expect(finalRun(oneMode, 30).has(finish)).toBe(false);
+        }
+
+        const both = ridesAt(AT_10_26);
+        expect(both.has(finish)).toBe(false);
+        expect(finalRun(both, 30).get(finish)).toBe(19 * 60 + 6);
+    });
+
     test("runs from the Federal bus to Westminster Station at 10:26, but not at 10:25", async () => {
         expect(starterSetup(catalog, "small", DATE).hidingMinutes).toBe(30);
         const { stops, ridesAt, analyze } = await fromUnionStation(30);
