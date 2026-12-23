@@ -297,6 +297,78 @@ test("a blocked search can retry and both teams get the suggested stops", async 
     }
 });
 
+test("both teams get the planned border and a hider can claim a stop after a run", async ({
+    page,
+    browser,
+    baseURL,
+}) => {
+    const date = "2026-12-22";
+    await openSetup(page);
+    await page.getByLabel("Public game name").fill("One last run");
+    await page.getByLabel("Game date").fill(date);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await button(page, "Plan from start").click();
+    await page.getByLabel("Search starting stops").fill("Union Station");
+    await page
+        .getByRole("list", { name: "Matching starts" })
+        .getByRole("button", { name: /Rail/ })
+        .first()
+        .click();
+    await page.getByLabel("Leaving at").fill("10:26");
+    await button(page, "Preview border").click();
+    await button(page, "Use border and stops").click();
+    await create(page).click();
+    const request = page.waitForRequest("**/api/games");
+    await confirm(page, "Create game");
+    const { gameId, tokens, setup, plan } = (
+        await request
+    ).postDataJSON() as CreateRequest;
+    expect(setup.startStopId).toBe("33727");
+    expect(plan?.days[0].startMinute).toBe(626);
+    expect(plan?.suggestion).toMatchObject({ limit: 45, start: "fixed" });
+    expect(ringAreaSqMi(setup.boundary)).toBeLessThanOrEqual(100);
+    await button(page, "I'm on Team A").click();
+    const ready = waitForBoard(page, date);
+    await button(page, "Open Team A anyway").click();
+    const board = await ready;
+    const ids = board.stops.map(({ id }) => id);
+    expect(ids).toHaveLength(45);
+    expect(ids.slice().sort()).toEqual(plan?.days[0].stopIds?.slice().sort());
+    expect(board.stops.map((stop) => stop.name)).toContain(
+        "Westminster Station",
+    );
+    expect(board.stops.map((stop) => stop.name)).not.toContain(
+        "Federal Blvd & W 70th Ave",
+    );
+    expect(board.setup.boundary).toEqual(setup.boundary);
+    await button(page, "Start hiding").click();
+    await confirm(page, "Start hiding");
+    await page.getByLabel("Find your hiding stop").fill("Westminster Station");
+    await page
+        .getByRole("button", { name: /^Westminster Station/ })
+        .first()
+        .click();
+    await button(page, "I'm here").click();
+    await confirm(page, "I'm here");
+    await expect(
+        page.getByText("Your hiding stop", { exact: true }),
+    ).toBeVisible();
+    const guest = await browser.newPage({ baseURL });
+    try {
+        await stubTiles(guest);
+        const other = waitForBoard(guest, date);
+        await guest.goto(`/#join=${gameId}.${tokens.b}`);
+        const shared = await other;
+        expect(shared.setup.startStopId).toBe(setup.startStopId);
+        expect(shared.setup.boundary).toEqual(setup.boundary);
+        expect(shared.stops.map(({ id }) => id)).toEqual(ids);
+        await expect(guest.getByRole("timer")).toContainText("Hiding ends in");
+        await expect(guest.getByText("Your hiding stop")).toHaveCount(0);
+    } finally {
+        await guest.close();
+    }
+});
+
 test("the other team gets the road border the host checked before starting", async ({
     page,
     browser,
