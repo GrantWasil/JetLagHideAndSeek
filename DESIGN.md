@@ -239,6 +239,8 @@ This file covers the live game in `src/live`, served with the files in `public-l
 
 The live game is the Denver transit map a player checks between stops. Keep the map visible in setup and during play. A compact ink bar above it names the team, the role, and the time left. A white panel sits below the map on phones held upright. It moves to the right of the map on phones held sideways and from 900px. When a player changes the game size, a route filter, a border point, or a trial question, the map redraws and the count at the top of the panel changes on the same screen.
 
+The app opens on a games screen. It lists the games saved on this phone and the public names of other games. Opening a game leads to the map. Each game has its own team links, days, and clock.
+
 The live game keeps the original map’s visual style. It uses ink navy chrome, white panels, one blue for actions, outlined Lucide icons, and Poppins Bold headings. OpenStreetMap streets sit muted under the game border and the stop marks. Rail stops are squares and bus stops are circles. A trial that exists only on one phone has a dashed ink outline and a word such as **Preview** or **with trials**. Anything both teams can see is drawn solid. The live map uses OpenStreetMap tiles with visible attribution.
 
 **Key characteristics**
@@ -249,6 +251,16 @@ The live game keeps the original map’s visual style. It uses ink navy chrome, 
 - Dashed ink marks private trials. Solid lines mark shared state.
 - Every shared action opens one confirmation dialog first.
 - The shape of each stop shows its mode. Rail is an ink square and bus is a blue circle.
+
+### Who can see what
+
+| Audience     | What they see                                                                                          | How the app says so                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Anyone       | A game's public name and its **Waiting**, **Playing**, or **Between rounds** status                    | "Anyone can see these names" sits under **Ongoing games**. The name field and the creation dialog repeat it         |
+| Both teams   | The border, stops, start, play days, timer, sent questions, answers, and catches                       | Solid marks on the map. Each shared action goes through a confirmation                                              |
+| Hiders       | Their locked stop                                                                                      | The **Your hiding stop** card says the seekers can't see it                                                         |
+| Team members | Their team's link                                                                                      | The text beside each link says that anyone who has it can act for that team                                         |
+| One phone    | Its saved games, trials, stop suggestions before they are used, line inspection, and **Check service** | Dashed ink, the **Preview** badge, or a line of text such as "Trials stay on this phone. Teammates don't see them." |
 
 ## Colors
 
@@ -278,16 +290,23 @@ Ink and pale gray neutrals form the chrome. One blue marks actions and the chose
 - **Stop Red** (#c62828). Excluded stops, invalid fields, a zero zone count, destructive secondary buttons, and the unread dot on a tab. Danger messages use **Red Wash** (#fdecec) with **Red Ink** (#8e1b1b) text at 7.9:1.
 - **Late Amber** (#ffd48a). The clock label and time on the ink bar after hiding time runs out. It measures 9.8:1 on ink.
 
+### Service
+
+**Check service** uses its own scale for RTD frequency. The panel pairs each color with a number or a label.
+
+- **Lines and stops.** Up to 10 minutes between pickups is dark green (#01503f), up to 15 is green (#007f26), up to 30 is ocher (#c18700), and over 30 is red (#db2615). **Rare** is dark red (#5c0015) and **No trips** is gray (#727d8c).
+- **Reach.** A stop is green (#007f26) when every departure gets there, ocher (#c18700) when some do, and red (#db2615) when none do.
+
 ### Icon
 
-`public-live/live/icon.svg` draws a sky route line with two white stations and a marigold location pin on an ink square. The top bar of setup shows it at 40px. Its two colors are also used in the app.
+`public-live/live/icon.svg` draws a sky route line with two white stations and a marigold location pin on an ink square. The games screen shows it at 48px and runs its route line to both edges of the header. Its two colors are also used in the app.
 
-- **Icon Sky** (#66cdf7). The clock time and button borders on the ink bars. It measures 7.6:1 on ink.
+- **Icon Sky** (#66cdf7). The clock time, the route line in the games header, and button borders on the ink bars. It measures 7.6:1 on ink.
 - **Icon Marigold** (#ffcc57). The start star.
 
 ### In practice
 
-**Action color.** Reserve solid blue fills for primary actions and selected controls. Status hues stay on text, outlines, and marks. RTD route colors appear as small square swatches beside route codes and on the path of the one line a player is inspecting.
+**Action color.** Reserve solid blue fills for primary actions and selected controls. Status hues stay on text, outlines, and marks. RTD route colors appear as small square swatches beside route codes and on the path of the one line a player is inspecting. **Check service** colors lines by frequency and draws the selected line in ink.
 
 **Street contrast.** Street tiles render at `saturate(0.28) contrast(0.83) brightness(1.1)`. An ink veil at 32% covers everything outside the game border. The border is ink on a white casing, so it stands out on pale streets and on the veil. Stop marks and the border always draw above both.
 
@@ -303,9 +322,10 @@ Every count, timer, route code, and number input uses tabular numerals through `
 
 ### Hierarchy
 
-- **Page heading** (Poppins 700, 1.5rem, 1.2). Handoff and join pages.
+- **Page heading** (Poppins 700, 1.5rem, 1.2). The games screen, the handoff page, and message pages.
 - **Dialog title** (Poppins 700, 1.1875rem, 1.25). Confirmation questions and sheet titles.
 - **Bar title** (Poppins 700, 1.0625rem, 1.2). Top bar titles and panel section headings. Bar titles drop to 1rem below 390px.
+- **List heading** (Poppins 700, 1.125rem, 1.3). **On this phone**, **Ongoing games**, and the date in a day's review.
 - **Setup count** (system 700, 1.5rem, 1.15, tabular). The stop count and area in the setup panel head.
 - **Clock** (system 700, 1.375rem, 1.1, tabular). The top bar time, in Icon Sky. The play zone count uses the same size at 1.15.
 - **Body** (system 400, 1rem, 1.4). Panel text. Buttons use weight 600, and primary buttons and the selected tab use 700. Inputs never drop below 16px.
@@ -320,8 +340,10 @@ Every count, timer, route code, and number input uses tabular numerals through `
 
 ## Layout
 
-Each screen is a fixed full-viewport column. The top bar comes first, then the map, then the panel. Safe-area insets pad every edge.
+Each screen is a fixed full-viewport column. In setup and play, the top bar comes first, then the map, then the panel. Safe-area insets pad every edge.
 
+- **Games screen.** An ink header holds the title, **Create game**, and **Join game**. The lists scroll below it on Paper in one 34rem column.
+- **Day review and Check service.** Each opens over setup or play with its own top bar, map, and panel. The panel sizes match setup. Closing one returns to the same place.
 - **Phones held upright and tablets below 900px.** The panel sits under the map. The setup panel is 46dvh with a 260px minimum and expands to 76dvh. The play panel is 52dvh with a 300px minimum and expands to 80dvh. The Play, History, and Game tabs shrink the panel to its content, up to 52dvh, so waiting players see more map. Plan keeps the full height. Below 480px wide and up to 520px tall, the play panel takes 60dvh.
 - **Phones held sideways.** From 480px wide and up to 520px tall, the panel sits to the right of the map with a left rule. It takes 46vw, from 280px to 360px, plus the right safe area. The expand toggle hides.
 - **900px and wider.** The panel moves to the right of the map at 400px in setup and 420px in play, with a left rule. The expand toggle hides.
@@ -329,8 +351,8 @@ Each screen is a fixed full-viewport column. The top bar comes first, then the m
 - **Map overlays.** Zoom in, zoom out, and fit stack at top right with 8px gaps. The legend or the **Preview** badge sits at top left. Stop details use the scrollable panel so the whole line stays visible on the map.
 - **Border fit.** The map opens with the whole border in view and stays that way when the panel or screen changes size. The fit leaves room for the tools, the legend or badge, and the attribution when the map has space. Once a player pans or zooms, the map keeps their view until they tap **Show the whole border**. While the border is being edited, the gap around it grows from 8px to 12px, and only a change in map width fits it again.
 - **Small maps.** The map is a size container. The legend hides below 273px tall or 280px wide. The tools form a row below 182px tall or 250px wide. Below 72px tall the tools hide.
-- **Pages.** The handoff and join pages center one 34rem column with 16px gaps.
-- **Narrow phones.** Below 390px the setup icon and the word **Team** hide. Below 360px setup tab counts hide.
+- **Pages.** The handoff and message pages center one 34rem column with 16px gaps.
+- **Narrow phones.** Below 480px, **Games** and **Team** stack their icon over the word, and the game's name and round get their own row in the play bar. Below 430px, **Join game** in setup shortens to **Join**. Below 390px, the role moves under the team name. Below 360px, setup tab counts hide.
 
 Spacing steps are 4, 6, 8, 12, 16, 20, and 24px. Gaps inside controls use 6 to 8px. Panels pad at 16px and dialogs at 20px. Buttons, chips, text inputs, and tabs are at least 44px tall. List rows are 48px.
 
@@ -362,7 +384,7 @@ Dialogs and sheets sit over an ink overlay at 45%. Focus is a 3px Action Blue ou
 
 **Border handles.** Corners are 18px white dots with a 3px ink ring. The first corner is a 22px ink dot. Midpoints are 18px dots with an ink plus. A dragged corner scales to 1.25.
 
-**Start star.** The start is an Icon Marigold star with an ink outline and a white edge. It is 34px on the map and 22px in lists. A short ink post joins it to its stop, so the stop mark stays visible and still takes the tap. The star stands above, right, left, or below the stop, on the side that hides the fewest labels and stops. A white **Start** tag appears where it fits. A start tried in **Suggest stops** shows a smaller star inside a dashed ink circle.
+**Start star.** The start is an Icon Marigold star with an ink outline and a white edge. It is 34px on the map and 22px in lists. A short ink post joins it to its stop, so the stop mark stays visible and still takes the tap. The star stands above, right, left, or below the stop, on the side that hides the fewest labels and stops. A white **Start** tag appears where it fits. A start tried in **Suggest stops** or **Check service** shows a smaller star inside a dashed ink circle.
 
 **Lines.** The shared border is a solid 4px ink line on an 8px white casing. During an edit, the new border is a solid 3px ink line that turns red when it isn't valid. The old border stays as a dashed 2px ink line at 50% opacity, and the closing edge of a new drawing is dashed. A question tried on the Plan tab draws its circles and lines in ink with a 6px dash. A sent question draws the same shapes solid on the Play and History tabs. The hider's zone is a solid blue 2px circle with a 10% fill.
 
@@ -372,7 +394,7 @@ Dialogs and sheets sit over an ink overlay at 45%. Focus is a 3px Action Blue ou
 
 **Transit symbols.** Use shape as the first clue to the transit mode. Lists use the same 14px glyphs as the map, so a square is always rail.
 
-**Line inspection.** Show one line in its RTD color with ink and white edges. Fade other stops to 25% opacity. Crosses mark stops left out of the game, red slashes mark manual exclusions in setup and hollow marks show stops ruled out by answers. Space crowded crosses apart and keep the full count and list in the panel. The start star stays visible over a cross. Only this phone shows the line, and a cross never limits where players can ride.
+**Line inspection.** Show one line in its RTD color with ink and white edges. Fade other stops to 25% opacity. Crosses mark stops left out of the game, red slashes mark manual exclusions in setup and hollow marks show stops ruled out by answers. Space crowded crosses apart and keep the full count and list in the panel. The start star stays visible over a cross. Only this phone shows the line, and a cross never limits where players can ride. The first tap anywhere on the map closes the line, even on another stop, and brings back the earlier stops. The next tap can open another stop.
 
 ## Components
 
@@ -387,9 +409,18 @@ Buttons are plain and tall enough for one thumb. Primary and secondary buttons s
 - **Icon button.** A 44px square secondary. Over the map it carries the Float shadow. In banners, notices, and cards it drops its border.
 - **Working state.** A spinning `LoaderCircle` turns every 900ms, or every 2400ms with reduced motion, beside a verb such as **Sending** or **Swapping…**.
 
+### Games screen
+
+Each list looks like a transit line with one stop per game. The status is always written out.
+
+- **On this phone.** This list comes first and appears only when the phone has a game. Its line is Action Blue. A row shows the name, team, and status, with **Resume**. A new game shows **Send links** until someone picks a team, or **Finish** when its creation wasn't confirmed. A game without a public name reads "Unlisted game".
+- **Ongoing games.** Its line is Slate and each row ends in **Join**. Text above the list says that anyone can see the names and that joining takes a team link. A game on this phone appears only in the first list. **Refresh** reloads the list, and **Show more games** extends it.
+- **Stops on the line.** A waiting or unlisted game has a hollow stop, a game in play has a filled one, and a game between rounds has a small dot inside.
+- **Join dialog.** From a row, the title names the game and the dialog accepts only that game's links. From **Join game**, it accepts any team link.
+
 ### Top bar
 
-The ink bar answers "who am I and how long is left" after a phone wakes. The left side shows the team and role in Poppins, as in "Team B · Seeking", with "Round 1" below. The right side shows the clock label over the tabular time in Icon Sky, then an outlined **Team** button with the `Users` icon. The label reads "Hiding time" before the round, "Hiding ends in" during the countdown, "Hiding time is up" at zero, "Seeking for" while seeking, and "Found after" at the end. Setup shows the app icon, "Denver Hide & Seek", the date and hiding time, and **Join game**.
+The ink bar answers "who am I and how long is left" after a phone wakes. **Games** sits at the far left and returns to the list. Next come the team and role in Poppins, as in "Team B · Seeking". A smaller line gives the game's name, "Round 1", and the round's day once it starts. The right side shows the clock label over the tabular time in Icon Sky, then an outlined **Team** button with the `Users` icon. The label reads "Hiding time" before the round, "Hiding ends in" during the countdown, "Hiding time is up" at zero, "Seeking for" while seeking, and "Found after" at the end. Setup shows a back arrow to the games, "Denver Hide & Seek", the first date, how many more days are planned, the hiding time, and **Join game**.
 
 ### Panel tabs and count head
 
@@ -413,6 +444,27 @@ Inputs are 44px tall with a white fill, a Rule Gray border, 10px corners, and 8p
 - **Answer options.** The hider picks an answer from 48px rows with a 20px radio. A checked row takes Notice Wash and a 1px blue ring.
 - **Route and stop rows.** Rows are 48px with a 20px checkbox or a stop glyph. Route rows show a tabular route code with its RTD color swatch and a slate stop count.
 
+### Play days
+
+A day is a date with a start and end time in Denver. A game can have up to 21.
+
+- **In setup.** The **Game** tab shows **Game date**, **Start time**, and **End time**, then each later day with **Remove**, then **Add another day**. A line of help says that the map and stop count show the first day. A notice appears when a date falls after the game would be removed.
+- **Before a round.** Hiders choose from a **Play day** menu that marks today. The hours and stop count sit below it. Outside the hours, an amber note appears and **Start hiding** still works. Seekers see which day is on the map.
+- **During the game.** Either team can use **Play days** on the **Game** tab. Each day has a pencil and a trash can, and **Add a day** sits below the list. Once a round starts, a card shows the day it uses, and text says which round a change applies from.
+
+### Day review
+
+Each day's stops get a full-screen review with the **Preview** badge on the map. The top bar gives the day's place in the list, as in "Day 2 of 3". The panel head shows the date, hours, and stop count. The panel holds the start, **Check service**, and a searchable stop list. **Back** and **Use these stops** share the footer. In a game that exists, the primary button reads **Review change**. The confirmation dialog follows the last day.
+
+### Check service
+
+This read-only view opens from setup, from a suggestion preview, or from a day's review. The top bar shows the date, hours, and hiding time. The panel has two tabs. Closing the view leaves the setup as it was.
+
+- **Lines.** Every RTD line with a pickup inside the border, most frequent first. A row shows the route code in a box outlined in its frequency color, the name, and the typical gap in bold. A color key stays in the panel head.
+- **One line.** Tap a row or a line on the map. The line turns ink, the others fade to 25% opacity, and dots color its stops by their less frequent direction. The panel groups the stops with the least frequent first. **All lines** or one tap on the map goes back.
+- **Reach.** This tab counts departures from the start at every whole minute of the hours. The end time is left out, and each departure gets the full hiding time. The map and list show how many departures reach each hiding stop. Picking a minute shows that departure alone. A different start stays inside this view.
+- **Limits.** **How we count** opens a short list under the results. It says that the numbers come from RTD's schedule and leave out delays and closures.
+
 ### Border editor
 
 The editor replaces the setup tabs with a title, the live stop count and area, a hint, **Snap to**, and the buttons. The hint names the road under a point and the points that the border follows it to. It turns red to explain a refused change. On phones, the buttons drop their icons and share one row, so they also fit beside the map on a phone held sideways.
@@ -423,7 +475,7 @@ Each player can try a question privately before anyone sends it. Under **If they
 
 ### Confirmation dialog
 
-One dialog confirms each game action. Confirm before creating a game, starting the timer, locking a stop, sending a question or answer, marking the hiders found or swapping roles.
+One dialog confirms each game action. Confirm before creating a game, starting the timer, locking a stop, sending a question or answer, marking the hiders found, swapping roles, or adding, changing, or removing a play day.
 
 - The title is a question, as in "Hide at Union Station?".
 - The body says what changes for both teams and what stays hidden.
@@ -442,9 +494,10 @@ The **Team** button opens a sheet with a sticky header and a close button. From 
 - **Your name.** Optional. Both teams see it beside actions that phone confirms.
 - **Invite.** **Share Team A link** is primary when the browser can share. **Copy link** and **Show link** are secondary. **Show link** reveals a read-only mono field. A status line below reports the result in green, amber, or red.
 - **Alerts.** A slate line explains the alert state, with **Turn on alerts** or **Turn off alerts**.
-- **Other phones.** **Join a game** and a red **Leave on this phone**.
+- **Other phones.** Text explains how teammates open the same link.
+- **Other games.** **Back to games**, **Join a game**, and a red **Leave on this phone**. Text explains that the phone keeps this game and its alerts when another one opens. Leaving forgets the link and turns off the alerts here.
 
-After the organizer creates a game, a handoff page shows one white card per team, as in "Team A · hides first", each with the invite buttons. Below them, "Which team are you on?" offers **I'm on Team A** and **I'm on Team B**. A tap on one team before the other team's link is shared shows an amber warning and turns the button into a red **Open Team A anyway**.
+After the organizer creates a game, a handoff page shows one white card per team, as in "Team A · hides first", each with the invite buttons. Below them, "Which team are you on?" offers **I'm on Team A** and **I'm on Team B**. A tap on one team before the other team's link is shared shows an amber warning and turns the button into a red **Open Team A anyway**. **Back to games** leaves both links on this phone for later. If a creation wasn't confirmed, its row in **On this phone** opens a page with **Finish creating**, which never makes a second game.
 
 ### Banners and notices
 
@@ -468,6 +521,8 @@ When a team marks the hiders found, Play shows "Team A found after 12:34" with t
 - **Do** put one full-width primary action in the panel footer. Show the reason above it while it is blocked.
 - **Do** draw a trial that only this phone shows with a dashed ink outline and a word that names it.
 - **Do** send every shared action through the confirmation dialog. Write the title as a question and repeat the action on the confirm button.
+- **Do** say who can see a name, a link, or a change beside the control that shares it.
+- **Do** write out the number or word behind each service color and game status.
 - **Do** use tabular numerals for counts, clocks, route codes, and number inputs.
 - **Do** tell rail from bus by shape, with ink squares and blue circles.
 - **Do** keep street tiles at `saturate(0.28) contrast(0.83) brightness(1.1)` under the marks.

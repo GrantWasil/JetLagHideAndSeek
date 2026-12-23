@@ -1,10 +1,20 @@
 # Denver Hide & Seek guide
 
-**Try a one-minute practice game first.** Have everyone turn on alerts. Lock the receiving phone while the other team sends a question or answer. Check that an alert arrives. Send a photo from each phone, try a map question, confirm a catch and swap roles. Make a fresh game with the real hiding time afterward.
+**Try a one-minute practice game first.** Have everyone join and turn on alerts. Lock the receiving phone while the other team sends a question or answer. Check that an alert arrives. Send a photo from each phone, try a map question, change a play day, confirm a catch and swap roles. Make a fresh game with the real hiding time afterward.
+
+## Open your game
+
+Open the app and you'll see a list of games. You can have several going at once, so the practice game can sit next to the real one.
+
+- **On this phone** lists the games you joined or created here. Tap one to go back in. This list stays on your phone.
+- **Ongoing games** lists every game with a public name. Anyone can see the name and whether the game is **Waiting**, **Playing** or **Between rounds**. The list never shows who is hiding or where.
+- **Join with a team link.** Tap a game in the list and paste a link for that same game. You can also tap **Join game** and paste any team link.
+
+**Switching games?** Tap **Games** at the top left and pick another one. Your phone keeps the first game and its alerts. When you're done with a game, open **Team** and tap **Leave on this phone**. That forgets your link and turns off its alerts on your phone. Everyone else keeps playing.
 
 ## Choose a board
 
-On **Game**, select the size and Denver date. Tap the arrow by the stop count for more room. The area and stop ranges below are suggestions.
+Tap **Create game**. On **Game**, select the size and your first Denver date. Tap the arrow by the stop count for more room. The area and stop ranges below are suggestions.
 
 | Size   | Area (mi²) |   Stops | Hiding time | Routes       |
 | ------ | ---------: | ------: | ----------: | ------------ |
@@ -21,7 +31,21 @@ Use **Border** to draw or edit the outline, **Routes** to choose lines and **Sto
 
 The [RTD schedule](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs) includes [January 3 service changes](https://www.rtd-denver.com/service-changes/final-january-27-service-changes). A listed stop can have drop-offs only part of the day. Check [service alerts](https://www.rtd-denver.com/service-alerts) for closures and detours.
 
-**Changing the date?** Recheck the stop count and **Routes**. If your start has no service that day, change or clear it before creating the game. If suggestions are out of date, tap **Review**, then **Suggest again**.
+### Choose your days
+
+Add every date you might play. You can change them after you create the game.
+
+1. Set **Game date**, **Start time** and **End time** for your first day. All times are Denver time. The map and stop count show this day while you set up.
+2. Tap **Add another day** for each later date, up to 21 days in all. Each day has its own hours.
+3. To play until midnight, set **End time** to 12:00 AM, or 00:00 on a 24-hour clock. That means the end of that day. To play past midnight, add the next date as another day.
+
+The hours tell the app which RTD service to check. You can still play outside them.
+
+Every day shares your border, routes and excluded stops. The app checks each date for service, so a line that skips Sunday comes back on Monday. Every stop with service is in the game that day. If you use suggested stops, each day gets its own list to review.
+
+**Changing the first day?** Recheck the stop count and **Routes**. If your start has no service that day, change or clear it before creating the game. If suggestions are out of date, tap **Review**, then **Suggest again**.
+
+**Create the game less than 21 days before your last day.** It's removed 21 days after you create it. Playing or changing days doesn't add time.
 
 ## Use the map
 
@@ -46,11 +70,11 @@ A stop counts when its center is on or inside the border. Its zone can extend pa
 
 ### See a whole line
 
-Tap a stop that only one line serves to see that whole line, even past the border. For example, Lakewood-Wadsworth Station shows the W. At a hub such as Union Station, choose the line you want.
+Tap a stop that only one line serves to see that whole line, even past the border. For example, Lakewood-Wadsworth Station shows the W. At a hub such as Union Station, choose the line you want. Only your phone shows it. During a round, look at lines from **Game**. A tap on **Plan** moves your pin, and hiders use **Play** to pick their stop.
+
+**One tap takes you back.** Your next tap anywhere on the map closes the line, even if you hit another stop. You'll see the same stops as before, including suggestions you're still previewing. Tap again to open another stop. If you moved the map, it stays where you left it. Tap **Show the whole border** to fit the game on screen.
 
 Crosses mark stops the game leaves out. On a crowded line, zoom in to see more crosses or tap **See all** for the full list. Setup marks stops you excluded with a red slash. During play, a hollow mark means an answer ruled out a stop. You can still ride through or transfer at any of these stops.
-
-Only your phone shows the line. Close the stop details to go back to your earlier view. If you moved the map, it stays where you left it. Tap **Show the whole border** to fit the game on screen.
 
 ### Suggest hiding stops
 
@@ -58,32 +82,67 @@ Tap **Suggest stops** on **Game** or **Stops**. Your meeting point fills in **On
 
 By default, the planner considers all active RTD stops inside your border and skips any you excluded. Check **Only use my selected routes** to narrow that list. Players can always ride and transfer on any RTD line.
 
-1. Choose **One start** if you know the starting stop and departure time in Denver. Choose **Different starts** if later rounds may start elsewhere. It checks up to 32 trips across the map from 9 a.m. to 5 p.m. and leaves your star in place.
+1. Choose **One start** if you know the starting stop. Set **Leaving at** to your departure time in Denver. It also becomes that day's start time. Choose **Different starts** if later rounds may start elsewhere. It checks up to 32 trips across the map during your hours and leaves your star in place.
 2. Start with a **Stop limit** of **100** for Small or **500** for Medium. Tap **Find stops**. The planner keeps reachable rail stations first and favors bus stops that add more hiding area.
 3. Check the preview. With **Different starts**, each stop needs to work for at least one sampled trip. Open the list of trips to see the starting places, departure times and counts, fewest first. If your start has few options, try **One start** with your actual departure time.
-4. Tap **Use these stops**. You can still add or exclude stops, or **Suggest again** after a change. **Undo** restores the earlier routes, stops and start.
+4. Tap **Use these stops**. You can still add or exclude stops, or **Suggest again** after a change. **Undo** restores the earlier routes, stops, start and start time.
 
 The planner estimates walking and allows up to two transfers. It counts a stop when a vehicle can drop you there by the deadline. Check for delays and hard crossings.
 
+### Check service
+
+See which stops hiders can count on during your hours. Tap **Check service** on **Game**, after **Suggest stops** finds a list, or while you review a day. Look around as much as you like. Nobody else sees it, and your game stays the same.
+
+- **Lines** ranks every RTD line with a pickup inside your border, most frequent first. The number is the typical time between pickups. On the map, dark green means 10 minutes or less, green up to 15, ocher up to 30 and red over 30. Tap a line to see each stop's less frequent direction. Tap the map to bring back all the lines.
+- **Reach** starts at your meeting point, or at any stop you search for. It tries leaving at every minute from your start time until your end time. Each try gets the full hiding time. You'll see how many departures get to each hiding stop. Pick any minute to see what's in reach if you leave then. Tap **Change** to try another start. Your star stays put.
+
+Here's one to try on the Medium map for Saturday, December 26, 2026, from 10 a.m. to noon. W trains run every 15 minutes each way at Lakewood-Wadsworth. West of Federal Center, they run every 30. Say hiders leave Union Station with 60 minutes to hide. Lakewood-Wadsworth is in reach at all 120 departure minutes. Red Rocks College is in reach at 80 of them.
+
+The stops in your game are where hiders can finish. They can ride any RTD line to get there, even one you left out.
+
+These are scheduled times with estimated walks. Delays, closures and detours aren't included, so check [service alerts](https://www.rtd-denver.com/service-alerts) before you leave.
+
 ## Invite both teams
 
-1. Confirm **Create game**. Both teams get the same map, stops, start and timing. Changes to these settings need a new game.
-2. Save both private links before joining. Send the Team A link only to Team A and the Team B link only to Team B. **Anyone with a team link can act for that team.** Everyone can join on their own phone.
-3. On iPhone, open the site in Safari, choose **Share → Add to Home Screen** and open the icon. Tap **Join game** and paste your team link. [iPhone Web Push requires the Home Screen app on iOS 16.4 or later.](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) On Android, open the invite in Chrome.
-4. Open **Team** (the people icon) to add a name, share your own link or choose **Turn on alerts**. Allow notifications on each phone. If setup stalls, give it a minute, then retry. Keep the game open for in-app updates if alerts are unavailable.
+1. Enter a **Public game name** on **Game**. Anyone can see it, so keep your meeting stop and other private details out.
+2. Tap **Create game**. If you planned several days, check the stops for each day the app shows you and tap **Use these stops**.
+3. Read the summary and confirm **Create game** once. If the app can't confirm that it went through, stay on that screen and tap **Try again** until you see both team links. Trying again won't make a second game.
+4. Save both private links before joining. Send the Team A link only to Team A and the Team B link only to Team B. **Anyone with a team link can act for that team.** Everyone can join on their own phone.
+5. On iPhone, open the site in Safari, choose **Share → Add to Home Screen** and open the icon. Tap **Join game** and paste your team link. [iPhone Web Push requires the Home Screen app on iOS 16.4 or later.](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) On Android, open the invite in Chrome.
+6. Open **Team** (the people icon) to add a name, share your own link or choose **Turn on alerts**. Allow notifications on each phone. If setup stalls, give it a minute, then retry. Keep the game open for in-app updates if alerts are unavailable.
+
+Both teams get the same map, stops, start and timing. You can [change the days](#change-the-days) later. A new border, route list, excluded stop, start, hiding time or zone radius needs a new game.
 
 ## Play a round
 
-- **Hide.** Team A hides first. If you set a start, meet at the star. Then start the timer. At your final stop, check the name and direction, then confirm **I'm here**. Only your team sees the lock. Locking early preserves the full hiding period. If you arrive late, seeking starts when you lock.
-- **Plan.** Try answers privately. **Save trial** combines them. **Show confirmed map** hides them. Zones can straddle a dividing line and count toward both answers. After several trials, check overlapping zones carefully.
+- **Hide.** Team A hides first. If you set a start, meet at the star. On **Play**, hiders check the **Play day** and tap **Start hiding**. They can pick any planned day, even outside its hours. At your final stop, check the name and direction, then confirm **I'm here**. Only your team sees the lock. Locking early preserves the full hiding period. If you arrive late, seeking starts when you lock.
+- **Plan.** Try answers privately. **Save trial** combines them. **Show confirmed map** hides them. Zones can straddle a dividing line and count toward both answers. After several trials, check overlapping zones carefully. If the hiders start on a different day from the one on your map, the map changes and your trials clear.
 - **Ask.** A seeker confirms one question at a time. For a photo, choose **Photo or text**, enter a question and check **Ask for a photo**. These questions leave the map unchanged.
 - **Answer.** Check or change a suggestion, add a note or attach a photo. Look for revealing signs and reflections. Confirm **Send answer**. Open the latest photo on **Play** and earlier ones in **History**. Use your physical game for costs and bonuses. Keep curses in texts.
-- **Finish.** When the seekers reach the hiders, anyone on either team can tap **Found** and confirm. The time runs from the start of seeking until the server receives the catch. **Swap roles** keeps both links, previous results and the star. Return to the star for the next round, or agree on a closer station. The star won't move.
+- **Finish.** When the seekers reach the hiders, anyone on either team can tap **Found** and confirm. The time runs from the start of seeking until the server receives the catch. **Swap roles** keeps both links, previous results and the star. Return to the star for the next round, or agree on a closer station. The star won't move. The new hiders can pick any planned day.
+
+### Change the days
+
+Either team can add, change or remove a day at any point in the game.
+
+1. Open **Game** and find **Play days**.
+2. Tap **Add a day**, the pencil to change a day or the trash can to remove one.
+3. For a new or changed day, tap **Review stops**. Check the stops and tap **Review change**, then confirm.
+
+A round that has started keeps its day, hours and stops. Your change applies from the next round. Before a round starts, hiders can pick the new day right away. Keep at least one day.
+
+Saved days keep their stops. When the app gets a newer RTD schedule, days you add or change after that use it.
 
 ## Recovery and rules
 
-Game updates need a connection. If two teammates act together, the first valid change counts. Reconnect and check the latest state before retrying.
+Game updates need a connection. If two teammates act together, the first valid change counts. If the app can't confirm that an action went through, reconnect and tap **Try again**. It won't happen twice. If you closed that message, check the latest state before you act again.
 
-Reopen the original invite to return. If an older tab stays on **Waiting for the game**, reload the app, then open the invite again. **Team → Leave on this phone** lets you start another game. Games and photos expire 21 days after creation.
+**Can't find your game?** Tap **Games** and look under **On this phone**. If it isn't there, reopen your original invite or ask a teammate to share the link from **Team**. If an older tab stays on **Waiting for the game**, reload the app, then open the invite again.
+
+**Still need the team links?** Under **On this phone**, tap the game marked **Not finished creating**, then **Finish creating**. If it says **Team links not sent**, tap it to get both links.
+
+**Have a game without a public name?** It won't be in **Ongoing games**. Its original team links still work.
+
+Games and photos expire 21 days after creation.
 
 Check your edition before you play. The [publisher](https://store.nebula.tv/products/jet-lag-the-game-hide-and-seek-transit-game) offers multiple units. The edition of this [public rulebook copy](https://www.scribd.com/document/1096368575/HIDE-SEEK-OFFICIAL-RULEBOOK-pdf) is unverified. Community references give the [map ranges](https://jqchong.github.io/jet-lag/docs/setting_up_your_map/choosing_a_transit_system) and [hiding times](https://jqchong.github.io/jet-lag/docs/quick_start_guide/round_start). The app starts both sizes at [0.25 mi](https://jetlag.denull.ru/en/rules/). The [metric guide](https://jqchong.github.io/jet-lag/docs/quick_start_guide/hiding_zones) gives 0.5 km, about 0.31 mi. Set the radius and time everyone agrees on.
