@@ -12,11 +12,21 @@ Hiders can start a round on any planned date. At the start, the Worker checks th
 
 Both teams can see the meeting stop, dates, hours, suggestion settings and saved lists. Searches and unsaved lists stay on the phone, which downloads the [timetable](../denver-geography.md#travel-times) and does the calculation. A public listing shows the game's name and whether it is waiting, playing or between rounds.
 
+## When the host starts with a station
+
+**Plan from start** checks the day's network before applying a border. The host can review the reachable stops and a shorter list of suggested finishes. The initial limits of 45 for Small and 150 for Medium leave room to add stops without jumping straight to the top of the guide.
+
+The [border planner](../../src/live/setup/propose-border.ts) draws around the start and the shortlisted stops. It sets aside isolated stops if enough nearby stops remain to meet the size guide. It makes room for the zones and road snapping, with a cap so a wide radius can't consume the board. If the outline exceeds the area guide, it adds stops from the middle of the group outwards, keeping the start inside. It tries the same centerlines as the drawing tool and falls back to the plain outline if snapping cuts into the protected area.
+
+The planner picks again inside the new border, reusing the travel times. This fills openings left by stops outside the outline. **All in reach** still shows where a hider can get, including places outside the border or off the selected lines.
+
+The host can edit the proposal like a drawn border. The approved game saves the same ring and per-day stop lists as a manual setup. Later dates and **Suggest again** use that shared border.
+
 ## How the planner picks stops
 
 Candidates are stops inside the border with a scheduled drop-off that date, minus any the host excluded. The host can narrow them to the selected lines. Travel still uses every line.
 
-- **One start** leaves the chosen stop at the start of the date's hours. A stop must be reachable from that departure to make the list. If more stops qualify than the limit allows, the planner also scores departures 5, 10 and 15 minutes later, as long as they fall within the hours. The first departure counts twice.
+- **One start** leaves the chosen stop at the start of the date's hours. A stop must be reachable from that departure to make the list. The estimate includes a [final run](../denver-geography.md#reach) from a scheduled drop-off. If more stops qualify than the limit allows, the planner also scores departures 5, 10 and 15 minutes later, as long as they fall within the hours. The first departure counts twice.
 - **Different starts** samples up to 16 places spread across the candidates. It favors rail stations and places with more lines nearby. Each place gets one departure in each half of the date's hours. A stop must be reachable on at least one of these trips.
 
 A search without hours uses the departure time the host enters for one start. For different starts, it samples 9 a.m. to 12:30 p.m. and 1:15 to 4:45 p.m.
@@ -28,7 +38,7 @@ With different starts, a stop within 350 meters of at least three lines gets 25%
 ## What a suggested list can't promise
 
 - The selector takes the best next stop each time. Another combination could cover more area.
-- A **One start** list is checked from the start of the hours. Stops can drop out of reach when a round begins later. From Union Station on December 26, 2026, a Small list for 10 a.m. has 100 stops. Only 24 of them are within 30 minutes at all 120 departure minutes between 10 a.m. and noon.
+- A **One start** list is checked from the start of the hours. Stops can drop out of reach when a round begins later. From Union Station on December 26, 2026, a 100-stop list for the Small preset at 10 a.m. has 34 stops in reach at all 120 departure minutes before noon, including final runs.
 - A stop from **Different starts** may be out of reach from your start or at your departure time.
 - [Line frequency and reach](../denver-geography.md#line-frequency-and-reach) show how service varies during the hours. Check reach from the actual meeting stop.
 - A short or empty list can come from sparse service, a short hiding time, a narrow border or the line filter. The planner never fills the limit with stops it couldn't reach.

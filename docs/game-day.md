@@ -14,7 +14,7 @@ Open the app and you'll see a list of games. You can have several going at once,
 
 ## Choose a board
 
-Tap **Create game**. On **Game**, select the size and your first Denver date. Tap the arrow by the stop count for more room. The area and stop ranges below are suggestions.
+Tap **Create game**. On **Game**, select the size and your first Denver date. Choose **Plan from start** if you know where everyone will meet. You can also use a preset below or draw a border. Tap the arrow by the stop count for more room. The area and stop ranges below are suggestions.
 
 | Size   | Area (mi²) |   Stops | Hiding time | Routes       |
 | ------ | ---------: | ------: | ----------: | ------------ |
@@ -59,6 +59,16 @@ The start can be outside the border or excluded. Hiders can only lock a stop in 
 
 If you want the same start each round, meet back at the star before starting the next timer. Allow time for the trip back. The app keeps the star in place when you swap roles.
 
+### Plan from a starting station
+
+1. On **Game**, tap **Plan from start**. Search for a stop. At a hub, check the lines to distinguish the station from nearby bus gates.
+2. Set **Leaving at** and the **Stop limit**. Try 45 hiding stops for Small or 150 for Medium. A shorter list gives seekers fewer overlapping zones to sort out.
+3. Tap **Preview border**. **All in reach** includes stops beyond the proposed border. Green dots are for travel only. Switch to **Hiding stops** to see where a hider can finish. Try a different time or station before accepting.
+4. Tap **Use border and stops** to keep the star, time, border and list. On **Border**, tap **Edit border** to move the edges. If the roads didn't load, the outline has straight edges you can still edit.
+5. After an edit, tap **Suggest again** to pick stops inside your new border. **Undo** restores your earlier setup and keeps any edges you changed by hand.
+
+If you plan to start more rounds from the same place, open **Check service → Reach** and compare departure times. A train you catch at 10 a.m. might be a long wait at 10:05.
+
 ### Draw the border along roads
 
 Go to **Border** and tap **Draw border**. You can turn on **Heatmap** first to compare RTD service across the region during your first day's hours. Green shows frequent pickups and red shows sparse pickups. Tap **Best line** for the color key and how the app counts pickups.
@@ -89,8 +99,8 @@ Tap **Suggest stops** on **Game** or **Stops**. Your meeting point fills in **On
 
 By default, the planner considers all active RTD stops inside your border and skips any you excluded. Check **Only use my selected routes** to narrow that list. Players can always ride and transfer on any RTD line.
 
-1. Choose **One start** if you know the starting stop. Set **Leaving at** to your departure time in Denver. It also becomes that day's start time. Choose **Different starts** if later rounds may start elsewhere. It checks up to 32 trips across the map during your hours and leaves your star in place.
-2. Start with a **Stop limit** of **100** for Small or **500** for Medium. Tap **Find stops**. The planner keeps reachable rail stations first and favors bus stops that add more hiding area.
+1. Choose **One start** if you know the starting stop. Set **Leaving at** to your departure time in Denver. It also becomes that day's start time. As in **Plan from start**, the estimate includes a short run after a ride. Choose **Different starts** if later rounds may start elsewhere. It checks scheduled drop-offs on up to 32 trips across the map during your hours and leaves your star in place.
+2. Choose a **Stop limit** up to **100** for Small or **500** for Medium. Tap **Find stops**. The planner keeps reachable rail stations first and favors bus stops that add more hiding area.
 3. Check the preview. With **Different starts**, each stop needs to work for at least one sampled trip. Open the list of trips to see the starting places, departure times and counts, fewest first. If your start has few options, try **One start** with your actual departure time.
 4. Tap **Use these stops**. You can still add or exclude stops, or **Suggest again** after a change. **Undo** restores the earlier routes, stops, start and start time.
 
@@ -106,7 +116,7 @@ See which stops hiders can count on during your hours. Tap **Check service** on 
 
 Here's one to try on the Medium map for Saturday, December 26, 2026, from 10 a.m. to noon. W trains run every 15 minutes each way at Lakewood-Wadsworth. West of Federal Center, they run every 30. Say hiders leave Union Station with 60 minutes to hide. Lakewood-Wadsworth is in reach at all 120 departure minutes. Red Rocks College is in reach at 80 of them.
 
-In **Reach**, turn on **Add a final run** to see what changes if you get off nearby. Select a departure minute and look for **Only with a run**. Turn it off to compare scheduled drop-offs at the same minute. Both views use the same hiding list.
+In **Reach**, **Add a final run** shows what changes if you get off nearby. It starts on for suggestions from one start. Select a departure minute and look for **Only with a run**. Turn it off to compare scheduled drop-offs at the same minute. Both views use the same hiding list.
 
 The estimate allows one run after a ride, up to half a mile at 12 minutes a mile. It adds 23% to the straight-line distance. Check for barriers such as tracks or a river. The app doesn't trace a path or enforce a running limit.
 
