@@ -26,10 +26,14 @@ Check the selected routes, holiday service, station counts, both starter borders
 
 The [timetable files](../public-live/live/times/) come from the same ZIP as the stop catalog. [`timetable.ts`](../src/live/setup/timetable.ts) reads them on the phone to list the stops a hider can reach before the hiding time ends. A date loads `platforms.json` and the services that `serviceDay` returns, so Christmas loads `service-SU.json`. When the host chooses one departure time, a search near midnight also loads the services of the previous or next date. Each file records the feed version and the ZIP checksum. The app rejects a file that doesn't match the loaded catalog.
 
-`platforms.json` lists every stop and platform that a trip uses. Rows start with the platform ID, latitude and longitude. At a station, the fourth field identifies the hiding stop. Rail tracks share the station ID. A bus gate keeps its own stop ID and carries the station ID in a fifth field for transfers. Each service file groups trips with the same stops and timing into a row of `[calls, starts]`.
+`platforms.json` lists every stop and platform that a trip uses. Rows start with the platform ID, latitude and longitude. At a station, the fourth field identifies the hiding stop. Rail tracks share the station ID. A bus gate keeps its own stop ID and carries the station ID in a fifth field for transfers. Each service file groups trips with the same line, direction, stops and timing into a row of `[calls, starts, routeId, direction]`.
 
 - `calls` holds three integers per stop. The first is the platform's position in `platforms.json` times 4, plus 1 for a scheduled pickup and 2 for a scheduled drop-off. The second is the seconds since the previous departure. The third is the seconds the vehicle waits.
 - `starts` holds the first arrival of each trip in seconds after midnight. A time past 86,400 falls on the next calendar day.
+- `routeId` is the line's ID in the stop catalog. The W Line is `103W`.
+- `direction` is the trip's `direction_id` in RTD's schedule, either `0` or `1`. It is `null` if the schedule leaves it blank, but every trip in this schedule has one. The number has no compass meaning. On the W Line, `0` runs to Union Station and `1` runs toward Jeffco Government Center.
+
+The app rejects a file if a row names a line that the catalog doesn't list. Files published before `routeId` and `direction` were added have rows of `[calls, starts]`. The app still uses them for travel times and reads both missing fields as `null`.
 
 The estimate follows these rules:
 
