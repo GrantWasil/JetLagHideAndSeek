@@ -438,7 +438,7 @@
     flex: none;
 }
 
-.departures__all {
+.service-check {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -446,7 +446,7 @@
     cursor: pointer;
 }
 
-.departures__all input {
+.service-check input {
     flex: none;
     width: 20px;
     height: 20px;

@@ -1,4 +1,5 @@
 import { type Ring, ringContains } from "@/live/board";
+import type { FinalRun } from "@/live/setup/final-run";
 import { reachableStops, type Timetable } from "@/live/setup/timetable";
 
 const PICKUP = 1;
@@ -52,7 +53,10 @@ export type ReachProfile = {
 
 export type ServiceReport = {
     lines: LineService[];
+    /** Reach by ride alone. */
     profile?: ReachProfile;
+    /** Reach by ride, or by one run after getting off. */
+    finalRunProfile?: ReachProfile;
 };
 
 type Hours = Pick<ServiceQuery, "startMinute" | "endMinute">;
@@ -152,31 +156,61 @@ function measureLine(
     };
 }
 
+function emptyProfile({
+    startMinute,
+    endMinute,
+    stopIds,
+}: ServiceQuery): ReachProfile {
+    const minutes = endMinute - startMinute;
+    return {
+        startMinute,
+        stopIds,
+        hits: new Uint16Array(stopIds.length),
+        counts: new Uint16Array(minutes),
+        reached: new Uint8Array(minutes * Math.ceil(stopIds.length / 8)),
+    };
+}
+
+function addDeparture(
+    { stopIds, hits, counts, reached }: ReachProfile,
+    minute: number,
+    arrivals: ReadonlyMap<string, number>,
+) {
+    const row = minute * Math.ceil(stopIds.length / 8);
+    stopIds.forEach((id, stop) => {
+        if (!arrivals.has(id)) return;
+        hits[stop]++;
+        counts[minute]++;
+        reached[row + (stop >> 3)] |= 1 << (stop & 7);
+    });
+}
+
 function profileReach(
     timetable: Timetable,
-    { startMinute, endMinute, hidingMinutes, stopIds }: ServiceQuery,
+    query: ServiceQuery,
     origin: NonNullable<ServiceQuery["origin"]>,
-): ReachProfile {
+    finalRun?: FinalRun,
+): Pick<ServiceReport, "profile" | "finalRunProfile"> {
+    const { startMinute, endMinute, hidingMinutes, stopIds } = query;
     if (stopIds.length > MAX_STOPS)
         throw new RangeError(`Can't count more than ${MAX_STOPS} stops`);
-    const rowBytes = Math.ceil(stopIds.length / 8);
-    const hits = new Uint16Array(stopIds.length);
-    const counts = new Uint16Array(endMinute - startMinute);
-    const reached = new Uint8Array(counts.length * rowBytes);
-    for (let minute = 0; minute < counts.length; minute++) {
-        const arrivals = reachableStops(timetable, {
+    const profile = emptyProfile(query);
+    const finalRunProfile = finalRun && emptyProfile(query);
+    for (let minute = 0; minute < endMinute - startMinute; minute++) {
+        const rides = reachableStops(timetable, {
             origin,
             departureMinutes: startMinute + minute,
             hidingMinutes,
         });
-        stopIds.forEach((id, stop) => {
-            if (!arrivals.has(id)) return;
-            hits[stop]++;
-            counts[minute]++;
-            reached[minute * rowBytes + (stop >> 3)] |= 1 << (stop & 7);
-        });
+        addDeparture(profile, minute, rides);
+        if (finalRun && finalRunProfile)
+            addDeparture(
+                finalRunProfile,
+                minute,
+                finalRun(rides, hidingMinutes),
+            );
     }
-    return { startMinute, stopIds, hits, counts, reached };
+    return { profile, finalRunProfile };
 }
 
 /** Throws a `RangeError` unless `departureMinutes` is a whole minute in the hours. */
@@ -196,13 +230,29 @@ export function reachAt(
     };
 }
 
+/** The stops that this departure reaches with a final run and not by ride alone. */
+export function reachedByRun(
+    rides: ReachProfile,
+    withRuns: ReachProfile,
+    departureMinutes: number,
+): Set<string> {
+    const byRide = new Set(reachAt(rides, departureMinutes).reachedIds);
+    return new Set(
+        reachAt(withRuns, departureMinutes).reachedIds.filter(
+            (id) => !byRide.has(id),
+        ),
+    );
+}
+
 /**
  * `timetable` must cover the hours plus `hidingMinutes`, including the
- * neighboring dates that `loadTimetable` adds for that window.
+ * neighboring dates that `loadTimetable` adds for that window. With an origin,
+ * `finalRun` adds a second profile and leaves the first as it is.
  */
 export function analyzeService(
     timetable: Timetable,
     query: ServiceQuery,
+    finalRun?: FinalRun,
 ): ServiceReport {
     const { startMinute, endMinute, origin } = query;
     if (
@@ -218,7 +268,10 @@ export function analyzeService(
             "The hours must start and end at whole minutes on the same date",
         );
     if (origin)
-        return { lines: [], profile: profileReach(timetable, query, origin) };
+        return {
+            lines: [],
+            ...profileReach(timetable, query, origin, finalRun),
+        };
     const lines = [...pickupsByLine(timetable, query.boundary, query)]
         .map(([routeId, stops]) => measureLine(routeId, stops.values(), query))
         .sort(

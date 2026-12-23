@@ -25,7 +25,7 @@ import { useBackToClose } from "@/live/session/useBackToClose";
 import { formatDate, sameRing } from "@/live/setup/draft";
 import { formatRate, type HeatStop, heatStops } from "@/live/setup/heat";
 import { HeatLayer } from "@/live/setup/HeatLayer";
-import type { LineService } from "@/live/setup/service";
+import { type LineService, reachedByRun } from "@/live/setup/service";
 import { loadServiceLines, tallyReach } from "@/live/setup/service-map";
 import { requestService } from "@/live/setup/service-request";
 import {
@@ -175,7 +175,8 @@ export function ServicePanel({
     const [expanded, setExpanded] = useState(false);
     const [reachOpened, setReachOpened] = useState(false);
     const [trial, setTrial] = useState<Origin>();
-    const [located, setLocated] = useState<Place & { label: string }>();
+    const [finalRun, setFinalRun] = useState(false);
+    const [located, setLocated] = useState<Place & { label?: string }>();
     const [focusRequest, focusOn] = useMapFocus();
 
     const covered = dateProblem(catalog, date) === null;
@@ -245,16 +246,18 @@ export function ServicePanel({
                 return null;
             const stopIds = hidingStops.map(({ id }) => id);
             return async (signal: AbortSignal) => {
-                const { profile } = await requestService(
+                const { profile, finalRunProfile } = await requestService(
                     { ...query, stopIds, origin: { lat, lng } },
                     signal,
                 );
-                if (!profile) throw new Error("The report has no reach");
-                return profile;
+                if (!profile || !finalRunProfile)
+                    throw new Error("The report has no reach");
+                return { rides: profile, withRuns: finalRunProfile };
             };
         }, [covered, reachOpened, query, hidingStops, lat, lng]),
     );
-    const profile = reachLoad.status === "ready" ? reachLoad.value : undefined;
+    const profiles = reachLoad.status === "ready" ? reachLoad.value : undefined;
+    const profile = finalRun ? profiles?.withRuns : profiles?.rides;
 
     const line =
         view.tab === "lines"
@@ -284,14 +287,21 @@ export function ServicePanel({
         [profile, departure, reach],
     );
     const drawnReach = useDeferredValue(shownReach);
+    const runIds = useMemo(
+        () =>
+            profiles && finalRun && departure !== null
+                ? reachedByRun(profiles.rides, profiles.withRuns, departure)
+                : NO_IDS,
+        [profiles, finalRun, departure],
+    );
     const hoursHit = (stopId: string) => reach?.hits.get(stopId) ?? 0;
     const byName = useMemo(() => {
         const { compare } = new Intl.Collator("en", { numeric: true });
         return [...hidingStops].sort((a, b) => compare(a.name, b.name));
     }, [hidingStops]);
     const reachGroups = useMemo(
-        () => (shownReach ? stopsByReach(byName, shownReach) : []),
-        [byName, shownReach],
+        () => (shownReach ? stopsByReach(byName, shownReach, runIds) : []),
+        [byName, shownReach, runIds],
     );
 
     const catalogStops = useMemo(
@@ -313,7 +323,13 @@ export function ServicePanel({
             covered && reachOpened ? peekServiceDay(catalog, date).stops : [],
         [covered, reachOpened, catalog, date],
     );
-    const points = useMemo(() => (located ? [located] : undefined), [located]);
+    const label =
+        located?.label ??
+        (located && reach && reachCount(hoursHit(located.id), reach.total));
+    const points = useMemo(
+        () => (located && label ? [{ ...located, label }] : undefined),
+        [located, label],
+    );
 
     const title = useRef<HTMLHeadingElement>(null);
     const lineTitle = useRef<HTMLHeadingElement>(null);
@@ -348,8 +364,8 @@ export function ServicePanel({
         lastLine.current = lineId;
     }, [lineId]);
 
-    function locate(place: Place, detail: string) {
-        setLocated({ ...place, label: detail });
+    function locate(place: Place, label?: string) {
+        setLocated({ ...place, label });
         setExpanded(false);
         focusOn({ ...place, onlyIfOffscreen: true });
     }
@@ -359,7 +375,7 @@ export function ServicePanel({
     }
     function locateReach(stop: TransitStop | null) {
         if (!stop || !reach) return setLocated(undefined);
-        locate(stop, reachCount(hoursHit(stop.id), reach.total));
+        locate(stop);
     }
 
     const locatedHeat =
@@ -596,6 +612,9 @@ export function ServicePanel({
                                                                   !!shownReach?.hits.get(
                                                                       located.id,
                                                                   ),
+                                                              byRun: runIds.has(
+                                                                  located.id,
+                                                              ),
                                                           },
                                                 )}
                                             </>
@@ -755,7 +774,7 @@ export function ServicePanel({
                                                 Couldn’t check these trips.{" "}
                                                 {TRY_AGAIN}
                                             </Problem>
-                                        ) : !profile || !reach ? (
+                                        ) : !profiles || !reach ? (
                                             <Waiting>
                                                 Trying every minute from{" "}
                                                 {origin.name}…
@@ -763,7 +782,9 @@ export function ServicePanel({
                                         ) : (
                                             <ReachResults
                                                 stops={byName}
-                                                profile={profile}
+                                                profiles={profiles}
+                                                finalRun={finalRun}
+                                                onFinalRun={setFinalRun}
                                                 reach={reach}
                                                 groups={reachGroups}
                                                 day={day}

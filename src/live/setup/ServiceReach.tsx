@@ -3,6 +3,7 @@ import {
     type ComponentProps,
     type MouseEvent,
     type PointerEvent,
+    useId,
     useMemo,
     useRef,
     useState,
@@ -14,6 +15,7 @@ import { formatCount, searchStops } from "@/live/setup/draft";
 import type { ReachProfile } from "@/live/setup/service";
 import type { ReachTally } from "@/live/setup/service-map";
 import {
+    describeAddedReach,
     describeDepartures,
     formatTime,
     reachCount,
@@ -28,6 +30,8 @@ import type { TransitRoute, TransitStop } from "@/live/transit";
 
 const PAGE = 20;
 const DRAG_START_PX = 6;
+
+export type ReachProfiles = { rides: ReachProfile; withRuns: ReachProfile };
 
 export type Origin = Pick<TransitStop, "id" | "name" | "lat" | "lng">;
 
@@ -327,7 +331,7 @@ function DepartureChart({
                         <span>Tap or drag</span>
                         <span>{formatTime(last)}</span>
                     </div>
-                    <label className="departures__all num">
+                    <label className="service-check num">
                         <input
                             type="checkbox"
                             checked={departure === null}
@@ -341,6 +345,42 @@ function DepartureChart({
                 </>
             )}
         </fieldset>
+    );
+}
+
+function FinalRunOption({
+    profiles: { rides, withRuns },
+    checked,
+    onChange,
+    departure,
+}: {
+    profiles: ReachProfiles;
+    checked: boolean;
+    onChange: (checked: boolean) => void;
+    departure: number | null;
+}) {
+    const helpId = useId();
+    return (
+        <div className="final-run">
+            <label className="service-check">
+                <input
+                    type="checkbox"
+                    checked={checked}
+                    aria-describedby={helpId}
+                    onChange={({ target }) => onChange(target.checked)}
+                />
+                Add a final run
+            </label>
+            <p id={helpId} className="help num">
+                {checked ? (
+                    <strong>
+                        {describeAddedReach(rides, withRuns, departure)}{" "}
+                    </strong>
+                ) : null}
+                Get off at any RTD stop and run up to half a mile to a hiding
+                stop. We assume 12 minutes a mile.
+            </p>
+        </div>
     );
 }
 
@@ -411,7 +451,9 @@ function ReachList({
 
 export function ReachResults({
     stops,
-    profile,
+    profiles,
+    finalRun,
+    onFinalRun,
     reach: { hits, total },
     groups,
     day,
@@ -422,7 +464,9 @@ export function ReachResults({
     onLocate,
 }: {
     stops: readonly TransitStop[];
-    profile: ReachProfile;
+    profiles: ReachProfiles;
+    finalRun: boolean;
+    onFinalRun: (finalRun: boolean) => void;
     reach: ReachTally;
     groups: readonly ReachGroup[];
     day: PlayDay;
@@ -445,8 +489,14 @@ export function ReachResults({
 
     return (
         <>
+            <FinalRunOption
+                profiles={profiles}
+                checked={finalRun}
+                onChange={onFinalRun}
+                departure={departure}
+            />
             <DepartureChart
-                profile={profile}
+                profile={finalRun ? profiles.withRuns : profiles.rides}
                 total={stops.length}
                 departure={departure}
                 onDeparture={onDeparture}
@@ -491,6 +541,11 @@ export function ReachNotes({ total }: { total: number }) {
                 <li>
                     A stop counts when a ride gets you there. One you can walk
                     to from the start may still show as missed.
+                </li>
+                <li>
+                    A final run is one run after a ride, measured like our
+                    walks. It’s an estimate for planning. Your game’s stops and
+                    rules stay the same.
                 </li>
                 <li>
                     Every whole minute in the hours counts as one departure,
