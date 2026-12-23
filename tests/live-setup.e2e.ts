@@ -2556,12 +2556,18 @@ test("keeps the map useful and the primary action visible", async ({
     }
 });
 
-test("offers a start and suggested stops before any scrolling", async ({
+const editDays = (page: Page) =>
+    page
+        .getByRole("banner")
+        .getByRole("button", { name: "Edit name and days" });
+
+test("offers a start, suggested stops, service and the days before any scrolling", async ({
     page,
     hasTouch,
 }) => {
     await open(page);
     const suggest = page.getByRole("button", { name: "Suggest stops" });
+    const service = page.getByRole("button", { name: "Check service" });
     const sizes = page.getByRole("group", { name: "Size" }).getByRole("radio");
     const load = async (width: number, height: number) => {
         await page.setViewportSize({ width, height });
@@ -2569,6 +2575,11 @@ test("offers a start and suggested stops before any scrolling", async ({
         await expect(sizes).toHaveCount(2);
         for (const size of await sizes.all())
             await expect(size).toBeInViewport({ ratio: 1 });
+        await expect(editDays(page)).toBeInViewport({ ratio: 1 });
+        const days = (await editDays(page).boundingBox())!;
+        expect(days.height).toBeGreaterThanOrEqual(44);
+        expect(await sideScroll(page)).toEqual([0, 0]);
+        await expectWholeBorder(page);
         await shot(page, `first-load-${width}x${height}`);
     };
     for (const [width, height] of [
@@ -2578,15 +2589,28 @@ test("offers a start and suggested stops before any scrolling", async ({
     ]) {
         await test.step(`${width}x${height}`, async () => {
             await load(width, height);
-            for (const action of [setStart(page), suggest])
+            const actions = [setStart(page), suggest, service];
+            for (const action of actions)
                 await expect(action).toBeInViewport({ ratio: 1 });
-            const left = (await setStart(page).boundingBox())!;
-            const right = (await suggest.boundingBox())!;
-            expect(left.height).toBeGreaterThanOrEqual(44);
-            expect(right.height).toBe(left.height);
-            expect(right.y).toBe(left.y);
-            expect(right.x).toBeGreaterThan(left.x + left.width);
-            expect(right.width).toBeCloseTo(left.width, 0);
+            const [first, ...others] = await Promise.all(
+                actions.map(async (action) => (await action.boundingBox())!),
+            );
+            expect(first.height).toBeGreaterThanOrEqual(44);
+            let left = first;
+            for (const right of others) {
+                expect(right.height).toBe(left.height);
+                expect(right.y).toBe(left.y);
+                expect(right.x).toBeGreaterThan(left.x + left.width);
+                expect(right.width).toBeCloseTo(left.width, 0);
+                left = right;
+            }
+
+            const lines = await center(service);
+            await tap(page, hasTouch, lines.x, lines.y);
+            await servicePanel(page)
+                .getByRole("button", { name: /Close/ })
+                .click();
+            await expect(service).toBeFocused();
 
             const start = await center(setStart(page));
             await tap(page, hasTouch, start.x, start.y);
@@ -2602,6 +2626,50 @@ test("offers a start and suggested stops before any scrolling", async ({
         });
     }
     await load(320, 568);
+});
+
+test("opens the name and days from the top bar without losing edits", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    const name = page.getByLabel("Public game name");
+    const date = page.getByLabel("Game date");
+    const start = page.getByLabel("Start time");
+    await name.fill("Union Station Dash");
+    await start.fill("09:30");
+    for (const [width, height] of [
+        [360, 640],
+        [390, 664],
+        [412, 839],
+        [1440, 900],
+    ]) {
+        await test.step(`${width}x${height}`, async () => {
+            await page.setViewportSize({ width, height });
+            const box = (await editDays(page).boundingBox())!;
+            for (const y of [box.y + 4, box.y + box.height - 4]) {
+                await page.getByRole("tab", { name: "Border" }).click();
+                await tap(page, hasTouch, box.x + box.width / 2, y);
+                await expect(
+                    page.getByRole("group", { name: "Name and days" }),
+                ).toBeFocused();
+            }
+            await expect(name).toHaveValue("Union Station Dash");
+            await expect(start).toHaveValue("09:30");
+            for (const input of [name, date])
+                await expect(input).toBeInViewport({ ratio: 1 });
+            await expect(start).toBeInViewport({ ratio: 0.6 });
+            await page.waitForTimeout(300);
+            await shot(page, `edit-days-${width}x${height}`);
+        });
+    }
+
+    await page.getByRole("tab", { name: "Border" }).click();
+    await page.getByRole("button", { name: "Edit border" }).click();
+    await expect(page.getByRole("banner")).toContainText("60 min to hide");
+    await expect(editDays(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(editDays(page)).toBeVisible();
 });
 
 test("shows the whole border when the size changes during a zoom", async ({

@@ -6,6 +6,7 @@ import {
     ChevronLeft,
     ChevronUp,
     LoaderCircle,
+    Pencil,
 } from "lucide-react";
 import {
     type KeyboardEvent,
@@ -78,7 +79,7 @@ import {
     trialDay,
     usedSuggestion,
 } from "@/live/setup/game-draft";
-import { GameTab } from "@/live/setup/GameTab";
+import { GameTab, NAME_DAYS } from "@/live/setup/GameTab";
 import { RoutePicker } from "@/live/setup/RoutePicker";
 import { ServicePanel } from "@/live/setup/ServicePanel";
 import { StartField } from "@/live/setup/StartField";
@@ -669,6 +670,16 @@ export function SetupScreen({
           : undefined;
 
     const hidingMinutes = parseMinutes(draft.hidingMinutes);
+    const gameSummary = (
+        <>
+            {problems.some(({ fieldId }) => fieldId === "setup-date")
+                ? "Check game date"
+                : gameDate.format(new Date(draft.date + "T12:00Z"))}
+            {days.length > 1 &&
+                ` + ${days.length - 1} more ${days.length === 2 ? "day" : "days"}`}
+            {hidingMinutes !== null && ` · ${hidingMinutes} min to hide`}
+        </>
+    );
 
     return (
         <>
@@ -700,19 +711,23 @@ export function SetupScreen({
                         )}
                         <div>
                             <h1>Denver Hide &amp; Seek</h1>
-                            <p className="num">
-                                {problems.some(
-                                    ({ fieldId }) => fieldId === "setup-date",
-                                )
-                                    ? "Check game date"
-                                    : gameDate.format(
-                                          new Date(draft.date + "T12:00Z"),
-                                      )}
-                                {days.length > 1 &&
-                                    ` + ${days.length - 1} more ${days.length === 2 ? "day" : "days"}`}
-                                {hidingMinutes !== null &&
-                                    ` · ${hidingMinutes} min to hide`}
-                            </p>
+                            {editor || suggesting ? (
+                                <p className="num">{gameSummary}</p>
+                            ) : (
+                                <button
+                                    type="button"
+                                    className="setup-when num"
+                                    onClick={() => showField(NAME_DAYS)}
+                                >
+                                    <span>
+                                        {gameSummary}
+                                        <Pencil aria-hidden size={12} />
+                                    </span>
+                                    <span className="sr-only">
+                                        Edit name and days
+                                    </span>
+                                </button>
+                            )}
                         </div>
                     </div>
                     <button

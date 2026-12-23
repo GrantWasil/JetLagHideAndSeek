@@ -38,6 +38,38 @@
     min-width: 0;
 }
 
+/* Reaches over the title and past the text, so the bar keeps its height. */
+.setup-when {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    min-height: 44px;
+    margin: -1.4rem -16px 0 0;
+    padding: 1.5rem 16px 0 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: #ffffff;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    text-align: left;
+    text-decoration: underline;
+    text-decoration-color: var(--sky);
+    text-underline-offset: 3px;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.setup-when svg {
+    margin: 0 -16px 0 4px;
+    vertical-align: -1px;
+    color: var(--sky);
+}
+
+.setup-when:focus-visible {
+    outline-color: #ffffff;
+}
+
 .games-back {
     flex: none;
     width: 44px;
@@ -63,7 +95,8 @@
     .setup-title img {
         display: none;
     }
-    .setup-title p {
+    .setup-title p,
+    .setup-when {
         font-size: 0.75rem;
     }
 }
@@ -614,8 +647,46 @@
     margin-block: 10px 14px;
 }
 
+@media (max-width: 479px) {
+    .game-tab > fieldset {
+        margin-block: -8px -14px;
+    }
+
+    .setup-actions > .secondary {
+        flex: 1 1 0;
+        flex-direction: column;
+        gap: 3px;
+        padding: 4px 2px;
+        font-size: clamp(0.8125rem, 3.6vw, 0.875rem);
+    }
+
+    .setup-actions > .secondary svg {
+        width: 20px;
+        height: 20px;
+    }
+}
+
 .game-tab .field {
     scroll-margin-top: 12px;
+}
+
+.name-days {
+    gap: 22px;
+}
+
+.name-days:focus {
+    outline: none;
+}
+
+@media (max-width: 479px) {
+    .game-tab .name-days {
+        gap: 12px;
+        scroll-margin-top: 4px;
+    }
+
+    .name-days .field {
+        gap: 4px;
+    }
 }
 
 .game-days {

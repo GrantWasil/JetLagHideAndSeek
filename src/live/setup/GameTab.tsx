@@ -51,6 +51,8 @@ const GTFS_URL =
     "https://www.rtd-denver.com/open-records/open-spatial-information/gtfs";
 const ALERTS_URL = "https://www.rtd-denver.com/service-alerts";
 
+export const NAME_DAYS = "setup-name-days";
+
 export function sentenceList(items: string[]): string {
     if (items.length <= 1) return items.join("");
     return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
@@ -246,19 +248,27 @@ export function GameTab({
                 </p>
             </div>
 
-            <NameField
-                value={game.name}
-                error={errorIn(NAME_FIELD)}
-                onChange={(name) => dispatch({ type: "name", name })}
-            />
+            <div
+                className="field name-days"
+                id={NAME_DAYS}
+                role="group"
+                aria-label="Name and days"
+                tabIndex={-1}
+            >
+                <NameField
+                    value={game.name}
+                    error={errorIn(NAME_FIELD)}
+                    onChange={(name) => dispatch({ type: "name", name })}
+                />
 
-            <GameDays
-                catalog={catalog}
-                game={game}
-                problems={problems}
-                dispatch={dispatch}
-                onReviewAgain={onReviewAgain}
-            />
+                <GameDays
+                    catalog={catalog}
+                    game={game}
+                    problems={problems}
+                    dispatch={dispatch}
+                    onReviewAgain={onReviewAgain}
+                />
+            </div>
 
             <div className="field-pair">
                 <NumberField
