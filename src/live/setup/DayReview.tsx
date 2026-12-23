@@ -478,11 +478,18 @@ export function DayReview({
                                                         ref={serviceButton}
                                                         type="button"
                                                         className="secondary compact"
-                                                        onClick={() =>
+                                                        onClick={(event) => {
+                                                            // Safari doesn't focus a tapped button.
+                                                            event.currentTarget.focus(
+                                                                {
+                                                                    preventScroll:
+                                                                        true,
+                                                                },
+                                                            );
                                                             setCheckingService(
                                                                 true,
-                                                            )
-                                                        }
+                                                            );
+                                                        }}
                                                     >
                                                         Check service
                                                     </button>
