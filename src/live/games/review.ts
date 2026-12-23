@@ -8,6 +8,7 @@ import type { Catalog } from "@/live/transit";
 export function reviewRequest(
     { setup, publicName, plan }: CreateRequest,
     catalog?: Catalog,
+    now?: number,
 ): Review {
     if (!plan) {
         const result = catalog && createBoard(catalog, setup);
@@ -20,5 +21,5 @@ export function reviewRequest(
         const count = board?.stops.length ?? day.stopIds?.length;
         return { ...day, board, count };
     });
-    return createReview(setup, days[0].board, { publicName, days });
+    return createReview(setup, days[0].board, { publicName, days, now });
 }

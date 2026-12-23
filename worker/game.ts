@@ -16,7 +16,12 @@ import {
     isDayCurrent,
     type PlanInput,
 } from "@/live/plan";
-import type { Command, Phase, TeamId } from "@/live/protocol";
+import {
+    type Command,
+    GAME_LIFETIME_MS,
+    type Phase,
+    type TeamId,
+} from "@/live/protocol";
 import {
     checkDuplicate,
     createGame,
@@ -48,7 +53,6 @@ export interface Env extends PushEnv {
     DIRECTORY: DurableObjectNamespace<GameDirectory>;
 }
 
-const GAME_LIFETIME_MS = 21 * 24 * 60 * 60 * 1000;
 const MAX_DEVICES_PER_TEAM = 20;
 const CATALOG_URL = `https://assets.invalid${CATALOG_PATH}`;
 
@@ -133,7 +137,7 @@ type ListingRow = {
     retry_at: number;
 };
 
-type Access = { team: TeamId; state: GameState };
+type Access = { team: TeamId; state: GameState; expiresAt: number };
 
 type CreateInput = {
     fingerprint: string;
@@ -287,7 +291,7 @@ export class Game extends DurableObject<Env> {
         ) {
             return ok({ unchanged: true, serverNow: now });
         }
-        return ok(this.#snapshot(state, team, now, push));
+        return ok(this.#snapshot(access.value, now, push));
     }
 
     async command(
@@ -345,7 +349,7 @@ export class Game extends DurableObject<Env> {
             );
             return status === "duplicate" &&
                 receipt.photo_digest === photoDigest
-                ? ok(this.#snapshot(state, team, now, push))
+                ? ok(this.#snapshot(access.value, now, push))
                 : fail("command-id-reused");
         }
 
@@ -405,7 +409,7 @@ export class Game extends DurableObject<Env> {
             this.#notify(push, otherTeam(next.hidingTeam), "answer");
         }
         this.ctx.waitUntil(this.#runDue(push, now));
-        return ok(this.#snapshot(next, team, now, push));
+        return ok(this.#snapshot({ ...access.value, state: next }, now, push));
     }
 
     async photo(digest: string, id: string): Promise<Outcome<ArrayBuffer>> {
@@ -592,7 +596,11 @@ export class Game extends DurableObject<Env> {
         const team =
             digest === game.team_a ? "a" : digest === game.team_b ? "b" : null;
         if (!team) return fail("forbidden");
-        return ok({ team, state: parseState(game) });
+        return ok({
+            team,
+            state: parseState(game),
+            expiresAt: game.expires_at,
+        });
     }
 
     async #expire(): Promise<void> {
@@ -691,13 +699,13 @@ export class Game extends DurableObject<Env> {
     }
 
     #snapshot(
-        state: GameState,
-        team: TeamId,
+        { team, state, expiresAt }: Access,
         now: number,
         push: PushConfig | null,
     ): Snapshot {
+        const view = projectView(state, team, now);
         return {
-            view: projectView(state, team, now),
+            view: state.plan ? { ...view, expiresAt } : view,
             photoIds: this.#sql
                 .exec<{ id: string }>("SELECT id FROM photos ORDER BY rowid")
                 .toArray()

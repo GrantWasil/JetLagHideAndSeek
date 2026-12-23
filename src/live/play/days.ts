@@ -73,6 +73,51 @@ export function outsideHours(day: PlayDay, now: number): string | null {
         : `It's ${dayName(date)}, ${clockTime(now)} in Denver, outside this day's hours. You can still start.`;
 }
 
+export function removalTime(at: number): string {
+    return `${dayName(denverTime(at).date)}, ${clockTime(at)} Denver time`;
+}
+
+/** Names the days with hours left when the game is removed. */
+export function removalWarning(
+    lead: string,
+    days: readonly PlayDay[],
+    removedAt: number,
+): string | undefined {
+    const { date, minute } = denverTime(removedAt);
+    const late = days
+        .filter(
+            (day) =>
+                day.date > date ||
+                (day.date === date && day.endMinute > minute),
+        )
+        .sort(byDate);
+    if (late.length === 0) return undefined;
+    const [first] = late;
+    const cutShort = first.date === date && first.startMinute < minute;
+    const [missed, ...later] = cutShort ? late.slice(1) : late;
+    const more = later.length
+        ? ` and ${later.length} later ${later.length === 1 ? "day" : "days"}`
+        : "";
+    const cuts = [
+        cutShort && `before play ends on ${dayName(first.date)}`,
+        missed && `before play starts on ${dayName(missed.date)}${more}`,
+    ].filter(Boolean);
+    return `${lead} ${cuts.join(" and ")}. To play then, create a game closer to that day.`;
+}
+
+export function storedRemovalWarning(
+    { expiresAt }: TeamView,
+    days: readonly PlayDay[],
+): string | undefined {
+    return expiresAt === undefined
+        ? undefined
+        : removalWarning(
+              `This game will be removed ${removalTime(expiresAt)},`,
+              days,
+              expiresAt,
+          );
+}
+
 export function dayToStart(
     { days, current }: GamePlan,
     pickedDate: string | undefined,
@@ -209,6 +254,7 @@ export function saveReview(
         detail: [summary(day, count), before, effect]
             .filter(Boolean)
             .join("\n\n"),
+        warning: storedRemovalWarning(view, [day]),
         confirm: target ? "Save change" : "Add day",
     };
 }

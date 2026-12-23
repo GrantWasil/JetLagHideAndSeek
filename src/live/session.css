@@ -266,6 +266,11 @@
     text-wrap: balance;
 }
 
+.live-confirm-body {
+    display: grid;
+    gap: 14px;
+}
+
 .live-confirm-detail {
     white-space: pre-line;
 }

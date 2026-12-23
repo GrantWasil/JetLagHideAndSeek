@@ -58,8 +58,20 @@ export function Confirmation({
                             <AlertDialog.Title className="live-dialog-title">
                                 {dialog.review.title}
                             </AlertDialog.Title>
-                            <AlertDialog.Description className="live-confirm-detail">
-                                {dialog.review.detail}
+                            <AlertDialog.Description asChild>
+                                <div className="live-confirm-body">
+                                    <p className="live-confirm-detail">
+                                        {dialog.review.detail}
+                                    </p>
+                                    {dialog.review.warning && (
+                                        <p
+                                            className="live-message"
+                                            data-tone="warning"
+                                        >
+                                            {dialog.review.warning}
+                                        </p>
+                                    )}
+                                </div>
                             </AlertDialog.Description>
                             {(dialog.stage === "retry" ||
                                 dialog.stage === "failed") && (

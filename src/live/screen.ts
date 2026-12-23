@@ -10,6 +10,7 @@ export type CommandBody = Body<Command>;
 export interface Review {
     title: string;
     detail: string;
+    warning?: string;
     confirm: string;
 }
 

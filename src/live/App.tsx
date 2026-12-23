@@ -22,6 +22,7 @@ import { noticedInvite } from "@/live/games/phone-games";
 import { reviewRequest } from "@/live/games/review";
 import { onLiveRefresh } from "@/live/notifications";
 import type { PlanInput } from "@/live/plan";
+import { GAME_LIFETIME_DAYS } from "@/live/protocol";
 import type { CommandBody, Review } from "@/live/screen";
 import { browserEnvironment, GameSession } from "@/live/session";
 import { Banners } from "@/live/session/Banners";
@@ -94,7 +95,7 @@ const ENDED: Record<Ending, Problem> = {
     },
     410: {
         title: "This game has expired",
-        detail: "Games are removed 21 days after they're created. Create a new game to keep playing.",
+        detail: `Games are removed ${GAME_LIFETIME_DAYS} days after they're created. Create a new game to keep playing.`,
     },
 };
 
@@ -327,7 +328,8 @@ export default function App() {
         (setup: Setup, options?: { publicName: string; plan: PlanInput }) => {
             if (!random) return;
             const request = newCreateRequest(setup, random, options);
-            runCreate(request, reviewRequest(request, schedule), false);
+            const review = reviewRequest(request, schedule, Date.now());
+            runCreate(request, review, false);
         },
         [random, schedule, runCreate],
     );
