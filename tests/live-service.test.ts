@@ -423,15 +423,34 @@ describe("trips around midnight", () => {
         expect(lines).toHaveLength(1);
     });
 
-    test("every published schedule starts its trips between 2:15 a.m. and 2:15 a.m.", () => {
-        for (const { id } of catalog.services) {
-            const { patterns } = JSON.parse(
-                readPublic(`/live/times/service-${id}.json`),
-            ) as { patterns: [number[], number[]][] };
-            const starts = patterns.flatMap(([, starts]) => starts);
-            expect(Math.min(...starts)).toBeGreaterThanOrEqual(at("2:15") * 60);
-            expect(Math.max(...starts)).toBeLessThan(at("26:15") * 60);
-        }
+    test("lists the date's own trips no matter how early or late they start", async () => {
+        const saturday = [
+            trips(["103W", 0], [["MAIN", BOARD]], "1:30"),
+            trips(["103W", 1], [["MAIN", BOARD]], "26:45"),
+        ];
+        expect(await pointsOf({ saturday })).toEqual({
+            "MAIN 0": [0, null, 120],
+            "MAIN 1": [0, null, 120],
+        });
+    });
+
+    test("lists the previous date's 2:45 a.m. trip only in hours that include it", async () => {
+        const friday = [trips(["103W", 0], [["MAIN", BOARD]], "26:45")];
+        const during = (from: string, to: string) =>
+            pointsOf({ friday, from, to });
+        expect(await during("2:00", "3:00")).toEqual({
+            "MAIN 0": [1, null, 45],
+        });
+        expect(await during("0:00", "1:00")).toBeUndefined();
+    });
+
+    test("never lists the next date's trips, even one at 1:30 a.m.", async () => {
+        const { lines } = await analyze({
+            sunday: [trips(["103W", 0], [["MAIN", BOARD]], "1:30")],
+            from: "23:00",
+            to: "24:00",
+        });
+        expect(lines).toEqual([]);
     });
 });
 
