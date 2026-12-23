@@ -13,6 +13,7 @@ import {
     createDayBoard,
     createPlan,
     type GamePlan,
+    isDayCurrent,
     type PlanInput,
 } from "@/live/plan";
 import type { Command, Phase, TeamId } from "@/live/protocol";
@@ -299,18 +300,28 @@ export class Game extends DurableObject<Env> {
         const { plan } = access.value.state;
         const { command } = input;
         const result = this.#apply(digest, input, push);
-        const needsBoard = !result.ok && result.failure === "unchecked-day";
-        if (!needsBoard || !plan || command.type !== "save-day") return result;
-        const dayBoard = await this.#prepareDay(plan, command);
+        const unchecked = !result.ok && result.failure === "unchecked-day";
+        if (!unchecked || !plan) return result;
+        let dayBoard: Outcome<Board | null>;
+        if (command.type === "save-day") {
+            dayBoard = await this.#prepareDay(plan, command);
+        } else if (command.type === "start") {
+            dayBoard = await this.#confirmDay(plan, command.dayKey);
+        } else {
+            return result;
+        }
         return this.#apply(digest, input, push, dayBoard);
     }
 
-    /** Stays synchronous so that no other command can land between reading the game and saving it. */
+    /**
+     * Stays synchronous so that no other command can land between reading the game and saving it.
+     * `dayBoard` holds the board to save with a day, or null when a start can use the saved one.
+     */
     #apply(
         digest: string,
         input: CommandInput,
         push: PushConfig | null,
-        dayBoard?: Outcome<Board>,
+        dayBoard?: Outcome<Board | null>,
     ): Outcome<Snapshot> {
         const access = this.#read(digest);
         if (!access.ok) return access;
@@ -338,7 +349,7 @@ export class Game extends DurableObject<Env> {
                 : fail("command-id-reused");
         }
 
-        const board = dayBoard?.ok ? dayBoard.value : undefined;
+        const board = (dayBoard?.ok && dayBoard.value) || undefined;
         const decision = decide({
             rules: { ...this.#roundRules(state), dayBoard: board },
             state,
@@ -353,6 +364,9 @@ export class Game extends DurableObject<Env> {
                 : fail(reason);
         }
         const next = decision.state;
+        if (command.type === "start" && next.plan && !dayBoard?.ok) {
+            return dayBoard ?? fail("unchecked-day");
+        }
 
         this.ctx.storage.transactionSync(() => {
             this.#sql.exec("UPDATE game SET state = ?", JSON.stringify(next));
@@ -612,6 +626,19 @@ export class Game extends DurableObject<Env> {
         return result.ok ? ok(result.board) : fail(issueFailure(result.issues));
     }
 
+    async #confirmDay(
+        plan: GamePlan,
+        key: string | undefined,
+    ): Promise<Outcome<null>> {
+        // An edit can delete this board while the schedule loads.
+        const saved = this.#savedBoard(key);
+        const catalog = await this.#catalog();
+        if (!catalog) return fail("schedule-unavailable");
+        return isDayCurrent(catalog, plan, saved)
+            ? ok(null)
+            : fail("changed-day");
+    }
+
     #saveDayBoard(key: string, board: Board): void {
         this.#sql.exec(
             "INSERT INTO day_boards (key, json) VALUES (?, ?)",
@@ -640,12 +667,16 @@ export class Game extends DurableObject<Env> {
         return rows.toArray()[0]?.json;
     }
 
+    #savedBoard(key: string | undefined): Board {
+        const json = this.#boardJson(key);
+        if (json === undefined) throw new Error("The board is missing");
+        return parseBoard(JSON.parse(json));
+    }
+
     #roundRules({ plan }: GameState): RoundRules {
         const key = plan?.current.key;
         if (!this.#rules || this.#rules.key !== key) {
-            const json = this.#boardJson(key);
-            if (json === undefined) throw new Error("The board is missing");
-            const board = parseBoard(JSON.parse(json));
+            const board = this.#savedBoard(key);
             this.#rules = {
                 key,
                 rules: {

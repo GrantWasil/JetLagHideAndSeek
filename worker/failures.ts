@@ -136,6 +136,10 @@ export const FAILURES = {
         status: 400,
         error: "No stops are eligible. Widen the border or add lines.",
     },
+    "changed-day": {
+        status: 409,
+        error: "The transit schedule changed since that date was saved. Go to Game > Play days > Change, review the stops and save it, then start.",
+    },
     "schedule-unavailable": {
         status: 503,
         error: "The transit schedule is unavailable. Try again later.",
