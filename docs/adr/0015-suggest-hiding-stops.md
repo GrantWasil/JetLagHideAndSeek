@@ -2,22 +2,35 @@
 
 On Saturday, December 26, 2026, the Small border contains 2,157 stops with scheduled drop-offs. The size guide suggests at most 100. Adding entire bus lines spends much of that allowance on nearby stops with overlapping hiding zones.
 
-## What the host chooses
+## What the teams share
 
-The host sets a limit on hiding destinations. Hiders can ride any RTD line and change vehicles at stops outside the list. Both teams keep the same list when they swap roles. The host can preview and adjust the list before creating the game.
+A suggested list limits where hiders may finish. They can ride any RTD line and change vehicles at any stop, including stops off the list or outside the border.
 
-The phone downloads the [timetable](../denver-geography.md#travel-times) on demand. It computes the picks locally and translates them into the existing route choices and stop exclusions. The server still builds the shared board from the dated catalog. A start location, departure time, or draft suggestion stays out of game requests.
+Each planned date has its own hours, service and list. The planner searches each date separately, and someone reviews the result before it is saved. The [plan model](../../src/live/plan.ts) receives the reviewed stops by ID and checks each one against that date's schedule, border, lines and exclusions. It rejects the whole list if one stop isn't eligible. A game without suggestions uses every eligible stop on each date.
 
-## How the planner picks destinations
+Hiders can start a round on any planned date. The round keeps that date's list until the teams swap roles, even if someone edits the dates during play.
 
-When starts vary, the [selector](../../src/live/setup/suggest.ts) chooses up to 16 locations across the candidate stops. A place with more connecting lines nearby gets priority. Each additional start must be over 350 meters from the previous starts. The planner tests two departures at each location, one between 9 a.m. and 12:30 p.m. and one between 1:15 and 4:45 p.m. Denver time.
+Both teams can see the meeting stop, dates, hours, suggestion settings and saved lists. Searches and unsaved lists stay on the phone, which downloads the [timetable](../denver-geography.md#travel-times) and does the calculation. A public listing shows the game's name and whether it is waiting, playing or between rounds.
 
-For a known start, a destination must be reachable at the requested departure. When there are more destinations than places on the list, the planner also checks departures 5, 10, and 15 minutes later. It counts the requested time twice. A bus that works only for a later start cannot put a stop on the list.
+## How the planner picks stops
 
-The selector keeps reachable rail stations first, up to the limit. For a board with different starts, it prioritizes departures that still lack a destination. It then scores each stop by how much new ground it adds across the sampled trips. A bus stop within 350 meters of at least three routes gets 25% more weight when starts vary. This favors places where the next hiders may have more ways to leave after a catch.
+Candidates are stops inside the border with a scheduled drop-off that date, minus any the host excluded. The host can narrow them to the selected lines. Travel still uses every line.
 
-The calculation samples each circular zone on a grid with four cells per radius. It clips the grid to the border and counts each cell once per departure. It keeps the stop's own cell even on a narrow border. For equal scores, the selector prefers stops reached on more trips, then shorter total travel time and a stable stop ID.
+- **One start** leaves the chosen stop at the start of the date's hours. A stop must be reachable from that departure to make the list. If more stops qualify than the limit allows, the planner also scores departures 5, 10 and 15 minutes later, as long as they fall within the hours. The first departure counts twice.
+- **Different starts** samples up to 16 places spread across the candidates. It favors rail stations and places with more lines nearby. Each place gets one departure in each half of the date's hours. A stop must be reachable on at least one of these trips.
 
-## Limits
+A search without hours uses the departure time the host enters for one start. For different starts, it samples 9 a.m. to 12:30 p.m. and 1:15 to 4:45 p.m.
 
-The selection is a greedy estimate. An empty or sparse result can reflect the timetable, a short timer, a narrow border, or a filter. The selector never adds unreachable stops to fill the limit. A stop reached from one starting area might be out of reach from another. A catch far from frequent service can leave the next hiders with few options. Teams can agree to restart at a transfer station.
+The [selector](../../src/live/setup/suggest.ts) fills the list with reachable rail stations first, then bus stops. With different starts, it gives priority to trips that have no destination yet. It then picks the stop that adds the most new hiding area across the sampled trips. It estimates area on a grid with four cells per zone radius, clipped to the border.
+
+With different starts, a stop within 350 meters of at least three lines gets 25% more weight. The next hiders may have more ways to leave after a catch there.
+
+## What a suggested list can't promise
+
+- The selector takes the best next stop each time. Another combination could cover more area.
+- A **One start** list is checked from the start of the hours. Stops can drop out of reach when a round begins later. From Union Station on December 26, 2026, a Small list for 10 a.m. has 100 stops. Only 33 of them are within 30 minutes at all 12 departures sampled between 10 and 11 a.m.
+- A stop from **Different starts** may be out of reach from your start or at your departure time.
+- [Line frequency and reach](../denver-geography.md#line-frequency-and-reach) show how service varies during the hours. Check reach from the actual meeting stop.
+- A short or empty list can come from sparse service, a short hiding time, a narrow border or the line filter. The planner never fills the limit with stops it couldn't reach.
+- Stops added by hand count toward the limit and skip the reach check.
+- A catch far from frequent service can leave the next hiders with few options. Teams can agree to restart at a transfer station.
