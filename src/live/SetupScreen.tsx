@@ -448,7 +448,9 @@ export function SetupScreen({
     function runSuggest(run: SuggestRun) {
         inspection.close();
         setSuggesting(run);
-        if (run.status === "ready") setExpanded(false);
+        if (run.status !== "ready") return;
+        setExpanded(false);
+        focusOn({ wholeBorder: true });
     }
 
     function chooseStart(stop: TransitStop) {

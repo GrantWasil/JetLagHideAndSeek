@@ -41,8 +41,8 @@ export function useMapFocus() {
     return useReducer(
         (
             _current: FocusRequest | undefined,
-            { lat, lng, onlyIfOffscreen }: FocusRequest,
-        ) => ({ lat, lng, onlyIfOffscreen }),
+            next: FocusRequest,
+        ): FocusRequest => ({ ...next }),
         undefined,
     );
 }
@@ -227,7 +227,10 @@ function ViewKeeper({
     }, [map, camera, editingBorder]);
 
     useEffect(() => {
-        if (focusRequest) camera.focus(focusRequest);
+        if (!focusRequest) return;
+        if ("wholeBorder" in focusRequest)
+            camera.showWhole(bounds, editingBorder);
+        else camera.focus(focusRequest);
     }, [camera, focusRequest]);
 
     return null;
