@@ -33,6 +33,7 @@ async function open(
         start?: string;
         name?: string;
         suggest?: string;
+        expires?: string;
     } = {},
 ) {
     await page.route("https://tile.openstreetmap.org/**", (route) =>
@@ -468,6 +469,75 @@ test("adding a day recovers from a failed schedule, checks the date, and saves o
         },
     ]);
     expect(schedules).toBe(afterCheck);
+});
+
+test("the Game tab gives the stored removal time and the days it cuts off", async ({
+    page,
+}) => {
+    for (const [expires, time, cut] of [
+        ["2027-01-03T17:00:00-07:00", "Sun, Jan 3, 5:00 PM", null],
+        ["2027-01-03T16:59:59-07:00", "Sun, Jan 3, 4:59 PM", "ends"],
+        ["2027-01-03T00:00:00-07:00", "Sun, Jan 3, 12:00 AM", "starts"],
+        ["2027-01-02T23:59:59-07:00", "Sat, Jan 2, 11:59 PM", "starts"],
+    ] as const) {
+        await open(page, { team: "b", expires });
+        await tab(page, "Game");
+        const list = days(page);
+        await expect(list).toContainText(
+            `This game will be removed ${time} Denver time`,
+        );
+        if (cut)
+            await expect(list).toContainText(
+                `Denver time, before play ${cut} on Sun, Jan 3.`,
+            );
+        else await expect(list).not.toContainText("before play");
+        await expect(button(page, "Change Sun, Jan 3")).not.toHaveAttribute(
+            "aria-disabled",
+        );
+    }
+});
+
+test("a day past the removal warns before its one confirmation and still saves", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, { expires: "2027-01-12T15:05:00-07:00" });
+    await tab(page, "Game");
+    await button(page, "Add a day").click();
+    const form = page.getByRole("dialog", { name: "Add a day" });
+    const warning = form.getByRole("status");
+    const lead =
+        "This game will be removed Tue, Jan 12, 3:05 PM Denver time, before play";
+    await expect(form.getByLabel("Game date")).toHaveValue("2027-01-04");
+    await expect(warning).toHaveCount(0);
+    await form.getByLabel("Game date").fill("2027-01-12");
+    await expect(warning).toContainText(`${lead} ends on Tue, Jan 12.`);
+    await form.getByLabel("End time").fill("15:05");
+    await expect(warning).toHaveCount(0);
+    await form.getByLabel("End time").fill("00:00");
+    await expect(warning).toContainText(`${lead} ends on Tue, Jan 12.`);
+    await form.getByLabel("Game date").fill("2027-01-13");
+    await expect(warning).toContainText(`${lead} starts on Wed, Jan 13.`);
+    await warning.scrollIntoViewIfNeeded();
+    await expect(warning).toBeInViewport({ ratio: 1 });
+
+    await form.getByRole("button", { name: "Review stops" }).click();
+    await review(page).getByRole("button", { name: "Review change" }).click();
+    const dialog = confirmation(page);
+    await expect(dialog).toHaveAccessibleDescription(
+        new RegExp(`${lead} starts on Wed, Jan 13\\.`),
+    );
+    const words = dialog.getByText(lead);
+    await words.scrollIntoViewIfNeeded();
+    await expect(words).toBeInViewport({ ratio: 1 });
+    for (const box of [dialog, words])
+        expect(
+            await box.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBe(0);
+    await confirm(page, "Add Wed, Jan 13?", "Add day");
+    await expect(days(page).getByRole("listitem")).toHaveCount(3);
+    await expect(days(page)).toContainText(`${lead} starts on Wed, Jan 13.`);
+    expect(await sent(page)).toHaveLength(1);
 });
 
 test("changing a suggested day reviews fresh stops and saves exactly those", async ({

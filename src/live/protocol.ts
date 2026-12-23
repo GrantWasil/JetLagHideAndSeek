@@ -4,6 +4,8 @@ import { setupSchema } from "./board";
 import { publicNameSchema } from "./directory";
 import { dayInputSchema, dayKeySchema, gamePlanSchema } from "./plan";
 
+export const GAME_LIFETIME_DAYS = 21;
+export const GAME_LIFETIME_MS = GAME_LIFETIME_DAYS * 24 * 60 * 60 * 1000;
 export const MAX_COMMAND_BYTES = 8192;
 export const MAX_QUESTION_MILES = 50;
 export const MAX_TENTACLE_CHOICES = 12;
@@ -381,6 +383,7 @@ const viewShape = {
     history: z.array(finishedRoundSchema),
     publicName: publicNameSchema.optional(),
     plan: gamePlanSchema.optional(),
+    expiresAt: timestampSchema.optional(),
 };
 
 export const hiderViewSchema = z

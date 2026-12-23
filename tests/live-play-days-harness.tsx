@@ -48,6 +48,7 @@ const GAME_ID = "0b6f1c2e-6a59-4c1f-9d7e-3a2b1c0d9e8f";
 class LocalGame {
     state: GameState;
     boards: Map<string, Board>;
+    expiresAt: number | undefined;
     receipts = new Map<string, CommandReceipt>();
     sent: { team: TeamId; body: CommandBody }[] = [];
     offset: number;
@@ -85,6 +86,8 @@ class LocalGame {
             plan: created.plan,
             publicName: params.get("name") ?? undefined,
         };
+        const expires = params.get("expires");
+        this.expiresAt = expires ? Date.parse(expires) : undefined;
         const now = params.get("now");
         this.offset = now ? Date.parse(now) - Date.now() : 0;
     }
@@ -97,8 +100,12 @@ class LocalGame {
     }
 
     snapshot(team: TeamId): Snapshot {
-        const view = projectView(this.state, team, this.now());
-        const snapshot = { view, photoIds: [], applicationServerKey: null };
+        const { expiresAt } = this;
+        const snapshot = {
+            view: { ...projectView(this.state, team, this.now()), expiresAt },
+            photoIds: [],
+            applicationServerKey: null,
+        };
         return snapshotSchema.parse(JSON.parse(JSON.stringify(snapshot)));
     }
 

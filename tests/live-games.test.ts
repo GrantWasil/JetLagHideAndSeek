@@ -329,7 +329,7 @@ describe("reviewing a planned game", () => {
             publicName,
             plan: manual,
         });
-        const { detail } = reviewRequest(request, catalog);
+        const { detail } = reviewRequest(request, "resume", catalog);
         expect(detail).toContain(publicName);
         expect(detail).toContain("Anyone can see this name");
         expect(detail).toMatch(
@@ -354,7 +354,7 @@ describe("reviewing a planned game", () => {
             plan,
         });
         for (const source of [catalog, undefined])
-            expect(reviewRequest(request, source).detail).toContain(
+            expect(reviewRequest(request, "resume", source).detail).toContain(
                 "9 AM – 5 PM · 2 stops",
             );
     });
@@ -364,14 +364,66 @@ describe("reviewing a planned game", () => {
             publicName,
             plan: manual,
         });
-        const { detail } = reviewRequest(request);
+        const { detail } = reviewRequest(request, "resume");
         expect(detail).toContain("9 AM – 5 PM · every eligible stop");
         expect(detail).toContain("Both teams will see the start");
+    });
+
+    const review = (days: PlanInput["days"], now?: string) =>
+        reviewRequest(
+            newCreateRequest({ ...template, date: days[0].date }, crypto, {
+                publicName,
+                plan: { days },
+            }),
+            now === undefined ? "resume" : { now: Date.parse(now) },
+            catalog,
+        );
+    const LATE_ON_DEC_21 = "2026-12-22T05:30:00Z";
+
+    test("a new game says its name is fixed and when it would be removed", () => {
+        const { detail, warning } = review(manual.days, LATE_ON_DEC_21);
+        expect(detail).toMatch(
+            /Anyone can see this name .* until the game is removed\. You can’t change the name later\. Joining takes a team link\./,
+        );
+        expect(detail).toContain(
+            "The game is removed 21 days after you create it, about Mon, Jan 11, 10:30 PM Denver time. Playing or changing dates doesn’t add time.",
+        );
+        expect(warning).toBeUndefined();
+    });
+
+    test("the estimate counts 21 full days across the change to summer time", () => {
+        const { detail } = review(manual.days, "2027-02-28T22:00:00Z");
+        expect(detail).toContain("about Sun, Mar 21, 4:00 PM Denver time");
+    });
+
+    test("a new game warns about the days and hours it wouldn't last for", () => {
+        const { warning } = review(
+            [
+                { date: "2027-01-10", ...hours },
+                { date: "2027-01-11", startMinute: 1200, endMinute: 1440 },
+                { date: "2027-01-20", ...hours },
+                { date: "2027-01-16", ...hours },
+            ],
+            LATE_ON_DEC_21,
+        );
+        expect(warning).toBe(
+            "The game will be removed before play ends on Mon, Jan 11 and before play starts on Sat, Jan 16 and 1 later day. To play then, create a game closer to that day.",
+        );
+    });
+
+    test("finishing an earlier creation gives no new removal date", () => {
+        const { detail, warning } = review([{ date: "2027-02-14", ...hours }]);
+        expect(detail).toContain(
+            "The game is removed 21 days after it’s created.",
+        );
+        expect(detail).not.toContain("about");
+        expect(warning).toBeUndefined();
     });
 
     test("a single-day game keeps its original review", () => {
         const { detail } = reviewRequest(
             newCreateRequest(setup, crypto),
+            "resume",
             catalog,
         );
         expect(detail).toMatch(/^Small · /);

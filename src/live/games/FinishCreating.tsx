@@ -19,7 +19,7 @@ export interface FinishCreatingProps {
 export function FinishCreating(props: FinishCreatingProps) {
     const { request, catalog, busy } = props;
     const review = useMemo(
-        () => reviewRequest(request, catalog),
+        () => reviewRequest(request, "resume", catalog),
         [request, catalog],
     );
     return (

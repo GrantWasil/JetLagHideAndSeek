@@ -3,7 +3,15 @@ import { CalendarPlus, Pencil, Trash2 } from "lucide-react";
 import { type DayRef, MAX_PLAY_DAYS } from "@/live/plan";
 import { dayHours } from "@/live/setup/DayFields";
 
-import { type DatedView, dayName, isToday, PLAN_FULL, stopCount } from "./days";
+import {
+    type DatedView,
+    dayName,
+    isToday,
+    PLAN_FULL,
+    removalTime,
+    stopCount,
+    storedRemovalWarning,
+} from "./days";
 
 export interface DayActions {
     done: string | null;
@@ -37,6 +45,22 @@ function RoundDay({ view }: { view: DatedView }) {
                 </p>
             )}
         </div>
+    );
+}
+
+function RemovalNote({ view }: { view: DatedView }) {
+    const { expiresAt, plan } = view;
+    if (expiresAt === undefined) return null;
+    const warning = storedRemovalWarning(view, plan.days);
+    return warning ? (
+        <p className="live-message" data-tone="warning">
+            {warning}
+        </p>
+    ) : (
+        <p className="play-muted small">
+            This game will be removed {removalTime(expiresAt)}. Playing or
+            changing days doesn’t add time.
+        </p>
     );
 }
 
@@ -78,6 +102,7 @@ export function PlayDays({
                     ? "The hiding team picks one when it starts the round."
                     : `Changes apply from round ${view.roundNumber + 1}.`}
             </p>
+            <RemovalNote view={view} />
             <ul className="play-days">
                 {days.map((day) => (
                     <li key={day.date}>

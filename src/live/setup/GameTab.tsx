@@ -143,7 +143,7 @@ function NameField({
             />
             <p id={`${NAME_FIELD}-help`} className={error ? "error" : "help"}>
                 {error ??
-                    "Anyone can see the name and status. Joining requires a team link."}
+                    "Anyone can see the name and status. You can’t rename it later. Joining requires a team link."}
             </p>
         </div>
     );

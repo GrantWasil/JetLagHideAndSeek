@@ -136,6 +136,10 @@ export const FAILURES = {
         status: 400,
         error: "No stops are eligible. Widen the border or add lines.",
     },
+    "changed-day": {
+        status: 409,
+        error: "The RTD schedule changed. In Game, tap the pencil next to this date under Play days. Review and save the stops, then start again.",
+    },
     "schedule-unavailable": {
         status: 503,
         error: "The transit schedule is unavailable. Try again later.",

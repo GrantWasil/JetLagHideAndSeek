@@ -4,6 +4,7 @@ import {
     type Board,
     createBoard,
     type Issue,
+    parseBoard,
     type Setup,
     setupIssues,
     setupSchema,
@@ -138,14 +139,19 @@ function onCurrentFeed(
     template: Setup,
     suggestion: SuggestionSettings | undefined,
 ): Setup {
-    if (template.feedVersion === catalog.feedVersion) return template;
+    const routeIds = template.routeIds.filter((id) =>
+        catalog.routeById.has(id),
+    );
+    const outdated =
+        template.feedVersion !== catalog.feedVersion ||
+        routeIds.length < template.routeIds.length;
     return {
         ...template,
         feedVersion: catalog.feedVersion,
         routeIds:
-            suggestion && !suggestion.chosenRoutesOnly
+            outdated && suggestion && !suggestion.chosenRoutesOnly
                 ? catalog.routes.map((route) => route.id)
-                : template.routeIds.filter((id) => catalog.routeById.has(id)),
+                : routeIds,
         excludedStopIds: template.excludedStopIds.filter((id) =>
             catalog.stopIds.has(id),
         ),
@@ -160,7 +166,7 @@ const invalid = (path: string, message: string) => ({
 export function createDayBoard(
     catalog: Catalog,
     template: Setup,
-    day: DayInput,
+    day: Pick<DayInput, "date" | "stopIds">,
     suggestion?: SuggestionSettings,
 ): { ok: true; board: Board } | { ok: false; issues: Issue[] } {
     const { date, stopIds } = day;
@@ -198,6 +204,26 @@ export function createDayBoard(
             ...eligibleIds.filter((id) => !picked.has(id)),
         ].sort(),
     });
+}
+
+/** Parsing puts the fields in one order, so equal maps give equal text. */
+function mapText(board: Board): string {
+    const { stops, routes, startStop } = parseBoard(board);
+    return JSON.stringify([stops, routes, startStop]);
+}
+
+export function isDayCurrent(
+    catalog: Catalog,
+    { template, suggestion }: GamePlan,
+    saved: Board,
+): boolean {
+    const canLoadLineMap = saved.feedVersion === catalog.feedVersion;
+    if (!canLoadLineMap) return false;
+    const { date } = saved.setup;
+    const stopIds = suggestion && saved.stops.map((stop) => stop.id);
+    const day = { date, stopIds };
+    const result = createDayBoard(catalog, template, day, suggestion);
+    return result.ok && mapText(result.board) === mapText(saved);
 }
 
 export function createPlan(

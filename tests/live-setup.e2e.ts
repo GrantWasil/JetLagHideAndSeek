@@ -2091,7 +2091,7 @@ test("names the game for everyone to see and refuses a link in it", async ({
     const name = page.getByLabel("Public game name");
     await expect(name).toHaveValue(/\w+ \w+/);
     await expect(name).toHaveAccessibleDescription(
-        "Anyone can see the name and status. Joining requires a team link.",
+        "Anyone can see the name and status. You can’t rename it later. Joining requires a team link.",
     );
     await name.focus();
     await page.keyboard.type("Tom at example.com");
@@ -2105,6 +2105,54 @@ test("names the game for everyone to see and refuses a link in it", async ({
     await page.keyboard.type("  Sunday Sprint ");
     await createGame(page).click();
     expect((await requests(page))[0].publicName).toBe("Sunday Sprint");
+});
+
+test("says which Denver hours a game created now wouldn't last for, and still creates it", async ({
+    page,
+}) => {
+    await open(page);
+    const date = page.getByLabel("Game date");
+    const start = page.getByLabel("Start time");
+    const end = page.getByLabel("End time");
+    const notice = page
+        .getByRole("group", { name: "Name and days" })
+        .getByRole("status");
+    const lead =
+        "A game created now is removed about Mon, Jan 11, 10:30 PM Denver time, before play";
+    for (const [day, from, to, cut] of [
+        ["2027-01-11", "10:00", "17:00", null],
+        ["2027-01-11", "10:00", "22:30", null],
+        ["2027-01-11", "10:00", "22:31", "ends on Mon, Jan 11."],
+        ["2027-01-11", "10:00", "00:00", "ends on Mon, Jan 11."],
+        ["2027-01-11", "22:30", "00:00", "starts on Mon, Jan 11."],
+        ["2027-01-12", "00:00", "01:00", "starts on Tue, Jan 12."],
+        ["2027-02-14", "10:00", "17:00", "starts on Sun, Feb 14."],
+    ] as const) {
+        await date.fill(day);
+        await start.fill(from);
+        await end.fill(to);
+        const at = `${day} ${from}-${to}`;
+        if (cut) await expect(notice, at).toContainText(`${lead} ${cut}`);
+        else await expect(notice, at).toHaveCount(0);
+    }
+    const more = page.getByRole("button", { name: "Show more settings" });
+    if (await more.isVisible()) {
+        await more.click();
+        const panel = page.getByRole("complementary", { name: "Game setup" });
+        await panel.evaluate(async (element) => {
+            const transitions = element.getAnimations();
+            await Promise.all(transitions.map((motion) => motion.finished));
+        });
+    }
+    await notice.scrollIntoViewIfNeeded();
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    expect(await notice.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+        0,
+    );
+    await shot(page, "late-day");
+    await createGame(page).click();
+    const [{ plan }] = await requests(page);
+    expect(plan.days[0].date).toBe("2027-02-14");
 });
 
 test("creates a one-day game at once, with exact stops only when suggested", async ({

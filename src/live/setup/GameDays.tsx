@@ -1,8 +1,10 @@
 import { CalendarPlus } from "lucide-react";
 
 import { MAX_PLAY_DAYS } from "@/live/plan";
-import { DayFields } from "@/live/setup/DayFields";
-import { denverToday, formatDate } from "@/live/setup/draft";
+import { removalTime, removalWarning } from "@/live/play/days";
+import { GAME_LIFETIME_DAYS, GAME_LIFETIME_MS } from "@/live/protocol";
+import { type DayDraft, DayFields, validDay } from "@/live/setup/DayFields";
+import { formatDate } from "@/live/setup/draft";
 import {
     addDays,
     type FieldProblem,
@@ -12,27 +14,28 @@ import {
 } from "@/live/setup/game-draft";
 import { type Catalog, dateProblem } from "@/live/transit";
 
-const GAME_LIFETIME_DAYS = 21;
-
 function LifetimeNote({
     catalog,
-    dates,
+    drafts,
 }: {
     catalog: Catalog;
-    dates: string[];
+    drafts: DayDraft[];
 }) {
-    const removed = addDays(denverToday(catalog.timezone), GAME_LIFETIME_DAYS);
-    const late = dates
-        .filter((date) => !dateProblem(catalog, date) && date >= removed)
-        .sort();
-    if (!late.length) return null;
-    return (
-        <p className="notice" role="status">
-            A game you create today is removed on {formatDate(removed)}. To play
-            on {formatDate(late[0])}
-            {late.length > 1 ? " or later" : ""}, create it closer to that day.
-        </p>
+    const removedAt = Date.now() + GAME_LIFETIME_MS;
+    const days = drafts.flatMap((draft) => {
+        const day = validDay(draft);
+        return day && !dateProblem(catalog, day.date) ? [day] : [];
+    });
+    const warning = removalWarning(
+        `A game created now is removed about ${removalTime(removedAt)},`,
+        days,
+        removedAt,
     );
+    return warning ? (
+        <p className="notice" role="status">
+            {warning}
+        </p>
+    ) : null;
 }
 
 export function GameDays({
@@ -131,10 +134,7 @@ export function GameDays({
                     day before you create the game.
                 </p>
             ) : null}
-            <LifetimeNote
-                catalog={catalog}
-                dates={gameDays(game).map(({ date }) => date)}
-            />
+            <LifetimeNote catalog={catalog} drafts={gameDays(game)} />
             <p className="help">
                 Dates and Denver times set which RTD service to check. You can
                 play outside them. The game is removed {GAME_LIFETIME_DAYS} days

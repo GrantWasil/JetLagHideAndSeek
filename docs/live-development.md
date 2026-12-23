@@ -44,6 +44,8 @@ Choose a separate personal [Workers Free](https://developers.cloudflare.com/work
 
 ### Update an existing deployment
 
+Deploy between rounds. If the previous version already supported play days but didn't show when the game expires, reload open tabs after the update. That client rejects the new `expiresAt` field and may say “Can't reach the game” after a successful action. Reload to check the saved round before trying again. Games without a calendar keep their original response format.
+
 The public directory adds a second Durable Object class. In `wrangler.jsonc`, migration `v1` created `Game` and `v2` creates `GameDirectory`. The first `wrangler deploy` that includes `v2` applies it. Cloudflare [does not allow a gradual deployment](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/with-durable-objects/) for this change.
 
 1. Keep the Worker name, both classes, both bindings and both migration entries. Existing games are stored under `GAMES`. A migration that deletes `Game` erases them.
@@ -104,7 +106,7 @@ The app and the Worker contain no analytics or logging code. Cloudflare can stil
 
 ### Expiry
 
-Games expire 21 days after creation. Playing or editing dates does not extend them. The Worker erases the game data and keeps an expiry marker. The server accepts a planned date after the expiry, so create the game less than 21 days before its last date.
+Games expire 21 days after creation. Playing or editing dates does not extend them. The Worker erases the game data and keeps an expiry marker. Before creation the app estimates expiry from the phone's clock. After creation, players can see the server's expiration time in **Game**. A warning lets them test a future date even if the game will expire before that day's planned end.
 
 ### Sources and limits
 

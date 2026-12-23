@@ -13,9 +13,15 @@ import {
     createDayBoard,
     createPlan,
     type GamePlan,
+    isDayCurrent,
     type PlanInput,
 } from "@/live/plan";
-import type { Command, Phase, TeamId } from "@/live/protocol";
+import {
+    type Command,
+    GAME_LIFETIME_MS,
+    type Phase,
+    type TeamId,
+} from "@/live/protocol";
 import {
     checkDuplicate,
     createGame,
@@ -47,7 +53,6 @@ export interface Env extends PushEnv {
     DIRECTORY: DurableObjectNamespace<GameDirectory>;
 }
 
-const GAME_LIFETIME_MS = 21 * 24 * 60 * 60 * 1000;
 const MAX_DEVICES_PER_TEAM = 20;
 const CATALOG_URL = `https://assets.invalid${CATALOG_PATH}`;
 
@@ -132,7 +137,7 @@ type ListingRow = {
     retry_at: number;
 };
 
-type Access = { team: TeamId; state: GameState };
+type Access = { team: TeamId; state: GameState; expiresAt: number };
 
 type CreateInput = {
     fingerprint: string;
@@ -286,7 +291,7 @@ export class Game extends DurableObject<Env> {
         ) {
             return ok({ unchanged: true, serverNow: now });
         }
-        return ok(this.#snapshot(state, team, now, push));
+        return ok(this.#snapshot(access.value, now, push));
     }
 
     async command(
@@ -299,10 +304,17 @@ export class Game extends DurableObject<Env> {
         const { plan } = access.value.state;
         const { command } = input;
         const result = this.#apply(digest, input, push);
-        const needsBoard = !result.ok && result.failure === "unchecked-day";
-        if (!needsBoard || !plan || command.type !== "save-day") return result;
-        const dayBoard = await this.#prepareDay(plan, command);
-        return this.#apply(digest, input, push, dayBoard);
+        const unchecked = !result.ok && result.failure === "unchecked-day";
+        if (!unchecked || !plan) return result;
+        let checkedDay: Outcome<Board>;
+        if (command.type === "save-day") {
+            checkedDay = await this.#prepareDay(plan, command);
+        } else if (command.type === "start") {
+            checkedDay = await this.#confirmDay(plan, command.dayKey);
+        } else {
+            return result;
+        }
+        return this.#apply(digest, input, push, checkedDay);
     }
 
     /** Stays synchronous so that no other command can land between reading the game and saving it. */
@@ -310,7 +322,7 @@ export class Game extends DurableObject<Env> {
         digest: string,
         input: CommandInput,
         push: PushConfig | null,
-        dayBoard?: Outcome<Board>,
+        checkedDay?: Outcome<Board>,
     ): Outcome<Snapshot> {
         const access = this.#read(digest);
         if (!access.ok) return access;
@@ -334,11 +346,14 @@ export class Game extends DurableObject<Env> {
             );
             return status === "duplicate" &&
                 receipt.photo_digest === photoDigest
-                ? ok(this.#snapshot(state, team, now, push))
+                ? ok(this.#snapshot(access.value, now, push))
                 : fail("command-id-reused");
         }
 
-        const board = dayBoard?.ok ? dayBoard.value : undefined;
+        const board =
+            command.type === "save-day" && checkedDay?.ok
+                ? checkedDay.value
+                : undefined;
         const decision = decide({
             rules: { ...this.#roundRules(state), dayBoard: board },
             state,
@@ -348,11 +363,14 @@ export class Game extends DurableObject<Env> {
         });
         if (!decision.ok) {
             const { reason } = decision;
-            return reason === "unchecked-day" && dayBoard?.ok === false
-                ? dayBoard
+            return reason === "unchecked-day" && checkedDay?.ok === false
+                ? checkedDay
                 : fail(reason);
         }
         const next = decision.state;
+        if (command.type === "start" && next.plan && !checkedDay?.ok) {
+            return checkedDay ?? fail("unchecked-day");
+        }
 
         this.ctx.storage.transactionSync(() => {
             this.#sql.exec("UPDATE game SET state = ?", JSON.stringify(next));
@@ -391,7 +409,7 @@ export class Game extends DurableObject<Env> {
             this.#notify(push, otherTeam(next.hidingTeam), "answer");
         }
         this.ctx.waitUntil(this.#runDue(push, now));
-        return ok(this.#snapshot(next, team, now, push));
+        return ok(this.#snapshot({ ...access.value, state: next }, now, push));
     }
 
     async photo(digest: string, id: string): Promise<Outcome<ArrayBuffer>> {
@@ -578,7 +596,11 @@ export class Game extends DurableObject<Env> {
         const team =
             digest === game.team_a ? "a" : digest === game.team_b ? "b" : null;
         if (!team) return fail("forbidden");
-        return ok({ team, state: parseState(game) });
+        return ok({
+            team,
+            state: parseState(game),
+            expiresAt: game.expires_at,
+        });
     }
 
     async #expire(): Promise<void> {
@@ -612,6 +634,19 @@ export class Game extends DurableObject<Env> {
         return result.ok ? ok(result.board) : fail(issueFailure(result.issues));
     }
 
+    async #confirmDay(
+        plan: GamePlan,
+        key: string | undefined,
+    ): Promise<Outcome<Board>> {
+        // An edit can delete this board while the schedule loads.
+        const saved = this.#savedBoard(key);
+        const catalog = await this.#catalog();
+        if (!catalog) return fail("schedule-unavailable");
+        return isDayCurrent(catalog, plan, saved)
+            ? ok(saved)
+            : fail("changed-day");
+    }
+
     #saveDayBoard(key: string, board: Board): void {
         this.#sql.exec(
             "INSERT INTO day_boards (key, json) VALUES (?, ?)",
@@ -640,12 +675,16 @@ export class Game extends DurableObject<Env> {
         return rows.toArray()[0]?.json;
     }
 
+    #savedBoard(key: string | undefined): Board {
+        const json = this.#boardJson(key);
+        if (json === undefined) throw new Error("The board is missing");
+        return parseBoard(JSON.parse(json));
+    }
+
     #roundRules({ plan }: GameState): RoundRules {
         const key = plan?.current.key;
         if (!this.#rules || this.#rules.key !== key) {
-            const json = this.#boardJson(key);
-            if (json === undefined) throw new Error("The board is missing");
-            const board = parseBoard(JSON.parse(json));
+            const board = this.#savedBoard(key);
             this.#rules = {
                 key,
                 rules: {
@@ -660,13 +699,13 @@ export class Game extends DurableObject<Env> {
     }
 
     #snapshot(
-        state: GameState,
-        team: TeamId,
+        { team, state, expiresAt }: Access,
         now: number,
         push: PushConfig | null,
     ): Snapshot {
+        const view = projectView(state, team, now);
         return {
-            view: projectView(state, team, now),
+            view: state.plan ? { ...view, expiresAt } : view,
             photoIds: this.#sql
                 .exec<{ id: string }>("SELECT id FROM photos ORDER BY rowid")
                 .toArray()

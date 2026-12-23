@@ -29,6 +29,7 @@ import {
     dayName,
     nextPlayDay,
     saveReview,
+    storedRemovalWarning,
 } from "./days";
 
 type Step =
@@ -82,6 +83,8 @@ export function DayEditor({
     const conflict = changedElsewhere(plan, target);
     const errorIn = (value: DayDraft) =>
         catalog && dayError(plan, target, value, catalog);
+    const day = draft && !errorIn(draft) && validDay(draft);
+    const removal = day ? storedRemovalWarning(view, [day]) : undefined;
 
     async function save(day: DayInput) {
         if (!catalog) return;
@@ -135,7 +138,6 @@ export function DayEditor({
 
     function next(event: FormEvent) {
         event.preventDefault();
-        const day = draft && !errorIn(draft) && validDay(draft);
         if (day && !conflict) setStep({ at: "review", day });
         else
             form.current
@@ -216,6 +218,15 @@ export function DayEditor({
                                 Loading the RTD schedule…
                             </p>
                         )}
+                        {removal ? (
+                            <p
+                                className="live-message"
+                                data-tone="warning"
+                                role="status"
+                            >
+                                {removal}
+                            </p>
+                        ) : null}
                         <div className="live-dialog-actions">
                             <Dialog.Close asChild>
                                 <button type="button" className="secondary">

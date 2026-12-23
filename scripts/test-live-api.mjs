@@ -62,7 +62,8 @@ if (!existsSync(assetCatalog)) {
     mkdirSync(dirname(assetCatalog), { recursive: true });
     copyFileSync(join(ROOT, "public-live", CATALOG_PATH), assetCatalog);
 }
-const catalog = parseCatalog(JSON.parse(readFileSync(assetCatalog, "utf8")));
+const published = JSON.parse(readFileSync(assetCatalog, "utf8"));
+const catalog = parseCatalog(published);
 const setup = {
     ...starterSetup(catalog, "small", catalog.validFrom),
     hidingMinutes: 1,
@@ -1227,6 +1228,8 @@ const MON = "2027-01-04";
 const TUE = "2027-01-05";
 const EVERY_STOP = { [SUN]: 5366, [MON]: 6086 };
 const EARLIER_FEED = "earlier-feed";
+const NEWER_FEED = "newer-feed";
+const LAKEWOOD = "34237";
 const everyLine = (date) => ({
     ...starterSetup(catalog, "medium", date),
     routeIds: catalog.routes.map((route) => route.id),
@@ -1682,114 +1685,379 @@ async function reopenDatedGames(call, story) {
                 assert.equal(response.text, boards[i].text);
                 assert.equal(response.json.feedVersion, EARLIER_FEED);
             }
+            const start = (date) =>
+                act(later, "a", "start", 0, startOn(saved, date));
+            assertNeedsReview(await start(SUN));
+            const started = snapshotOf(await start(TUE)).view;
+            assert.deepEqual(started.plan.current, saved.days[2]);
         },
     );
 }
 
-const SLOW_SCHEDULE = `
+const SCHEDULE_CONTROL = "/api/test-schedule";
+const SCHEDULE_WORKER = `
 import worker, { Game, GameDirectory } from "./worker/index";
 
-class SlowGame extends Game {
+let schedule = {};
+let reads = 0;
+
+class TestGame extends Game {
     constructor(ctx, env) {
         const fetch = async (...args) => {
-            await new Promise((resolve) => setTimeout(resolve, 150));
-            return env.ASSETS.fetch(...args);
+            const { delay, status, text } = schedule;
+            reads++;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            return text === undefined
+                ? env.ASSETS.fetch(...args)
+                : new Response(text, { status });
         };
         super(ctx, { ...env, ASSETS: { fetch } });
     }
 }
 
-export { GameDirectory, SlowGame as Game };
-export default worker;
+export { GameDirectory, TestGame as Game };
+export default {
+    async fetch(request, env, ctx) {
+        if (new URL(request.url).pathname !== "${SCHEDULE_CONTROL}") {
+            return worker.fetch(request, env, ctx);
+        }
+        if (request.method === "PUT") schedule = await request.json();
+        return Response.json({ reads });
+    },
+};
 `;
 
-async function startSlowWorker() {
-    const project = join(scratch, "slow");
+async function startScheduleWorker() {
+    const project = join(scratch, "schedule");
     mkdirSync(join(project, "scripts"), { recursive: true });
     for (const name of ["dist-live", "node_modules", "src", "worker"]) {
         symlinkSync(join(ROOT, name), join(project, name));
     }
     const config = readFileSync(join(ROOT, "wrangler.jsonc"), "utf8");
-    const main = config.replace("worker/index.ts", "slow.mjs");
+    const main = config.replace("worker/index.ts", "schedule.mjs");
     assert.notEqual(main, config);
     writeFileSync(join(project, "wrangler.jsonc"), main);
-    writeFileSync(join(project, "slow.mjs"), SLOW_SCHEDULE);
+    writeFileSync(join(project, "schedule.mjs"), SCHEDULE_WORKER);
     const launcher = join(project, "scripts/live-test-server.mjs");
     copyFileSync(join(ROOT, "scripts/live-test-server.mjs"), launcher);
     const { startWorker: start } = await import(pathToFileURL(launcher).href);
     return start(project);
 }
 
-async function raceSlowSchedule() {
-    const slow = await startSlowWorker();
-    try {
-        const call = client(slow.base);
-        const { view, board, act, send } = datedClient(call);
-        const open = async () => {
-            const plan = { days: [day(setup.date)] };
-            const game = newGame({ plan });
+function scheduleClient(call) {
+    const control = async (method, body) => {
+        const response = await call(method, SCHEDULE_CONTROL, { body });
+        assert.equal(response.status, 200, response.text);
+        return response.json.reads;
+    };
+    const serve = (schedule) => control("PUT", schedule);
+    return {
+        serve,
+        async holdForSchedule(send) {
+            const before = await serve({ delay: 1000 });
+            let settled = false;
+            const response = send().finally(() => (settled = true));
+            while (!settled && (await control("GET")) === before) {
+                await sleep(10);
+            }
+            await serve({});
+            return { response };
+        },
+        async open(plan, template = { ...setup, date: plan.days[0].date }) {
+            const game = newGame({ setup: template, plan });
             const made = await call("POST", "/api/games", { body: game });
             assert.equal(made.status, 201, made.text);
+            const { view } = datedClient(call);
             return { game, plan: (await view(game, "a")).plan };
-        };
+        },
+    };
+}
 
-        await check("a start survives an edit that began first", async () => {
-            const { game, plan } = await open();
-            const edit = act(game, "b", "save-day", 0, saveDay(plan, day(SUN)));
-            await sleep(50);
-            const fields = startOn(plan, setup.date);
-            const start = await act(game, "a", "start", 0, fields);
-            assert.equal(snapshotOf(start).view.phase, "hiding");
-            assertError(await edit, 409);
-            const after = await view(game, "a");
-            assert.equal(after.phase, "hiding");
-            assert.deepEqual(after.plan, plan);
-        });
+async function raceDateEdits(call) {
+    const { view, board, act, send } = datedClient(call);
+    const { serve, holdForSchedule, open } = scheduleClient(call);
+    const oneDay = { days: [day(setup.date)] };
 
-        await check("overlapping date edits apply once", async () => {
-            const { game, plan } = await open();
-            const add = command("save-day", 0, saveDay(plan, day(SUN)));
-            const other = command("save-day", 0, saveDay(plan, day(MON)));
-            const [first, repeat, rival] = await Promise.all([
-                send(game, "a", add),
-                send(game, "a", add),
-                send(game, "b", other),
-            ]);
-            assert.equal(first.status, repeat.status);
-            winners([first, rival]);
-            const { plan: saved } = await view(game, "b");
-            const date = first.status === 200 ? SUN : MON;
-            assert.equal(saved.version, 1);
-            assert.deepEqual(
-                saved.days.map((planned) => planned.date),
-                [setup.date, date],
-            );
+    await check("a start survives an edit that began first", async () => {
+        const { game, plan } = await open(oneDay);
+        const edit = await holdForSchedule(() =>
+            act(game, "b", "save-day", 0, saveDay(plan, day(SUN))),
+        );
+        const fields = startOn(plan, setup.date);
+        const start = await act(game, "a", "start", 0, fields);
+        assert.equal(snapshotOf(start).view.phase, "hiding");
+        assertError(await edit.response, 409);
+        const after = await view(game, "a");
+        assert.equal(after.phase, "hiding");
+        assert.deepEqual(after.plan, plan);
+    });
 
-            const late = act(
-                game,
-                "a",
-                "save-day",
-                0,
-                saveDay(saved, day(TUE)),
-            );
-            await sleep(50);
-            const fields = removeDay(saved, date);
-            const removed = await act(game, "b", "remove-day", 0, fields);
-            assert.deepEqual(snapshotOf(removed).view.plan.days, plan.days);
-            assertError(await late, 409);
-            assertError(await board(game, "a", `2-${TUE}`), 409);
-        });
+    await check("overlapping date edits apply once", async () => {
+        const { game, plan } = await open(oneDay);
+        const add = command("save-day", 0, saveDay(plan, day(SUN)));
+        const other = command("save-day", 0, saveDay(plan, day(MON)));
+        await serve({ delay: 150 });
+        const [first, repeat, rival] = await Promise.all([
+            send(game, "a", add),
+            send(game, "a", add),
+            send(game, "b", other),
+        ]);
+        assert.equal(first.status, repeat.status);
+        winners([first, rival]);
+        const { plan: saved } = await view(game, "b");
+        const date = first.status === 200 ? SUN : MON;
+        assert.equal(saved.version, 1);
+        assert.deepEqual(
+            saved.days.map((planned) => planned.date),
+            [setup.date, date],
+        );
+
+        const late = await holdForSchedule(() =>
+            act(game, "a", "save-day", 0, saveDay(saved, day(TUE))),
+        );
+        const fields = removeDay(saved, date);
+        const removed = await act(game, "b", "remove-day", 0, fields);
+        assert.deepEqual(snapshotOf(removed).view.plan.days, plan.days);
+        assertError(await late.response, 409);
+        assertError(await board(game, "a", `2-${TUE}`), 409);
+    });
+}
+
+async function raceStarts(call) {
+    const { view, act, send } = datedClient(call);
+    const { serve, holdForSchedule, open } = scheduleClient(call);
+
+    await check("a start loses to an edit saved before it", async () => {
+        const { game, plan } = await open({ days: [day(SAT), day(SUN)] });
+        const start = await holdForSchedule(() =>
+            act(game, "a", "start", 0, startOn(plan, SUN)),
+        );
+        const fields = saveDay(plan, day(SUN, 700), SUN);
+        const edit = await act(game, "b", "save-day", 0, fields);
+        const saved = snapshotOf(edit).view.plan;
+        const refused = await start.response;
+        assertError(refused, 409);
+        assert.match(refused.json.error, /^The planned dates changed/);
+        const after = await view(game, "a");
+        assert.equal(after.phase, "lobby");
+        assert.deepEqual(after.plan, saved);
+        const again = await act(game, "a", "start", 0, startOn(saved, SUN));
+        assert.equal(snapshotOf(again).view.phase, "hiding");
+    });
+
+    await check("overlapping starts begin one round", async () => {
+        const { game, plan } = await open({ days: [day(SAT), day(SUN)] });
+        const start = command("start", 0, startOn(plan, SUN));
+        const other = command("start", 0, startOn(plan, SAT));
+        await serve({ delay: 150 });
+        const [first, repeat, rival] = await Promise.all(
+            [start, start, other].map((body) => send(game, "a", body)),
+        );
+        await serve({});
+        assert.equal(first.status, repeat.status);
+        const won = snapshotOf(winners([first, rival])).view;
+        const { revision, deadline } = await view(game, "a");
+        assert.equal(revision, 1);
+        assert.equal(deadline, won.deadline);
+    });
+}
+
+const publish = (change) => JSON.stringify({ ...published, ...change });
+const WITHOUT_LAKEWOOD = publish({
+    stops: published.stops.filter(([id]) => id !== LAKEWOOD),
+});
+const WITHOUT_MONDAY = publish({
+    services: published.services.map(([id, days, from, to, add, remove]) => [
+        id,
+        days,
+        from,
+        to,
+        add.filter((date) => date !== MON),
+        [...remove, MON],
+    ]),
+});
+
+function assertNeedsReview(response) {
+    assertError(response, 409);
+    const { error } = response.json;
+    assert.match(error, /Game.*pencil.*Play days.*save/i);
+    assert.ok(error.length <= 160, "a phone hides a longer message");
+}
+
+async function changeSchedule(call) {
+    const { view, board, act, send } = datedClient(call);
+    const { serve, open } = scheduleClient(call);
+    const template = {
+        ...starterSetup(catalog, "small", SAT),
+        hidingMinutes: 1,
+    };
+    const days = [day(SAT), day(SUN)];
+    const suggestion = {
+        limit: 100,
+        chosenRoutesOnly: false,
+        start: "varied",
+    };
+    const stopsOn = (date) => idsOf(boardOn(template, date));
+    const otherStops = (date) => stopsOn(date).filter((id) => id !== LAKEWOOD);
+    const pick = (stops) =>
+        days.map((value) => ({ ...value, stopIds: stops(value.date) }));
+    const startDay = (game, plan, date) =>
+        act(game, "a", "start", 0, startOn(plan, date));
+    const [stationId] = otherStops(SUN);
+
+    const playing = await open({ days }, template);
+    const manual = await open({ days }, template);
+    const suggested = await open({ days: pick(stopsOn), suggestion }, template);
+    const unaffected = await open(
+        { days: pick(otherStops), suggestion },
+        template,
+    );
+
+    await check(
+        "a round keeps its stops when the schedule changes",
+        async () => {
+            const { game, plan } = playing;
+            const start = command("start", 0, startOn(plan, SUN));
+            const started = snapshotOf(await send(game, "a", start)).view;
+            for (const text of [WITHOUT_LAKEWOOD, "{"]) {
+                await serve({ text });
+                const replay = snapshotOf(await send(game, "a", start)).view;
+                assert.equal(replay.deadline, started.deadline);
+                assert.equal(replay.revision, started.revision);
+            }
+            const lock = { stationId: LAKEWOOD };
+            const locked = await act(game, "a", "lock", started.revision, lock);
+            assert.equal(snapshotOf(locked).view.lock.stationId, LAKEWOOD);
+        },
+    );
+
+    await check(
+        "a start needs a review once its day loses a stop",
+        async () => {
+            await serve({ text: WITHOUT_LAKEWOOD });
+            for (const { game, plan } of [manual, suggested]) {
+                assertNeedsReview(await startDay(game, plan, SUN));
+                const after = await view(game, "a");
+                assert.equal(after.phase, "lobby");
+                assert.equal(after.revision, 0);
+                assert.deepEqual(after.plan, plan);
+            }
+        },
+    );
+
+    await check("a reviewed day starts without the lost stop", async () => {
+        const reviewed = { ...day(SUN), stopIds: otherStops(SUN) };
+        for (const [{ game, plan }, value] of [
+            [manual, day(SUN)],
+            [suggested, reviewed],
+        ]) {
+            const fields = saveDay(plan, value, SUN);
+            const edit = await act(game, "b", "save-day", 0, fields);
+            const saved = snapshotOf(edit).view.plan;
+            assert.deepEqual(saved.days[0], plan.days[0]);
+            assertNeedsReview(await startDay(game, saved, SAT));
+            const started = snapshotOf(await startDay(game, saved, SUN)).view;
+            assert.deepEqual(started.plan.current, saved.days[1]);
+            const lock = (stationId) =>
+                act(game, "a", "lock", started.revision, { stationId });
+            assertError(await lock(LAKEWOOD), 409);
+            const locked = snapshotOf(await lock(stationId)).view;
+            assert.equal(locked.lock.stationId, stationId);
+        }
+    });
+
+    await check("a start ignores a lost stop nobody approved", async () => {
+        const { game, plan } = unaffected;
+        const { key } = plan.days[1];
+        const before = await board(game, "b", key);
+        const started = snapshotOf(await startDay(game, plan, SUN)).view;
+        assert.deepEqual(started.plan, { ...plan, current: plan.days[1] });
+        assert.equal((await board(game, "b", key)).text, before.text);
+    });
+
+    await check("a start checks only the chosen day", async () => {
+        await serve({});
+        const { game, plan } = await open({ days: [day(SUN), day(MON)] });
+        await serve({ text: WITHOUT_MONDAY });
+        assertNeedsReview(await startDay(game, plan, MON));
+        const started = snapshotOf(await startDay(game, plan, SUN)).view;
+        assert.equal(started.phase, "hiding");
+    });
+
+    await check(
+        "a newer schedule needs a review for the same stops",
+        async () => {
+            await serve({});
+            const { game, plan } = await open({ days });
+            await serve({ text: publish({ feedVersion: NEWER_FEED }) });
+            assertNeedsReview(await startDay(game, plan, SUN));
+            const fields = {
+                ...saveDay(plan, day(SUN), SUN),
+                feedVersion: NEWER_FEED,
+            };
+            const edit = await act(game, "a", "save-day", 0, fields);
+            const saved = snapshotOf(edit).view.plan;
+            assert.equal(saved.days[1].count, plan.days[1].count);
+            const started = snapshotOf(await startDay(game, saved, SUN)).view;
+            assert.equal(started.phase, "hiding");
+        },
+    );
+
+    await check("a start waits for a schedule it can read", async () => {
+        await serve({});
+        const { game, plan } = await open({ days });
+        const start = command("start", 0, startOn(plan, SUN));
+        for (const broken of [{ text: "{" }, { text: "", status: 500 }]) {
+            await serve(broken);
+            assertError(await send(game, "a", start), 503);
+            assert.deepEqual((await view(game, "a")).plan, plan);
+        }
+        await serve({});
+        const started = snapshotOf(await send(game, "a", start)).view;
+        assert.equal(started.phase, "hiding");
+        const replay = snapshotOf(await send(game, "a", start)).view;
+        assert.equal(replay.deadline, started.deadline);
+    });
+
+    await check("the next round checks its day again", async () => {
+        const { game } = playing;
+        const { deadline } = await view(game, "b");
+        await sleep(Math.max(0, deadline - Date.now() + 500));
+        const { revision } = await view(game, "b");
+        const finish = await act(game, "b", "finish", revision);
+        const finished = snapshotOf(finish).view;
+        const swap = await act(game, "b", "swap", finished.revision);
+        const lobby = snapshotOf(swap).view;
+        const start = (plan) =>
+            act(game, "b", "start", lobby.revision, startOn(plan, SUN));
+        await serve({ text: WITHOUT_LAKEWOOD });
+        assertNeedsReview(await start(lobby.plan));
+        const fields = saveDay(lobby.plan, day(SUN), SUN);
+        const edit = await act(game, "a", "save-day", lobby.revision, fields);
+        const started = snapshotOf(await start(snapshotOf(edit).view.plan));
+        assert.equal(started.view.phase, "hiding");
+        assert.equal(started.view.roundNumber, 2);
+    });
+}
+
+async function checkSchedules() {
+    const controlled = await startScheduleWorker();
+    try {
+        const call = client(controlled.base);
+        await raceDateEdits(call);
+        await raceStarts(call);
+        await changeSchedule(call);
     } finally {
-        await slow.stop();
+        await controlled.stop();
     }
 }
 
 let worker;
 let failed = false;
-let races;
+let schedules;
 try {
-    races = raceSlowSchedule();
-    races.catch(() => {});
+    schedules = checkSchedules();
+    schedules.catch(() => {});
     worker = await startWorker(scratch);
     let call = client(worker.base);
     const visible = await openDirectory(call);
@@ -1802,7 +2070,7 @@ try {
     const planned = await openDatedGames(call);
     const context = await firstRun(call);
     await finishListedGames(call, listed);
-    await races;
+    await schedules;
     await finishDatedGames(call, planned);
     await worker.stop();
     rewriteListings(listed);
@@ -1821,7 +2089,7 @@ try {
     if (worker) console.error(`wrangler output:\n${worker.log().slice(-4000)}`);
 } finally {
     await worker?.stop();
-    await races?.catch(() => {});
+    await schedules?.catch(() => {});
     rmSync(scratch, { recursive: true, force: true });
 }
 process.exitCode = failed ? 1 : 0;
