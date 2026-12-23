@@ -43,7 +43,7 @@ export function BorderTab({
                     </button>
                     <button
                         type="button"
-                        className="secondary"
+                        className="secondary tinted"
                         id="setup-draw"
                         onClick={() => onBorder("draw")}
                     >

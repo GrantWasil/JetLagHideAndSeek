@@ -3352,3 +3352,316 @@ test("the heatmap can be tried again, and says when no stop has a pickup", async
     await expect.poll(() => shadeAt(page, W.union)).toBe("gray");
     await shot(page, "heatmap-no-pickups");
 });
+
+async function drawSmall(page: Page) {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    const before = await page.locator(".summary__count").innerText();
+    await page.getByRole("tab", { name: "Border" }).click();
+    await page.getByRole("button", { name: "Draw border" }).click();
+    await expect(
+        page.getByRole("radio", { name: "Major roads" }),
+    ).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Freehand" })).toBeChecked();
+    return before;
+}
+
+const drawingTool = (page: Page, name: string) =>
+    page.locator(".border-tools__modes").getByText(name, { exact: true });
+
+test("sketches a loop, adjusts it, checks service, and keeps the fitted game when another drawing is canceled", async ({
+    page,
+}) => {
+    await drawSmall(page);
+    await expect(page.locator(".border-bar__hint")).toContainText(
+        "Draw a loop",
+    );
+    await page.getByRole("button", { name: "Heatmap" }).click();
+    await expect(page.locator(".border-heat")).toContainText("10 AM to 5 PM", {
+        timeout: 20_000,
+    });
+    await expect(heatCanvas(page)).toBeVisible();
+    await shot(page, "sketch-network");
+    const { x, y } = await center(page.locator(".game-map__leaflet"));
+    await page.mouse.move(x - 85, y - 70);
+    await page.mouse.down();
+    for (const [dx, dy] of [
+        [65, -70],
+        [65, 65],
+        [-10, 65],
+        [-10, 25],
+        [-85, 25],
+    ]) {
+        await page.mouse.move(x + dx, y + dy, { steps: 10 });
+    }
+    await expect(page.locator(".stroke-readout")).toContainText(
+        /About \d.*sq mi/,
+    );
+    await shot(page, "sketch-line");
+    await page.mouse.move(x - 85, y - 70, { steps: 10 });
+    await page.mouse.up();
+    const handles = page.locator(".border-corner");
+    await expect(
+        page.getByRole("heading", { name: "Edit border" }),
+    ).toBeVisible();
+    await expect(heatCanvas(page)).toBeVisible();
+    await page.getByRole("radio", { name: "Manual" }).check();
+    await expect(page.locator(".border-bar__hint")).toContainText(
+        "Drawn by hand",
+    );
+    const count = await handles.count();
+    expect(count).toBeGreaterThanOrEqual(6);
+    expect(count).toBeLessThan(12);
+    await handles.first().click();
+    await page.getByRole("button", { name: "Remove point" }).click();
+    await expect(handles).toHaveCount(count - 1);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(handles).toHaveCount(count);
+    await page.getByRole("radio", { name: "Major roads" }).check();
+    await page.getByRole("button", { name: "Fit to 100 sq mi" }).click();
+    await expect(page.locator(".border-bar__stats")).toHaveText(
+        /stops · (9[8-9](\.\d)?|100) sq mi/,
+    );
+    await shot(page, "sketch-fit");
+    const fitted = await page.locator(".border-bar__stats").innerText();
+    await page.getByRole("button", { name: "Finish" }).click();
+    await expect(heatCanvas(page)).toHaveCount(0);
+    await expect(page.locator(".summary__count")).toHaveText(fitted);
+    const service = page.getByRole("button", { name: "Check service" });
+    await expect(service).toBeInViewport({ ratio: 1 });
+    await service.click();
+    const panel = servicePanel(page);
+    await expect(panel.getByRole("tab", { name: "Heatmap" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await expect(
+        panel.getByRole("heading", { name: /stops by best line/ }),
+    ).toBeVisible({ timeout: 20_000 });
+    await page.keyboard.press("Escape");
+    await expect(
+        page.getByRole("button", { name: "Check service" }),
+    ).toBeFocused();
+    await page.getByRole("button", { name: "Draw border" }).click();
+    await drawingTool(page, "Radius").click();
+    await page.getByRole("button", { name: "Use center" }).click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator(".summary__count")).toHaveText(fitted);
+    await page.getByRole("button", { name: "Create game" }).click();
+    const [setup] = await created(page);
+    expect(ringAreaSqMi(setup.boundary)).toBeLessThanOrEqual(100);
+    expect(ringAreaSqMi(setup.boundary)).toBeGreaterThanOrEqual(98);
+    expect(createBoard(catalog, setup).ok).toBe(true);
+});
+
+test("a radius tap fills the Small guide and leaves one undoable, editable shape", async ({
+    page,
+    hasTouch,
+}) => {
+    const before = await drawSmall(page);
+    await drawingTool(page, "Radius").click();
+    const hint = page.locator(".border-bar__hint");
+    await expect(hint).toContainText("Drag from the center");
+    const { x, y } = await center(page.locator(".game-map__leaflet"));
+    await tap(page, hasTouch, x, y);
+    const handles = page.locator(".border-corner");
+    await expect(handles).toHaveCount(16);
+    await expect(hint).toContainText(/\d+ of 16 points snapped to roads/);
+    const snapped = await page.locator(".border-bar__stats").innerText();
+    await page.getByRole("radio", { name: "Manual" }).check();
+    await expect(hint).toContainText("Drawn by hand");
+    await expect(page.locator(".border-bar__stats")).toContainText(
+        "99.9 sq mi",
+    );
+    await page.getByRole("radio", { name: "Major roads" }).check();
+    await expect(page.locator(".border-bar__stats")).toHaveText(snapped);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(handles).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Radius" })).toBeChecked();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 46, y + 50, { steps: 6 });
+    await expect(page.locator(".stroke-readout")).toContainText("mi radius");
+    await page.mouse.up();
+    await expect(handles).toHaveCount(16);
+    await page.getByRole("button", { name: "Redraw" }).click();
+    await expect(handles).toHaveCount(0);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(handles).toHaveCount(16);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".summary__count")).toHaveText(before);
+});
+
+test("an interrupted drag never commits a border or adds a stray point", async ({
+    page,
+}) => {
+    await drawSmall(page);
+    await page.getByRole("radio", { name: "Manual" }).check();
+    const { x, y } = await center(page.locator(".game-map__leaflet"));
+    const handles = page.locator(".border-corner");
+    const readout = page.locator(".stroke-readout");
+    await page.mouse.move(x - 60, y - 50);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, y + 50, { steps: 10 });
+    await expect(readout).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.mouse.up();
+    await expect(readout).toBeHidden();
+    await expect(handles).toHaveCount(0);
+    await page.mouse.down();
+    for (const [dx, dy] of [
+        [60, -50],
+        [-60, 50],
+        [-60, -50],
+        [60, 50],
+    ]) {
+        await page.mouse.move(x + dx, y + dy, { steps: 8 });
+    }
+    await page.mouse.up();
+    await expect(page.locator(".border-bar__hint")).toContainText(
+        "crosses itself",
+    );
+    await expect(handles).toHaveCount(0);
+    await drawingTool(page, "Pan").click();
+    const first = await streetView(page);
+    await drag(page, { x, y }, { x: x + 55, y: y + 35 });
+    await expect(handles).toHaveCount(0);
+    expect(await streetView(page)).not.toEqual(first);
+});
+
+test("one finger draws, a second finger cancels, and a completed touch stroke can be undone", async ({
+    page,
+    browserName,
+    hasTouch,
+}) => {
+    test.skip(
+        !hasTouch || browserName !== "chromium",
+        "Multi-touch input uses Chromium’s protocol",
+    );
+    await drawSmall(page);
+    await page.getByRole("radio", { name: "Manual" }).check();
+    const { x, y } = await center(page.locator(".game-map__leaflet"));
+    const session = await page.context().newCDPSession(page);
+    const touch = (
+        type: "touchStart" | "touchMove" | "touchEnd",
+        ...points: number[][]
+    ) =>
+        session.send("Input.dispatchTouchEvent", {
+            type,
+            touchPoints: points.map(([dx, dy], id) => ({
+                x: x + dx,
+                y: y + dy,
+                id,
+            })),
+        });
+    const handles = page.locator(".border-corner");
+    await touch("touchStart", [-65, -50]);
+    await touch("touchMove", [40, -50]);
+    await expect(page.locator(".stroke-readout")).toBeVisible();
+    await touch("touchStart", [40, -50], [-35, 20]);
+    await touch("touchMove", [45, -55], [-40, 25]);
+    await touch("touchEnd");
+    await expect(page.locator(".stroke-readout")).toBeHidden();
+    await expect(handles).toHaveCount(0);
+    await touch("touchStart", [-65, -50]);
+    for (const at of [
+        [60, -50],
+        [60, 55],
+        [-65, 55],
+        [-65, -50],
+    ])
+        await touch("touchMove", at);
+    await touch("touchEnd");
+    await expect(handles).toHaveCount(4);
+    await page.getByRole("button", { name: "Undo" }).tap();
+    await expect(handles).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Freehand" })).toBeChecked();
+});
+
+test("a slow road download snaps the untouched outline but never overwrites a player's edit", async ({
+    page,
+}) => {
+    const file = "**/live/denver-roads.json";
+    const { promise, resolve } = Promise.withResolvers<void>();
+    await page.route(file, async (route) => {
+        await promise;
+        await route.continue();
+    });
+    await drawSmall(page);
+    await drawingTool(page, "Radius").click();
+    await page.getByRole("button", { name: "Use center" }).click();
+    const finish = page.getByRole("button", { name: "Finish" });
+    const hint = page.locator(".border-bar__hint");
+    await expect(finish).toBeDisabled();
+    await expect(hint).toContainText(
+        "Loading major roads to snap your outline",
+    );
+    await page.getByRole("radio", { name: "Manual" }).check();
+    await expect(finish).toBeEnabled();
+    await expect(hint).toContainText("Drawn by hand");
+    await page.getByRole("radio", { name: "Major roads" }).check();
+    await expect(finish).toBeDisabled();
+    await page.locator(".border-corner").first().click();
+    await page.getByRole("button", { name: "Remove point" }).click();
+    await expect(page.locator(".border-bar__stats")).toContainText(
+        "98.9 sq mi",
+    );
+    const edited = await page.locator(".border-bar__stats").innerText();
+    const loaded = page.waitForResponse(file);
+    resolve();
+    await (await loaded).finished();
+    await expect(hint).toContainText("Drag a point");
+    await expect(page.locator(".border-corner")).toHaveCount(15);
+    await expect(page.locator(".border-bar__stats")).toHaveText(edited);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(hint).toContainText(/\d+ of 16 points snapped to roads/);
+    await expect(finish).toBeEnabled();
+});
+
+test("the drawing heatmap recovers after a failed timetable and shows streets outside the saved border", async ({
+    page,
+}) => {
+    const timetable = "**/live/times/platforms.json";
+    await page.route(timetable, (r) => r.abort());
+    await open(page);
+    await page.getByRole("tab", { name: "Border" }).click();
+    await page.getByRole("button", { name: "Draw border" }).click();
+    const toggle = page.getByRole("button", { name: "Heatmap" });
+    await toggle.click();
+    await expect(page.locator(".border-heat")).toContainText(
+        "Couldn’t load service",
+    );
+    await page.unroute(timetable);
+    await page
+        .locator(".border-heat")
+        .getByRole("button", { name: "Try again" })
+        .click();
+    await expect(heatCanvas(page)).toBeVisible({ timeout: 20_000 });
+    await expect
+        .poll(() => shadeAt(page, OUTSIDE_AT_FLATIRON))
+        .not.toBe("clear");
+    await toggle.click();
+    await expect(heatCanvas(page)).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Freehand" })).toBeChecked();
+});
+
+test("a Medium radius keeps the 1,000 square mile guide and can be refitted", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("tab", { name: "Border" }).click();
+    await page.getByRole("button", { name: "Draw border" }).click();
+    await drawingTool(page, "Radius").click();
+    await page.getByRole("radio", { name: "Manual" }).check();
+    await page.getByRole("button", { name: "Use center" }).click();
+    const stats = page.locator(".border-bar__stats");
+    await expect(stats).toContainText("999 sq mi");
+    await page.getByRole("button", { name: "Fit to 1,000 sq mi" }).click();
+    await expect(stats).toContainText("1,000 sq mi");
+    await page.getByRole("button", { name: "Finish" }).click();
+    await page.getByRole("button", { name: "Create game" }).click();
+    const [setup] = await created(page);
+    expect(ringAreaSqMi(setup.boundary)).toBeLessThanOrEqual(1000);
+    expect(ringAreaSqMi(setup.boundary)).toBeGreaterThan(999.9);
+    expect(createBoard(catalog, setup).ok).toBe(true);
+});

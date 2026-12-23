@@ -7,19 +7,32 @@ import {
     placeCorner,
     stepCorner,
 } from "@/live/setup/corner";
-import { project } from "@/live/setup/roads";
+import { project, type RoadMode } from "@/live/setup/roads";
 
 const TOUCH_METERS = 0.5;
 const TOUCH_DEGREES = 1e-5;
 
 export type EditorMode = "edit" | "draw";
+export type DrawTool = "freehand" | "radius" | "points" | "move";
 
 export type Corners = readonly Corner[];
 
-export interface Editor {
-    mode: EditorMode;
+export interface Stroke {
+    points: Point[];
+    zoom: number;
+    kind: "freehand" | "radius";
+    applied: RoadMode | "manual" | null;
+}
+
+interface Outline {
+    tool: DrawTool | "adjust";
     corners: Corners;
-    history: Corners[];
+    stroke?: Stroke;
+}
+
+export interface Editor extends Outline {
+    mode: EditorMode;
+    history: Outline[];
     selected: number | null;
     dragFrom: Corners | null;
     note: Note | null;
@@ -32,9 +45,17 @@ export type Note =
     | "removeCrosses"
     | "tooFew"
     | "tooMany"
+    | "resize"
+    | "smallStroke"
+    | "crossedStroke"
     | "duplicate";
 
 export type EditorAction =
+    | { type: "tool"; tool: DrawTool }
+    | { type: "outline"; corners: Corners; stroke?: Stroke }
+    | { type: "resnap"; corners: Corners; stroke: Stroke }
+    | { type: "redraw" }
+    | { type: "problem"; note: Note }
     | { type: "select"; index: number | null }
     | { type: "drag"; index: number; to: Point }
     | { type: "drop" }
@@ -152,6 +173,7 @@ function cornersOf(ring: Ring): Corners {
 export function startEditor(mode: EditorMode, border: EditableBorder): Editor {
     return {
         mode,
+        tool: mode === "edit" ? "adjust" : "freehand",
         corners: mode === "edit" ? border.corners : [],
         history: [],
         selected: null,
@@ -160,11 +182,23 @@ export function startEditor(mode: EditorMode, border: EditableBorder): Editor {
     };
 }
 
-function commit(editor: Editor, corners: Corners, selected: number | null) {
+function commit(
+    editor: Editor,
+    corners: Corners,
+    selected: number | null,
+    tool = editor.tool,
+): Editor {
+    const previous = {
+        corners: editor.corners,
+        tool: editor.tool,
+        stroke: editor.stroke,
+    };
     return {
         ...editor,
+        stroke: undefined,
+        tool,
         corners,
-        history: [...editor.history, editor.corners],
+        history: [...editor.history, previous],
         selected,
         dragFrom: null,
         note: null,
@@ -199,6 +233,26 @@ export function editorReducer(
 ): Editor {
     const { corners } = editor;
     switch (action.type) {
+        case "tool":
+            return corners.length
+                ? editor
+                : { ...editor, tool: action.tool, note: null };
+        case "resnap":
+        case "outline": {
+            const { problem } = traceBorder(action.corners);
+            if (problem) return { ...editor, note: problem };
+            const next = commit(editor, action.corners, null, "adjust");
+            return {
+                ...next,
+                stroke: action.stroke,
+                history:
+                    action.type === "resnap" ? editor.history : next.history,
+            };
+        }
+        case "redraw":
+            return commit(editor, [], null, "freehand");
+        case "problem":
+            return { ...editor, note: action.note };
         case "select":
             return { ...editor, selected: action.index, note: null };
         case "drag":
@@ -243,7 +297,9 @@ export function editorReducer(
             const beside = corners.length ? [corners.at(-1)!, corners[0]] : [];
             const next = [...corners, placeCorner(magnet, action.at, beside)];
             const note = appendProblem(next);
-            return note ? { ...editor, note } : commit(editor, next, null);
+            return note
+                ? { ...editor, note }
+                : commit(editor, next, null, "points");
         }
         case "reset":
             return commit(editor, cornersOf(action.ring), null);
@@ -252,7 +308,7 @@ export function editorReducer(
             if (!previous) return editor;
             return {
                 ...editor,
-                corners: previous,
+                ...previous,
                 history: editor.history.slice(0, -1),
                 selected: null,
                 dragFrom: null,

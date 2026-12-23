@@ -10,7 +10,7 @@ import {
 } from "@playwright/test";
 
 import type { CreateRequest, Snapshot } from "@/live/api";
-import { type Board, starterSetup } from "@/live/board";
+import { type Board, ringAreaSqMi, starterSetup } from "@/live/board";
 import { type DirectoryPage, type Listing, listingId } from "@/live/directory";
 import { inviteLink, newCreateRequest } from "@/live/session/invite";
 import { parseCatalog } from "@/live/transit";
@@ -294,6 +294,52 @@ test("a blocked search can retry and both teams get the suggested stops", async 
         );
     } finally {
         await second.close();
+    }
+});
+
+test("the other team gets the road border the host checked before starting", async ({
+    page,
+    browser,
+    baseURL,
+}) => {
+    await prepareGame(page, "Drawn border");
+    await page.getByRole("tab", { name: "Border" }).click();
+    await button(page, "Draw border").click();
+    await page.locator(".border-tools__modes").getByText("Radius").click();
+    await button(page, "Use center").click();
+    await expect(page.locator(".border-bar__hint")).toContainText(
+        "points snapped",
+    );
+    await button(page, "Finish").click();
+    await button(page, "Check service").click();
+    await expect(
+        page.getByRole("heading", { name: /stops by best line/ }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await create(page).click();
+    const request = page.waitForRequest("**/api/games");
+    await confirm(page, "Create game");
+    const { gameId, tokens, setup } = (
+        await request
+    ).postDataJSON() as CreateRequest;
+    const area = ringAreaSqMi(setup.boundary);
+    expect(area).toBeGreaterThan(99);
+    expect(area).toBeLessThanOrEqual(100);
+    await button(page, "I'm on Team A").click();
+    const host = waitForBoard(page, setup.date);
+    await button(page, "Open Team A anyway").click();
+    expect((await host).setup.boundary).toEqual(setup.boundary);
+    await button(page, "Start hiding").click();
+    await confirm(page, "Start hiding");
+    const guest = await browser.newPage({ baseURL });
+    try {
+        await stubTiles(guest);
+        const other = waitForBoard(guest, setup.date);
+        await guest.goto(`/#join=${gameId}.${tokens.b}`);
+        expect((await other).setup.boundary).toEqual(setup.boundary);
+        await expect(guest.getByRole("timer")).toContainText("Hiding ends in");
+    } finally {
+        await guest.close();
     }
 });
 
