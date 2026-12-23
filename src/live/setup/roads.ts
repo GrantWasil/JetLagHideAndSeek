@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Point } from "@/live/board";
 
 const LOAD_TIMEOUT_MS = 15_000;
-const METERS_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
+export const METERS_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
 const EQUATOR_METERS_PER_PIXEL = 40_075_016.686 / 256;
 const MAGNET_PIXELS = 14;
 const MAX_MAGNET_METERS = 500;
@@ -130,11 +130,35 @@ export function project(at: Point, a: Point, b: Point) {
     return { t, meters: Math.hypot(ax + t * dx, ay + t * dy) };
 }
 
+export function crossingOf(
+    a: readonly [number, number],
+    b: readonly [number, number],
+    c: readonly [number, number],
+    d: readonly [number, number],
+) {
+    const [abX, abY] = [b[0] - a[0], b[1] - a[1]];
+    const [cdX, cdY] = [d[0] - c[0], d[1] - c[1]];
+    const [acX, acY] = [c[0] - a[0], c[1] - a[1]];
+    const turn = abX * cdY - abY * cdX;
+    if (!turn) return null;
+    const t = (acX * cdY - acY * cdX) / turn;
+    const share = (acX * abY - acY * abX) / turn;
+    if (!(t >= 0 && t <= 1 && share >= 0 && share <= 1)) return null;
+    const at: [number, number] = [a[0] + t * abX, a[1] + t * abY];
+    return { at, share };
+}
+
+export function metersPerPixel(lat: number, zoom: number) {
+    return (
+        (EQUATOR_METERS_PER_PIXEL * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom
+    );
+}
+
 export function magnetMeters(lat: number, zoom: number): number {
-    const metersPerPixel =
-        (EQUATOR_METERS_PER_PIXEL * Math.cos((lat * Math.PI) / 180)) /
-        2 ** zoom;
-    return Math.min(MAX_MAGNET_METERS, MAGNET_PIXELS * metersPerPixel);
+    return Math.min(
+        MAX_MAGNET_METERS,
+        MAGNET_PIXELS * metersPerPixel(lat, zoom),
+    );
 }
 
 export function nearestOn(
@@ -165,14 +189,47 @@ export function nearestOn(
     return nearest;
 }
 
+type Bounds = { west: number; east: number; south: number; north: number };
+const extents = new WeakMap<Road, Bounds>();
+
+export function nearbyRoads(
+    roads: readonly Road[],
+    [lng, lat]: Point,
+    meters: number,
+): Road[] {
+    const height = meters / METERS_PER_DEGREE;
+    const width = height / Math.cos((lat * Math.PI) / 180);
+    return roads.filter((road) => {
+        let box = extents.get(road);
+        if (!box) {
+            const [x, y] = road.points[0];
+            box = { west: x, east: x, south: y, north: y };
+            for (const [x, y] of road.points) {
+                box.west = Math.min(box.west, x);
+                box.east = Math.max(box.east, x);
+                box.south = Math.min(box.south, y);
+                box.north = Math.max(box.north, y);
+            }
+            extents.set(road, box);
+        }
+        return (
+            lng + width >= box.west &&
+            lng - width <= box.east &&
+            lat + height >= box.south &&
+            lat - height <= box.north
+        );
+    });
+}
+
 export function snapToRoad(
     roads: readonly Road[],
     at: Point,
     zoom: number,
+    strength = 1,
 ): RoadSnap | null {
-    const reach = magnetMeters(at[1], zoom);
+    const reach = magnetMeters(at[1], zoom) * strength;
     let best: ReturnType<typeof nearestOn> | null = null;
-    for (const road of roads) {
+    for (const road of nearbyRoads(roads, at, reach)) {
         const found = nearestOn(road, at);
         if (found.meters > reach) continue;
         if (
