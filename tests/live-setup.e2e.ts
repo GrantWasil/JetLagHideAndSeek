@@ -2635,6 +2635,69 @@ test("shows the whole border when a zoom and a size change share a frame", async
     await expectWholeBorder(page);
 });
 
+async function suggestFromStation(page: Page) {
+    await stopCard(page).getByRole("button", { name: "Use as start" }).click();
+    await page.getByRole("tab", { name: "Game" }).click();
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+}
+
+test("new suggestions show the whole board, then the map stays where the player leaves it", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await page.getByLabel("Game date").fill("2026-12-26");
+    await openStop(page, "Union Station", "Rail");
+    expect((await streetView(page)).zoom).toBeCloseTo(15, 3);
+    await suggestFromStation(page);
+    await findStops(page);
+    await expectWholeBorder(page);
+    await shot(page, "suggest-whole-board");
+
+    const inspectAndLeave = async () => {
+        const before = await streetView(page);
+        await tapPlace(page, hasTouch, W.lakewood);
+        await expectWholeLine(page);
+        await tapPlace(page, hasTouch, NO_STOP_NEARBY);
+        await expect(stopCard(page)).toHaveCount(0);
+        await expectSameView(page, before);
+    };
+    await inspectAndLeave();
+
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    const chosen = await dragMap(page, { x: 30, y: -20 });
+    await inspectAndLeave();
+    await page.getByRole("button", { name: "Check service" }).click();
+    await servicePanel(page).getByRole("button", { name: /Close/ }).click();
+    await expect(servicePanel(page)).toHaveCount(0);
+    await expectSameView(page, chosen);
+    await page.getByRole("button", { name: "Use these stops" }).click();
+    await expectSameView(page, chosen);
+
+    await page.getByRole("button", { name: "Suggest again" }).click();
+    await expectSameView(page, chosen);
+    await findStops(page);
+    await expectWholeBorder(page);
+});
+
+test("suggestions that arrive while the map still flies to a stop show the whole board", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByLabel("Game date").fill("2026-12-26");
+    await page.getByRole("tab", { name: /Stops/ }).click();
+    await page
+        .getByLabel("Search stops inside the border")
+        .fill("Union Station");
+    await page.clock.pauseAt(new Date("2026-12-22T05:31:00Z"));
+    await railStation(page).click();
+    await page.clock.runFor(100);
+    await suggestFromStation(page);
+    await findStops(page);
+    await page.clock.resume();
+    await expectWholeBorder(page);
+});
+
 test("fits the whole border on phones held either way", async ({ page }) => {
     await open(page);
     for (const size of ["Small", "Medium"]) {
