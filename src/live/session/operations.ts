@@ -7,7 +7,12 @@ import {
 } from "@/live/api";
 import type { Preview, Setup } from "@/live/board";
 import { failureText, type GameApi } from "@/live/client";
-import { MAX_COMMAND_BYTES, type TeamId, type TeamView } from "@/live/protocol";
+import {
+    type Command,
+    MAX_COMMAND_BYTES,
+    type TeamId,
+    type TeamView,
+} from "@/live/protocol";
 import type { CommandBody, Review } from "@/live/screen";
 import type { GameSession } from "@/live/session";
 
@@ -66,6 +71,17 @@ export function prepareAction(
     return parsed.data;
 }
 
+function planMoved(command: Command, { plan }: TeamView): boolean {
+    switch (command.type) {
+        case "start":
+        case "save-day":
+        case "remove-day":
+            return command.expectedPlanVersion !== plan?.version;
+        default:
+            return false;
+    }
+}
+
 export function commandOperation(
     session: GameSession,
     review: Review,
@@ -93,11 +109,12 @@ export function commandOperation(
         review,
         run: () => session.send(action),
         stale() {
-            const current = session.getState();
+            const latest = session.latestView();
             return (
-                current.stage !== "ready" ||
-                current.snapshot.view.revision !== view.revision ||
-                current.snapshot.view.phase !== view.phase
+                session.getState().stage !== "ready" ||
+                latest?.revision !== view.revision ||
+                latest.phase !== view.phase ||
+                planMoved(action.command, latest)
             );
         },
     };

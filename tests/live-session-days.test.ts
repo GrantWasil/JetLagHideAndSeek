@@ -5,9 +5,14 @@ import type { Board } from "@/live/board";
 import type { Failure, GameApi, Poll, Result } from "@/live/client";
 import { createDayBoard, createPlan, type GamePlan } from "@/live/plan";
 import type { TeamId } from "@/live/protocol";
-import type { CommandBody } from "@/live/screen";
+import type { CommandBody, Review } from "@/live/screen";
 import type { GameSession, SessionState } from "@/live/session";
-import { STALE_REVIEW } from "@/live/session/confirm";
+import {
+    CHANGED_AFTER_SEND,
+    Confirmer,
+    STALE_REVIEW,
+} from "@/live/session/confirm";
+import { commandOperation, prepareAction } from "@/live/session/operations";
 import { isNewer } from "@/live/session/view";
 
 import {
@@ -645,6 +650,157 @@ describe("leaving and coming back", () => {
         await settle();
         expect(planOf(session).version).toBe(1);
         expect(ready(session).link).toBe("online");
+    });
+});
+
+describe("reviews of planned days", () => {
+    const REVIEW: Review = { title: "Sure?", detail: "", confirm: "Yes" };
+
+    async function reviewing(
+        server: DatedServer,
+        body: (plan: GamePlan) => CommandBody,
+        prepare: (session: GameSession) => Promise<unknown> = async () => {},
+    ) {
+        const { env, session } = await opened(server);
+        await prepare(session);
+        const confirmer = new Confirmer();
+        session.subscribe(() => confirmer.check());
+        const before = env.sent.length;
+        void confirmer.ask(
+            commandOperation(session, REVIEW, (view) =>
+                prepareAction(
+                    view,
+                    body(planOf(session)),
+                    nextId(),
+                    undefined,
+                    undefined,
+                ),
+            ),
+        );
+        const sent = () => env.sent.length - before;
+        return { env, session, confirmer, sent };
+    }
+
+    test.each<[string, (plan: GamePlan) => CommandBody]>([
+        ["a start", (plan) => startOn(plan, FIRST)],
+        ["a new day", (plan) => save(plan, dayAfter(THIRD))],
+        [
+            "a removed day",
+            (plan) => ({
+                type: "remove-day",
+                date: SECOND,
+                expectedPlanVersion: plan.version,
+            }),
+        ],
+    ])("%s is closed once a teammate edits the days", async (_name, body) => {
+        const server = new DatedServer();
+        const { env, confirmer, sent } = await reviewing(server, body);
+        server.saveDay(THIRD);
+        await env.advance(5_000);
+        expect(confirmer.getState()).toMatchObject({
+            stage: "failed",
+            message: STALE_REVIEW,
+        });
+        await confirmer.confirm();
+        expect(sent()).toBe(0);
+    });
+
+    test("an unchanged plan lets the start through", async () => {
+        const server = new DatedServer();
+        const { env, session, confirmer, sent } = await reviewing(
+            server,
+            (plan) => startOn(plan, FIRST),
+        );
+        await env.advance(10_000);
+        await confirmer.confirm();
+        expect(confirmer.getState()).toBeNull();
+        expect(sent()).toBe(1);
+        expect(ready(session).snapshot.view.phase).toBe("hiding");
+    });
+
+    test("a day reviewed against an older plan is not sent", async () => {
+        const server = new DatedServer();
+        const opening = server.plan;
+        server.saveDay(THIRD);
+        const { confirmer, sent } = await reviewing(server, () =>
+            save(opening, SECOND, LATER, SECOND),
+        );
+        await confirmer.confirm();
+        expect(confirmer.getState()?.stage).toBe("failed");
+        expect(sent()).toBe(0);
+    });
+
+    test("a review closes as soon as the start is known, before its board is here", async () => {
+        const server = new DatedServer();
+        const { env, confirmer, sent } = await reviewing(server, (plan) =>
+            startOn(plan, FIRST),
+        );
+        env.holdBoards = true;
+        server.act("a", startOn(server.plan, SECOND));
+        await env.advance(5_000);
+        expect(confirmer.getState()).toMatchObject({
+            stage: "failed",
+            message: STALE_REVIEW,
+        });
+        await confirmer.confirm();
+        expect(sent()).toBe(0);
+    });
+
+    test("an unconfirmed start stays retryable after the days change", async () => {
+        const server = new DatedServer();
+        const { env, confirmer, sent } = await reviewing(server, (plan) =>
+            startOn(plan, FIRST),
+        );
+        env.api.failures.command.push({ kind: "timeout" });
+        await confirmer.confirm();
+        server.saveDay(THIRD);
+        await env.advance(5_000);
+        expect(confirmer.getState()).toMatchObject({
+            stage: "retry",
+            message: CHANGED_AFTER_SEND,
+        });
+        await confirmer.confirm();
+        expect(sent()).toBe(2);
+    });
+
+    test("editing dates during a round leaves a lock, a question and an answer alone", async () => {
+        const server = new DatedServer();
+        const lock = await reviewing(
+            server,
+            () => LOCK,
+            (session) =>
+                session.send(action(session, startOn(server.plan, FIRST))),
+        );
+        server.saveDay(THIRD);
+        await lock.env.advance(5_000);
+        expect(planOf(lock.session).version).toBe(1);
+        expect(lock.confirmer.getState()?.stage).toBe("review");
+        await lock.confirmer.confirm();
+        expect(lock.confirmer.getState()).toBeNull();
+        expect(ready(lock.session).snapshot.view).toHaveProperty("lock");
+
+        server.now += 61_000;
+        server.act("b", {
+            type: "ask",
+            question: { kind: "manual", text: "Are you near water?" },
+        });
+        const answer = await reviewing(server, () => ({
+            type: "answer",
+            questionSeq: 1,
+            answer: { type: "text", text: "Yes" },
+        }));
+        server.act("b", {
+            type: "remove-day",
+            date: FIRST,
+            expectedPlanVersion: server.plan.version,
+        });
+        await answer.env.advance(5_000);
+        expect(planOf(answer.session).version).toBe(2);
+        await answer.confirmer.confirm();
+        expect(answer.confirmer.getState()).toBeNull();
+        expect(
+            ready(answer.session).snapshot.view.exchanges[0].reply,
+        ).toBeDefined();
     });
 });
 
