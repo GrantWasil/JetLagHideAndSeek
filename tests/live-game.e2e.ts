@@ -11,7 +11,7 @@ import {
 
 import type { CreateRequest } from "@/live/api";
 import { type Board, starterSetup } from "@/live/board";
-import { type Listing, listingId } from "@/live/directory";
+import { type DirectoryPage, type Listing, listingId } from "@/live/directory";
 import { inviteLink, newCreateRequest } from "@/live/session/invite";
 import { parseCatalog } from "@/live/transit";
 
@@ -35,9 +35,12 @@ async function openSetup(page: Page) {
         .click();
 }
 
-async function prepareGame(page: Page) {
+const GAME_NAME = "Capitol Hill test";
+
+async function prepareGame(page: Page, name = GAME_NAME, date = "2026-12-26") {
     await openSetup(page);
-    await page.getByLabel("Game date").fill("2026-12-26");
+    await page.getByLabel("Public game name").fill(name);
+    await page.getByLabel("Game date").fill(date);
     await page.getByRole("radio", { name: "Small" }).check();
     await page.getByLabel("Hiding time").fill("1");
 }
@@ -45,10 +48,15 @@ async function prepareGame(page: Page) {
 const create = (page: Page) =>
     page.getByRole("main").getByRole("button", { name: "Create game" });
 
-async function waitForBoard(page: Page) {
-    const response = await page.waitForResponse("**/api/games/*/board");
+/** A new game's plan is version 0, so each board's key is `0-` and its day. */
+async function waitForBoard(page: Page, date: string) {
+    const response = await page.waitForResponse(
+        `**/api/games/*/board?key=0-${date}`,
+    );
     expect(response.headers()["cache-control"]).toContain("no-store");
-    return (await response.json()) as Board;
+    const board = (await response.json()) as Board;
+    expect(board.setup.date).toBe(date);
+    return board;
 }
 
 test("setup loads the stop catalog while EasyPrivacy blocks every address containing /rtd.js", async ({
@@ -96,11 +104,10 @@ test("a second phone without storage can paste its link and see the same custom 
         .getByLabel("Team B link", { exact: true })
         .inputValue();
     await page.getByRole("button", { name: "I'm on Team A" }).click();
-    const first = waitForBoard(page);
+    const first = waitForBoard(page, "2027-01-04");
     await page.getByRole("button", { name: "Open Team A anyway" }).click();
     const board = await first;
     expect(board.setup.size).toBe("medium");
-    expect(board.setup.date).toBe("2027-01-04");
     expect(board.stops.length).toBeGreaterThan(5000);
     expect(board.setup.excludedStopIds).toHaveLength(1);
     expect(
@@ -131,7 +138,7 @@ test("a second phone without storage can paste its link and see the same custom 
         await join.click();
         await expect(phone.getByText(/different site/)).toBeVisible();
         await field.fill(link);
-        const second = waitForBoard(phone);
+        const second = waitForBoard(phone, "2027-01-04");
         await join.click();
         expect(JSON.stringify(await second) === JSON.stringify(board)).toBe(
             true,
@@ -272,7 +279,7 @@ test("a blocked search can retry and both teams get the suggested stops", async 
     await confirm(page, "Create game");
     const { gameId, tokens } = (await request).postDataJSON() as CreateRequest;
     await button(page, "I'm on Team A").click();
-    const first = waitForBoard(page);
+    const first = waitForBoard(page, "2026-12-26");
     await button(page, "Open Team A anyway").click();
     const board = await first;
     expect(board.stops).toHaveLength(500);
@@ -281,7 +288,7 @@ test("a blocked search can retry and both teams get the suggested stops", async 
     const second = await browser.newPage({ baseURL });
     try {
         await stubTiles(second);
-        const other = waitForBoard(second);
+        const other = waitForBoard(second, "2026-12-26");
         await second.goto(`/#join=${gameId}.${tokens.b}`);
         expect((await other).stops.map((s) => s.id)).toEqual(
             board.stops.map((s) => s.id),
@@ -508,7 +515,7 @@ async function createdGame(
     return { gameId, tokens, listing, a: link(tokens.a), b: link(tokens.b) };
 }
 
-/** Stands in for the public list, which this checkout's Worker lacks. */
+/** Replaces the real public list, which every test's games share. */
 async function publish(context: BrowserContext, listings: Listing[] | null) {
     const asked: string[] = [];
     await context.unroute("**/api/directory*");
@@ -527,8 +534,11 @@ const ongoing = (page: Page) =>
     page.getByRole("region", { name: "Ongoing games" });
 const row = (list: Locator, name: string) =>
     list.getByRole("button", { name: new RegExp(`^${name}`) });
+/** Phones narrower than 390px hide the dot between the team and its role. */
 const playing = (page: Page, team: string) =>
-    page.getByRole("heading", { name: new RegExp(`^${team} ·`) });
+    page.getByRole("heading", {
+        name: new RegExp(`^${team}( ·)? (Hiding|Seeking)$`),
+    });
 
 async function backToGames(page: Page) {
     await page.getByRole("button", { name: /^Team/ }).first().click();
@@ -586,6 +596,73 @@ test("the public list shows a name and status, and only that game's link opens i
     await expect(playing(page, "Team B")).toBeVisible();
     expect(asked.length).toBeGreaterThan(1);
     expect(new Set(asked)).toEqual(new Set([`${baseURL}api/directory`]));
+});
+
+async function hostGame(host: BrowserContext, name: string, date: string) {
+    const page = await host.newPage();
+    await prepareGame(page, name, date);
+    await create(page).click();
+    const request = page.waitForRequest("**/api/games");
+    await confirm(page, "Create game");
+    const { gameId, tokens } = (await request).postDataJSON() as CreateRequest;
+    await expect(handoff(page)).toBeVisible();
+    const link = inviteLink(new URL(page.url()).origin, {
+        gameId,
+        token: tokens.b,
+    });
+    return { name, date, link };
+}
+
+test("two games on the real list each open with only their own link, on their own day", async ({
+    page,
+    browser,
+    baseURL,
+}) => {
+    const tag = randomBytes(2).toString("hex");
+    const host = await browser.newContext({ baseURL });
+    const saturday = await hostGame(host, `Saturday ${tag}`, "2026-12-26");
+    const monday = await hostGame(host, `Monday ${tag}`, "2027-01-04");
+    await host.close();
+    await expect
+        .poll(async () => {
+            const response = await page.request.get("/api/directory");
+            const { games } = (await response.json()) as DirectoryPage;
+            return games
+                .filter(({ name }) => name.endsWith(tag))
+                .map(({ name, status }) => `${name}: ${status}`)
+                .sort();
+        })
+        .toEqual([`Monday ${tag}: waiting`, `Saturday ${tag}: waiting`]);
+
+    await stubTiles(page);
+    await page.goto("/");
+    await expect(row(ongoing(page), monday.name)).toBeVisible();
+    await expect(onPhone(page)).toHaveCount(0);
+    for (const [game, other, day] of [
+        [saturday, monday, "Sat, Dec 26"],
+        [monday, saturday, "Mon, Jan 4"],
+    ] as const) {
+        await row(ongoing(page), `${game.name}\\s*Waiting`).click();
+        const dialog = page.getByRole("dialog", { name: `Join ${game.name}` });
+        const field = dialog.getByLabel("Team link", { exact: true });
+        await field.fill(other.link);
+        await button(page, "Open game").click();
+        await expect(dialog.getByRole("alert")).toContainText("different game");
+
+        await field.fill(game.link);
+        const board = waitForBoard(page, game.date);
+        await button(page, "Open game").click();
+        await board;
+        await expect(playing(page, "Team B")).toBeVisible();
+        await expect(page.locator(".play-top")).toContainText(game.name);
+        await expect(page.getByText(`Play day: ${day}`)).toBeVisible();
+
+        await backToGames(page);
+        await expect(
+            row(onPhone(page), `${game.name}\\s*Team B · Waiting`),
+        ).toBeVisible();
+        await expect(row(ongoing(page), game.name)).toHaveCount(0);
+    }
 });
 
 test("tabs keep their own games, and leaving one keeps the other", async ({
@@ -707,7 +784,7 @@ test("another game's link leaves an unconfirmed creation on the list", async ({
     await expect(playing(page, "Team B")).toBeVisible();
 
     await backToGames(page);
-    await row(onPhone(page), "Unlisted game\\s*Not finished").click();
+    await row(onPhone(page), `${GAME_NAME}\\s*Not finished`).click();
     const finish = page.getByRole("button", { name: "Finish creating" });
     await finish.click();
     await expect(
@@ -723,7 +800,7 @@ test("another game's link leaves an unconfirmed creation on the list", async ({
     await expect(teams).toBeVisible();
     await button(page, "Back to games").click();
     await expect(onPhone(page).getByRole("listitem")).toHaveText([
-        /^Unlisted game\s*Team links not sent\s*Send links$/,
+        new RegExp(`^${GAME_NAME}\\s*Team links not sent\\s*Send links$`),
         /^Unlisted game\s*Team B\s*Resume$/,
     ]);
     await page.reload();
@@ -770,21 +847,25 @@ for (const [way, leave] of Object.entries(WAYS_OUT)) {
         await publish(context, []);
         const requests = await loseAnswer(page);
         const { gameId, tokens, publicName } = requests[0];
-        const name = publicName ?? "Front Range test";
+        expect(publicName).toBe(GAME_NAME);
         await publish(context, [
-            { listingId: await listingId(gameId), name, status: "waiting" },
+            {
+                listingId: await listingId(gameId),
+                name: GAME_NAME,
+                status: "waiting",
+            },
         ]);
         await leave(page);
         await expect(finishing(page)).toBeVisible();
         await button(page, "Back to games").click();
         await page.reload();
         await expect(onPhone(page).getByRole("listitem")).toHaveText([
-            new RegExp(`^${name}\\s*Not finished creating\\s*Finish$`),
+            new RegExp(`^${GAME_NAME}\\s*Not finished creating\\s*Finish$`),
         ]);
         await expect(ongoing(page)).toContainText("No other games");
         expect(requests).toHaveLength(1);
 
-        await row(onPhone(page), name).click();
+        await row(onPhone(page), GAME_NAME).click();
         await button(page, "Finish creating").click();
         await expect(handoff(page)).toBeVisible();
         expect(requests).toHaveLength(2);
