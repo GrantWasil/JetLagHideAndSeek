@@ -1,6 +1,6 @@
 # Denver Hide & Seek guide
 
-**Try a one-minute practice game first.** Have everyone join and turn on alerts. Lock the receiving phone while the other team sends a question or answer. Check that an alert arrives. Send a photo from each phone, try a map question, change a play day, confirm a catch and swap roles. Make a fresh game with the real hiding time afterward.
+**Try a practice game first.** Set **Hiding time** to one minute and keep the default stops. A minute may be too short for **Suggest stops** to find a ride. Have everyone join and turn on alerts. Lock the receiving phone while the other team sends a question or answer. Check that an alert arrives. Send a photo from each phone, try a map question, change a play day, confirm a catch and swap roles. Make a fresh game with the real hiding time afterward.
 
 ## Open your game
 
@@ -33,7 +33,7 @@ The [RTD schedule](https://www.rtd-denver.com/open-records/open-spatial-informat
 
 ### Choose your days
 
-Add every date you might play. You can change them after you create the game.
+Tap the underlined date at the top of the map to edit the public game name and hours. Add every date you might play. You can change the dates and hours after you create the game.
 
 1. Set **Game date**, **Start time** and **End time** for your first day. All times are Denver time. The map and stop count show this day while you set up.
 2. Tap **Add another day** for each later date, up to 21 days in all. Each day has its own hours.
@@ -41,7 +41,7 @@ Add every date you might play. You can change them after you create the game.
 
 The hours tell the app which RTD service to check. You can still play outside them.
 
-Every day shares your border, routes and excluded stops. The app checks each date for service, so a line that skips Sunday comes back on Monday. Every stop with service is in the game that day. If you use suggested stops, each day gets its own list to review.
+Every day shares your border, routes and excluded stops. The app checks each date for service, so a line that skips Sunday comes back on Monday. A stop can qualify even if its only drop-off falls outside your hours. Use **Check service** to see when you can reach it. If you use suggested stops, each day gets its own list to review.
 
 **Changing the first day?** Recheck the stop count and **Routes**. If your start has no service that day, change or clear it before creating the game. If suggestions are out of date, tap **Review**, then **Suggest again**.
 

@@ -349,7 +349,7 @@ Each screen is a fixed full-viewport column. In setup and play, the top bar come
 - **900px and wider.** The panel moves to the right of the map at 400px in setup and 420px in play, with a left rule. The expand toggle hides.
 - **Panel anatomy.** A head holds the count and the tabs. A body scrolls with 16px padding. A footer holds the primary action and stays in view while the body scrolls.
 - **Map overlays.** Zoom in, zoom out, and fit stack at top right with 8px gaps. The legend or the **Preview** badge sits at top left. Stop details use the scrollable panel so the whole line stays visible on the map.
-- **Border fit.** The map opens with the whole border in view and stays that way when the panel or screen changes size. The fit leaves room for the tools, the legend or badge, and the attribution when the map has space. Once a player pans or zooms, the map keeps their view until they tap **Show the whole border**. While the border is being edited, the gap around it grows from 8px to 12px, and only a change in map width fits it again.
+- **Border fit.** The map opens with the whole border in view and stays that way when the panel or screen changes size. The fit leaves room for the tools, the legend or badge, and the attribution when the map has space. After a player pans or zooms, the map keeps their view until they tap **Show the whole border** or get a new set of suggested stops. While the border is being edited, the gap around it grows from 8px to 12px, and only a change in map width fits it again.
 - **Small maps.** The map is a size container. The legend hides below 273px tall or 280px wide. The tools form a row below 182px tall or 250px wide. Below 72px tall the tools hide.
 - **Pages.** The handoff and message pages center one 34rem column with 16px gaps.
 - **Narrow phones.** Below 480px, **Games** and **Team** stack their icon over the word, and the game's name and round get their own row in the play bar. Below 430px, **Join game** in setup shortens to **Join**. Below 390px, the role moves under the team name. Below 360px, setup tab counts hide.
@@ -448,7 +448,7 @@ Inputs are 44px tall with a white fill, a Rule Gray border, 10px corners, and 8p
 
 A day is a date with a start and end time in Denver. A game can have up to 21.
 
-- **In setup.** The **Game** tab shows **Game date**, **Start time**, and **End time**, then each later day with **Remove**, then **Add another day**. A line of help says that the map and stop count show the first day. A notice appears when a date falls after the game would be removed.
+- **In setup.** The underlined date and pencil in the top bar open the name and days on **Game** without bringing up the keyboard. While editing the border or choosing suggestions, the date is plain text. Each day has a date, start time and end time. Each later day has **Remove**, and **Add another day** sits below the list. The map and stop count show the first day. A notice appears when a date falls after the game would be removed.
 - **Before a round.** Hiders choose from a **Play day** menu that marks today. The hours and stop count sit below it. Outside the hours, an amber note appears and **Start hiding** still works. Seekers see which day is on the map.
 - **During the game.** Either team can use **Play days** on the **Game** tab. Each day has a pencil and a trash can, and **Add a day** sits below the list. Once a round starts, a card shows the day it uses, and text says which round a change applies from.
 
