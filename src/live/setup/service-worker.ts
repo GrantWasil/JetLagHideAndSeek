@@ -1,3 +1,4 @@
+import { buildFinalRun } from "@/live/setup/final-run";
 import {
     analyzeService,
     type ServiceQuery,
@@ -15,17 +16,23 @@ async function measure(query: ServiceQuery): Promise<ServiceReport> {
     const catalog = parseCatalog(await response.json());
     if (query.feedVersion && query.feedVersion !== catalog.feedVersion)
         throw new Error("The RTD schedule changed. Reload the app");
-    const timetable = await loadTimetable(
-        catalog,
-        serviceDay(catalog, query.date),
-        {
-            window: {
-                startMinute: query.startMinute,
-                endMinute: query.endMinute + query.hidingMinutes,
-            },
+    const day = serviceDay(catalog, query.date);
+    const timetable = await loadTimetable(catalog, day, {
+        window: {
+            startMinute: query.startMinute,
+            endMinute: query.endMinute + query.hidingMinutes,
         },
+    });
+    return analyzeService(
+        timetable,
+        query.origin
+            ? {
+                  ...query,
+                  origin: query.origin,
+                  finalRun: buildFinalRun(day.stops),
+              }
+            : query,
     );
-    return analyzeService(timetable, query);
 }
 
 self.onmessage = async ({ data }: MessageEvent<ServiceQuery>) => {

@@ -1,6 +1,10 @@
 import type { PlayDay } from "@/live/plan";
 import { formatCount } from "@/live/setup/draft";
-import type { LineService, StopService } from "@/live/setup/service";
+import type {
+    LineService,
+    ReachProfile,
+    StopService,
+} from "@/live/setup/service";
 import {
     frequencyBand,
     frequencyBands,
@@ -90,7 +94,14 @@ export function otherWay({ slower, other }: StopRow): string | undefined {
     return gap === stopGap(slower) ? "Both ways" : `${gap} the other way`;
 }
 
-type ReachLabel = (typeof reachBands)[number]["label"];
+const [every, some, none] = reachBands;
+const reachGroups = [
+    every,
+    { label: "Run", color: "#1d5fd6" },
+    some,
+    none,
+] as const;
+type ReachLabel = (typeof reachGroups)[number]["label"];
 export type ReachGroup = {
     label: ReachLabel;
     title: string;
@@ -98,27 +109,33 @@ export type ReachGroup = {
     items: TransitStop[];
 };
 
-const ACROSS_TIMES: Record<ReachLabel, string> = {
+const ACROSS_TIMES: Partial<Record<ReachLabel, string>> = {
     Every: "Every time",
     Some: "Sometimes",
     None: "Never",
 };
 const AT_ONE_TIME: Partial<Record<ReachLabel, string>> = {
     Every: "Reached",
+    Run: "Only with a run",
     None: "Missed",
 };
+const NO_IDS: ReadonlySet<string> = new Set();
 
 export function stopsByReach(
     stops: readonly TransitStop[],
     reach: ReachTally,
+    runOnlyIds = NO_IDS,
 ): ReachGroup[] {
     const { total } = reach;
     const hits = (stop: TransitStop) => reach.hits.get(stop.id) ?? 0;
+    const labelOf = (stop: TransitStop) =>
+        runOnlyIds.has(stop.id) ? "Run" : reachBand(hits(stop), total).label;
     const titles = total === 1 ? AT_ONE_TIME : ACROSS_TIMES;
-    return reachBands.flatMap(({ label, color }) => {
-        const title = titles[label];
+    return reachGroups.flatMap(({ label, color }) => {
+        const title =
+            label === "Every" && runOnlyIds.size ? "By ride" : titles[label];
         const items = stops
-            .filter((stop) => reachBand(hits(stop), total).label === label)
+            .filter((stop) => labelOf(stop) === label)
             .sort((a, b) => hits(b) - hits(a));
         return title && items.length > 0
             ? [{ label, title, color, items }]
@@ -134,7 +151,7 @@ export function reachCount(hits: number, total: number): string {
 export function describeReach(
     hits: number,
     total: number,
-    at?: { minute: number; reached: boolean },
+    at?: { minute: number; reached: boolean; byRun?: boolean },
 ): string {
     const overall =
         hits === total
@@ -143,7 +160,10 @@ export function describeReach(
               ? `None of the ${formatCount(total)} departures reach it.`
               : `${reachCount(hits, total)} departures ${hits === 1 ? "reaches" : "reach"} it.`;
     if (!at) return overall;
-    const now = `${at.reached ? "In" : "Out of"} reach leaving at ${formatTime(at.minute)}.`;
+    const place = at.byRun
+        ? "In reach with a final run,"
+        : `${at.reached ? "In" : "Out of"} reach`;
+    const now = `${place} leaving at ${formatTime(at.minute)}.`;
     return total === 1 ? now : `${now} ${overall}`;
 }
 
@@ -156,4 +176,23 @@ export function describeDepartures(
     return total === 1
         ? `1 departure, at ${first} Denver time. It gets the full ${hidingMinutes} min.`
         : `${formatCount(total)} departures, one each minute from ${first} to ${formatTime(endMinute - 1)} Denver time. Each gets the full ${hidingMinutes} min.`;
+}
+
+export function describeAddedReach(
+    rides: ReachProfile,
+    withRuns: ReachProfile,
+    departure: number | null,
+): string {
+    const added = Array.from(
+        withRuns.counts,
+        (count, minute) => count - rides.counts[minute],
+    );
+    const stops = (count: number) =>
+        count === 1 ? "1 stop" : `${formatCount(count)} stops`;
+    if (departure !== null)
+        return `Adds ${stops(added[departure - rides.startMinute])} leaving at ${formatTime(departure)}.`;
+    const [fewest, most] = [Math.min(...added), Math.max(...added)];
+    return fewest === most
+        ? `Adds ${stops(most)} at every departure.`
+        : `Adds ${formatCount(fewest)} to ${stops(most)}, depending on the departure.`;
 }

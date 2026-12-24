@@ -1,5 +1,12 @@
+import type { Road } from "@/live/setup/roads";
 import {
-    type Suggestion,
+    type Found,
+    type Outline,
+    type PostedBorder,
+    suggestFromStart,
+} from "@/live/setup/start-plan";
+import {
+    type Reach,
     type SuggestionInput,
     suggestStops,
     travelWindow,
@@ -11,18 +18,31 @@ export interface SuggestRequest {
     catalog: Catalog;
     date: string;
     input: SuggestionInput;
+    outline?: Outline;
 }
 
-export type SuggestReply = Suggestion | "unavailable";
+export type SuggestMessage = SuggestRequest & { roads?: readonly Road[] };
 
-self.onmessage = async ({ data }: MessageEvent<SuggestRequest>) => {
+export type SuggestReply = Found<PostedBorder> | "unavailable";
+
+self.onmessage = async ({ data }: MessageEvent<SuggestMessage>) => {
     const reply = (message: SuggestReply) => self.postMessage(message);
     try {
         const day = serviceDay(data.catalog, data.date);
-        const { input } = data;
+        const { input, outline, roads = [] } = data;
         const window = travelWindow(input);
         const timetable = await loadTimetable(data.catalog, day, { window });
-        reply(suggestStops(input, (q) => reachableStops(timetable, q)));
+        const rides: Reach = (query) => reachableStops(timetable, query);
+        reply(
+            input.start.kind === "varied"
+                ? suggestStops(input, rides)
+                : suggestFromStart(
+                      input,
+                      day.stops,
+                      rides,
+                      outline && { ...outline, roads },
+                  ),
+        );
     } catch {
         reply("unavailable");
     }

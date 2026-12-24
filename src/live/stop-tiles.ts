@@ -5,12 +5,28 @@ import type { TransitStop } from "@/live/transit";
 export const INK = "#1f2f3f";
 export const PRIMARY = "#1d5fd6";
 const DANGER = "#c62828";
+const REACHED = "#007f26";
 
 export const DIM_ZOOM = 12;
 const CROSS_GAP = 14;
 
-export type Look = "dim" | "out" | "ruledOut" | "excluded" | "bus" | "rail";
-const ORDER: Look[] = ["dim", "out", "ruledOut", "excluded", "bus", "rail"];
+export type Look =
+    | "dim"
+    | "reached"
+    | "out"
+    | "ruledOut"
+    | "excluded"
+    | "bus"
+    | "rail";
+const ORDER: Look[] = [
+    "dim",
+    "reached",
+    "out",
+    "ruledOut",
+    "excluded",
+    "bus",
+    "rail",
+];
 
 interface Placed {
     stop: TransitStop;
@@ -71,6 +87,15 @@ function drawStop(
         ctx.lineWidth = 1;
         ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
         ctx.stroke();
+        return;
+    }
+    if (look === "reached") {
+        shape(ctx, false, x, y, r * 0.5);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+        ctx.fillStyle = REACHED;
+        ctx.fill();
         return;
     }
     const half = rail ? r * 0.95 : r;
@@ -146,10 +171,11 @@ export class StopTiles extends L.GridLayer {
             if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
             const distance = Math.hypot(dx, dy);
             if (distance > reach) continue;
-            const dim = this.look(stop) === "dim";
-            if (dim && Math.round(zoom) < this.dimZoom) continue;
+            const look = this.look(stop);
+            if (look === "dim" && Math.round(zoom) < this.dimZoom) continue;
             if (crowded.has(stop)) continue;
-            const score = distance + (dim ? reach : 0);
+            const minor = look === "dim" || look === "reached";
+            const score = distance + (minor ? reach : 0);
             if (!best || score < best.score) best = { stop, score };
         }
         return best?.stop;
@@ -211,6 +237,7 @@ export class StopTiles extends L.GridLayer {
             { stop: TransitStop; x: number; y: number }[]
         > = {
             dim: [],
+            reached: [],
             out: [],
             ruledOut: [],
             excluded: [],

@@ -149,7 +149,11 @@ export function useBorderEditor(draft: Draft, showWhole: () => void) {
         onFit,
         onAddCenter,
         begin: (mode: EditorMode) => {
-            if (mode === "draw") setSnapTo((value) => value ?? "roads");
+            const onRoads = draft.border.corners.some(
+                (corner) => corner.roads.length > 0,
+            );
+            if (mode === "draw" || onRoads)
+                setSnapTo((value) => value ?? "roads");
             setEditor(startEditor(mode, draft.border));
         },
         target,

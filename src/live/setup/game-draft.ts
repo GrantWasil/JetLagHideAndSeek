@@ -24,6 +24,7 @@ import {
     reopenForm,
     type SuggestForm,
     suggestForm,
+    type SuggestMode,
 } from "@/live/setup/suggest-request";
 import { type Catalog, dateProblem } from "@/live/transit";
 
@@ -312,8 +313,18 @@ export function sharedTemplate(catalog: Catalog, { setup }: GameDraft): Setup {
     });
 }
 
-export function openForm(game: GameDraft): SuggestForm {
-    const form = suggestForm(game.setup.draft.size);
+export function openForm(
+    game: GameDraft,
+    mode: SuggestMode = "inside",
+): SuggestForm {
+    const { size, startStopId } = game.setup.draft;
+    const form = suggestForm(size, mode);
+    if (mode === "fromStart")
+        return {
+            ...form,
+            startId: startStopId ?? null,
+            time: game.hours.start,
+        };
     const settings = usedSuggestion(game)?.settings;
     return {
         ...reopenForm(

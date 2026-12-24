@@ -22,9 +22,9 @@ const ORIGIN_METERS = 450;
 const BOARDING_SECONDS = 45;
 const TRANSFER_METERS = 300;
 const TRANSFER_SECONDS = 90;
-const DETOUR = 1.23;
+export const DETOUR = 1.23;
 const WALK_METERS_PER_SECOND = 1.25;
-const METERS_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
+export const METERS_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
 
 const fileSchema = z.object({
     format: z.literal(FORMAT),
@@ -84,7 +84,7 @@ export interface ReachQuery {
     hidingMinutes: number;
 }
 
-function metersBetween(a: Point, b: Point): number {
+export function metersBetween(a: Point, b: Point): number {
     const middle = (((a.lat + b.lat) / 2) * Math.PI) / 180;
     return (
         METERS_PER_DEGREE *

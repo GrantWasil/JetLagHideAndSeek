@@ -37,7 +37,7 @@ export function HidePicker({
             <p className={late ? "play-hint is-warning" : "play-muted"}>
                 {late
                     ? "Hiding time is up. Lock your stop now. Seeking starts as soon as you do."
-                    : `Tap a stop on the map or find it below. Your zone is the ${formatMiles(radiusMiles)} circle around it. Tap I'm here once you're inside.`}
+                    : `You can get off elsewhere and run to a listed stop. Tap I'm here when you arrive. Your zone is the ${formatMiles(radiusMiles)} circle around that stop.`}
             </p>
             {selected ? (
                 <div className="play-picked" aria-live="polite">

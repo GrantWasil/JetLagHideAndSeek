@@ -1,4 +1,5 @@
 import { PenLine, Pentagon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { type Fit, STARTER_BOUNDARIES } from "@/live/board";
 import type { EditorMode } from "@/live/setup/border";
@@ -16,12 +17,14 @@ export function BorderTab({
     edgeCount,
     onReviewEdge,
     onBorder,
+    children,
 }: {
     draft: Draft;
     fit: Fit | null;
     edgeCount: number;
     onReviewEdge: () => void;
     onBorder: (mode: EditorMode) => void;
+    children: ReactNode;
 }) {
     const isCustomBorder = !sameRing(
         draft.border.ring,
@@ -66,6 +69,8 @@ export function BorderTab({
                     </button>
                 )}
             </div>
+
+            {children}
 
             <SizeGuide size={draft.size} fit={fit} />
         </div>

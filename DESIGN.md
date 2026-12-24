@@ -295,7 +295,7 @@ Ink and pale gray neutrals form the chrome. One blue marks actions and the chose
 **Check service** uses its own scale for RTD frequency. The panel pairs each color with a number or a label.
 
 - **Lines and stops.** Up to 10 minutes between pickups is dark green (#01503f), up to 15 is green (#007f26), up to 30 is ocher (#c18700), and over 30 is red (#db2615). **Rare** is dark red (#5c0015) and **No trips** is gray (#727d8c).
-- **Reach.** A stop is green (#007f26) when every departure gets there, ocher (#c18700) when some do, and red (#db2615) when none do.
+- **Reach.** A stop is green (#007f26) when every departure gets there, ocher (#c18700) when some do, and red (#db2615) when none do. For one departure, blue (#1d5fd6) marks stops reached only with a final run.
 
 ### Icon
 
@@ -452,6 +452,10 @@ A day is a date with a start and end time in Denver. A game can have up to 21.
 - **Before a round.** Hiders choose from a **Play day** menu that marks today. The hours and stop count sit below it. Outside the hours, an amber note appears and **Start hiding** still works. Seekers see which day is on the map.
 - **During the game.** Either team can use **Play days** on the **Game** tab. Each day has a pencil and a trash can, and **Add a day** sits below the list. Once a round starts, a card shows the day it uses, and text says which round a change applies from.
 
+### Plan from start
+
+On **Game**, the host can plan from a meeting stop before choosing a border. The preview separates all stops in reach from the suggested hiding list. Only **Use border and stops** applies the star, departure, border and list. The proposed border has the same handles and controls as a drawing. **Suggest again** works inside the edited border.
+
 ### Day review
 
 Each day's stops get a full-screen review with the **Preview** badge on the map. The top bar gives the day's place in the list, as in "Day 2 of 3". The panel head shows the date, hours, and stop count. The panel holds the start, **Check service**, and a searchable stop list. **Back** and **Use these stops** share the footer. In a game that exists, the primary button reads **Review change**. The confirmation dialog follows the last day.
@@ -464,6 +468,7 @@ This read-only view opens from setup, from a suggestion preview, or from a day's
 - **One line.** Tap a row or a line on the map. The line turns ink, the others fade to 25% opacity, and dots color its stops by their less frequent direction. The panel groups the stops with the least frequent first. **All lines** or one tap on the map goes back.
 - **Heatmap.** A continuous red-to-green scale shows the best one-way pickup rate near each place, clipped to the border. The key covers one, two, four and six or more pickups an hour. Separate swatches mark a single pickup, no pickups and no nearby stop. Players can search stops by name, select one on the map or browse the groups by frequency.
 - **Reach.** This tab counts departures from the start at every whole minute of the hours. The end time is left out, and each departure gets the full hiding time. The map and list show how many departures reach each hiding stop. Picking a minute shows that departure alone. A different start stays inside this view.
+- **Add a final run.** This starts on for a fixed-start suggestion and off elsewhere. The checkbox switches the map, chart and list together while keeping the same departure and hiding stops. The text below it says how many destinations the run adds. For one departure, **Only with a run** lists those stops separately and marks them blue on the map.
 - **Limits.** **How we count** opens a short list under the results. It says that the numbers come from RTD's schedule and leave out delays and closures.
 
 ### Border editor

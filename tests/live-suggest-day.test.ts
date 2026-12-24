@@ -15,6 +15,7 @@ import {
     type SetupAction,
     stopsInside,
 } from "@/live/setup/draft";
+import { buildFinalRun } from "@/live/setup/final-run";
 import {
     planDaySuggestion,
     planSuggestion,
@@ -339,8 +340,13 @@ describe("the suggestion worker", () => {
                 hidingMinutes: 60,
             },
         );
+        const saturday = serviceDay(catalog, night.date).stops;
+        const runOnly = buildFinalRun(saturday)(lastTrips, 60);
         expect(ids).toHaveLength(100);
-        expect(ids.filter((id) => !lastTrips.has(id))).toEqual([]);
+        expect(
+            ids.filter((id) => !lastTrips.has(id) && !runOnly.has(id)),
+        ).toEqual([]);
+        expect(ids.some((id) => lastTrips.has(id))).toBe(true);
         expect(samples).toMatchObject([
             { departureMinutes: 0, reachedCount: 100 },
         ]);

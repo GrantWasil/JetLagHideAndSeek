@@ -615,6 +615,10 @@ function keepValidRunsStrongestFirst(
     return border;
 }
 
+export function sketchSnapRoomMeters(latitude: number, zoom: number) {
+    return JUNCTION_REACHES * magnetMeters(latitude, zoom);
+}
+
 export function sketchBorder(
     points: readonly Point[],
     zoom: number,

@@ -67,6 +67,7 @@ export interface GameMapProps {
     focusRequest?: FocusRequest;
     children?: ReactNode;
     excludedIds?: ReadonlySet<string>;
+    showReach?: boolean;
     editingBorder?: boolean;
     editRing?: Ring;
     hideOutside?: boolean;
@@ -111,6 +112,7 @@ function StopLayer({
     stops,
     possibleIds,
     excludedIds,
+    showReach,
     selectedId,
     line,
     onStop,
@@ -121,6 +123,7 @@ function StopLayer({
     | "stops"
     | "possibleIds"
     | "excludedIds"
+    | "showReach"
     | "selectedId"
     | "line"
     | "onStop"
@@ -165,13 +168,14 @@ function StopLayer({
             stops,
             (stop) => {
                 if (excludedIds?.has(stop.id)) return "excluded";
-                if (possibleIds && !possibleIds.has(stop.id)) return "dim";
+                if (possibleIds && !possibleIds.has(stop.id))
+                    return showReach ? "reached" : "dim";
                 return stop.mode;
             },
             boardSelection,
             excludedIds ? DIM_ZOOM : 0,
         );
-    }, [board, stops, possibleIds, excludedIds, boardSelection]);
+    }, [board, stops, possibleIds, excludedIds, showReach, boardSelection]);
 
     useEffect(() => {
         onLine.show(
@@ -406,6 +410,7 @@ export function GameMap({
     focusRequest,
     children,
     excludedIds,
+    showReach,
     editingBorder = false,
     editRing,
     hideOutside = false,
@@ -433,10 +438,13 @@ export function GameMap({
         () => editRing && toLatLngs(editRing),
         [editRing],
     );
-    const fitBounds = useMemo(
-        () => (draftRing ? L.latLngBounds(draftRing) : bounds),
-        [draftRing, bounds],
-    );
+    const fitBounds = useMemo(() => {
+        if (draftRing) return L.latLngBounds(draftRing);
+        if (!showReach) return bounds;
+        const all = L.latLngBounds(ring);
+        for (const stop of stops) all.extend(stop);
+        return all;
+    }, [draftRing, bounds, ring, showReach, stops]);
     const selected = useMemo(
         () =>
             selectedId
@@ -608,6 +616,7 @@ export function GameMap({
                     stops={stops}
                     possibleIds={possibleIds}
                     excludedIds={excludedIds}
+                    showReach={showReach}
                     selectedId={selectedId}
                     line={line}
                     onStop={editingBorder ? undefined : onStop}
@@ -677,7 +686,11 @@ export function GameMap({
                 <button
                     type="button"
                     className="icon-button"
-                    aria-label="Show the whole border"
+                    aria-label={
+                        showReach
+                            ? "Show all stops in reach"
+                            : "Show the whole border"
+                    }
                     onClick={() => camera?.showWhole(fitBounds, editingBorder)}
                 >
                     <Maximize2 aria-hidden size={18} />

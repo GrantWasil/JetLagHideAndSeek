@@ -90,24 +90,26 @@ const request = (change: Partial<ServiceQuery> = {}, signal?: AbortSignal) =>
 
 describe("requestService", () => {
     test("measures the published lines", async () => {
-        const { lines, profile } = await request({ origin: undefined });
+        const { lines, rides, withRuns } = await request({ origin: undefined });
         expect(lines.find(({ routeId }) => routeId === "103W")).toMatchObject({
             longestMinutes: 20,
         });
-        expect(profile).toBeUndefined();
+        expect(rides).toBeUndefined();
+        expect(withRuns).toBeUndefined();
     });
 
     test("measures reach in a worker and then stops it", async () => {
-        const { lines, profile } = await request();
+        const { lines, rides, withRuns } = await request();
         expect(lines).toEqual([]);
-        expect(profile).toMatchObject({
+        expect(rides).toMatchObject({
             startMinute: 600,
             stopIds: ["34237", "nowhere"],
             hits: new Uint16Array([20, 0]),
             counts: new Uint16Array(20).fill(1),
         });
-        if (!profile) throw new Error("The report has no profile");
-        expect(reachAt(profile, 619)).toEqual({
+        expect(withRuns).toEqual(rides);
+        if (!rides) throw new Error("The report has no ride profile");
+        expect(reachAt(rides, 619)).toEqual({
             departureMinutes: 619,
             reachedIds: ["34237"],
         });

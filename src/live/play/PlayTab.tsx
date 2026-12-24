@@ -155,7 +155,7 @@ export function PlayTab({
                     {lobbyDay}
                     <p>
                         {hider
-                            ? `When your team is ready, start the ${hidingMinutes}-minute countdown. Then choose a stop and tap I'm here once you're in its zone.`
+                            ? `When your team is ready, start the ${hidingMinutes}-minute countdown. Choose a listed hiding stop and tap I'm here when you arrive.`
                             : `You'll ask questions once their ${hidingMinutes}-minute countdown ends and they've locked a stop. You can plan questions now.`}
                     </p>
                     {hider ? null : (
