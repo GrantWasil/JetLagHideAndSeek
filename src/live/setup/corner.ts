@@ -1,7 +1,9 @@
 import type { Point } from "@/live/board";
 import {
+    crossingOf,
     magnetMeters,
     metersBetween,
+    nearbyRoads,
     nearestOn,
     type Road,
     type RoadPath,
@@ -12,7 +14,7 @@ import {
 } from "@/live/setup/roads";
 
 /** Some mapped roads stop this short of the road they join. */
-const JUNCTION_METERS = 15;
+export const JUNCTION_METERS = 15;
 const MIDDLES = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8];
 const MIN_STEP = 0.25;
 
@@ -76,29 +78,17 @@ export function middleOf(from: Corner, to: Corner): Corner {
     );
 }
 
-function crossingOf(a: Point, b: Point, c: Point, d: Point): Point | null {
-    const [abX, abY] = [b[0] - a[0], b[1] - a[1]];
-    const [cdX, cdY] = [d[0] - c[0], d[1] - c[1]];
-    const [acX, acY] = [c[0] - a[0], c[1] - a[1]];
-    const turn = abX * cdY - abY * cdX;
-    const t = (acX * cdY - acY * cdX) / turn;
-    const u = (acX * abY - acY * abX) / turn;
-    return t >= 0 && t <= 1 && u >= 0 && u <= 1
-        ? roundPoint([a[0] + t * abX, a[1] + t * abY])
-        : null;
-}
-
 function crossings(one: Road, other: Road): Point[] {
     const found: Point[] = [];
     for (let i = 0; i < one.points.length - 1; i++) {
         for (let j = 0; j < other.points.length - 1; j++) {
-            const at = crossingOf(
+            const hit = crossingOf(
                 one.points[i],
                 one.points[i + 1],
                 other.points[j],
                 other.points[j + 1],
             );
-            if (at) found.push(at);
+            if (hit) found.push(roundPoint(hit.at));
         }
     }
     return found;
@@ -106,8 +96,9 @@ function crossings(one: Road, other: Road): Point[] {
 
 function junctionsOn(road: Road, { roads, zoom }: Magnet, at: Point): Corner[] {
     const reach = magnetMeters(at[1], zoom);
-    const near = roads.filter(
-        (other) => nearestOn(other, at).meters <= reach + JUNCTION_METERS,
+    const distance = reach + JUNCTION_METERS;
+    const near = nearbyRoads(roads, at, distance).filter(
+        (other) => nearestOn(other, at).meters <= distance,
     );
     return near
         .flatMap((other) => [

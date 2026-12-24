@@ -4,6 +4,7 @@ import "./map.css";
 import * as L from "leaflet";
 import { Maximize2, Minus, Plus, RefreshCw } from "lucide-react";
 import {
+    Fragment,
     type ReactNode,
     type RefObject,
     useEffect,
@@ -17,7 +18,6 @@ import {
     CircleMarker,
     MapContainer,
     Pane,
-    Polygon,
     Polyline,
     TileLayer,
     useMap,
@@ -25,8 +25,10 @@ import {
 } from "react-leaflet";
 
 import type { Ring } from "@/live/board";
+import { BorderShade } from "@/live/BorderShade";
 import type { MapLine } from "@/live/inspection";
 import { type FocusRequest, MapCamera } from "@/live/map-camera";
+import { MAP_PANES, mapPane } from "@/live/map-panes";
 import { apart, type Box, LABEL_SPACE, MAP_CONTROLS } from "@/live/map-room";
 import { StartMarker, type StartPin } from "@/live/StartMarker";
 import { DIM_ZOOM, INK, PRIMARY, StopTiles } from "@/live/stop-tiles";
@@ -66,18 +68,14 @@ export interface GameMapProps {
     children?: ReactNode;
     excludedIds?: ReadonlySet<string>;
     editingBorder?: boolean;
+    editRing?: Ring;
+    hideOutside?: boolean;
 }
 
 const OSM_ATTRIBUTION =
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const METERS_PER_MILE = 1609.344;
 const NO_ROUTE_COLOR = "#566475";
-const WORLD: L.LatLngTuple[] = [
-    [-85, -360],
-    [85, -360],
-    [85, 360],
-    [-85, 360],
-];
 const POINT_RADIUS = 7;
 const POINT_STROKE = 2.5;
 const POINT_REACH = POINT_RADIUS + POINT_STROKE / 2;
@@ -95,8 +93,17 @@ const OFFSETS: Record<Side, L.PointTuple> = {
 };
 const SIDES: Side[] = ["top", "bottom", "right", "left"];
 
-function stopPane(map: L.Map, name: string, zIndex: number): string {
-    if (!map.getPane(name)) map.createPane(name).style.zIndex = String(zIndex);
+function clueCasing(weight: number): L.PathOptions {
+    return {
+        color: "#ffffff",
+        weight: weight + 3,
+        fill: false,
+        interactive: false,
+    };
+}
+
+function stopPane(map: L.Map, name: "live-stops" | "live-line-stops"): string {
+    mapPane(map, name);
     return name;
 }
 
@@ -123,8 +130,8 @@ function StopLayer({
     const map = useMap();
     const [board, onLine] = useMemo(
         () => [
-            new StopTiles(stopPane(map, "live-stops", 450)),
-            new StopTiles(stopPane(map, "live-line-stops", 470)),
+            new StopTiles(stopPane(map, "live-stops")),
+            new StopTiles(stopPane(map, "live-line-stops")),
         ],
         [map],
     );
@@ -183,12 +190,14 @@ function StopLayer({
 function ViewKeeper({
     camera,
     bounds,
+    fitBounds,
     editingBorder,
     focusRequest,
     line,
 }: {
     camera: MapCamera;
     bounds: L.LatLngBounds;
+    fitBounds: L.LatLngBounds;
     editingBorder: boolean;
     focusRequest?: FocusRequest;
     line?: MapLine;
@@ -229,7 +238,7 @@ function ViewKeeper({
     useEffect(() => {
         if (!focusRequest) return;
         if ("wholeBorder" in focusRequest)
-            camera.showWhole(bounds, editingBorder);
+            camera.showWhole(fitBounds, editingBorder);
         else camera.focus(focusRequest);
     }, [camera, focusRequest]);
 
@@ -398,6 +407,8 @@ export function GameMap({
     children,
     excludedIds,
     editingBorder = false,
+    editRing,
+    hideOutside = false,
 }: GameMapProps) {
     const [map, setMap] = useState<L.Map | null>(null);
     const root = useRef<HTMLDivElement>(null);
@@ -418,6 +429,14 @@ export function GameMap({
     );
     const ring = useMemo(() => toLatLngs(boundary), [boundary]);
     const bounds = useMemo(() => L.latLngBounds(ring), [ring]);
+    const draftRing = useMemo(
+        () => editRing && toLatLngs(editRing),
+        [editRing],
+    );
+    const fitBounds = useMemo(
+        () => (draftRing ? L.latLngBounds(draftRing) : bounds),
+        [draftRing, bounds],
+    );
     const selected = useMemo(
         () =>
             selectedId
@@ -472,6 +491,7 @@ export function GameMap({
                     <ViewKeeper
                         camera={camera}
                         bounds={bounds}
+                        fitBounds={fitBounds}
                         editingBorder={editingBorder}
                         focusRequest={focusRequest}
                         line={line}
@@ -486,7 +506,9 @@ export function GameMap({
                     maxZoom={19}
                     referrerPolicy="strict-origin-when-cross-origin"
                 />
-                {editingBorder ? (
+                {draftRing ? (
+                    <BorderShade ring={draftRing} mode="editing" />
+                ) : editingBorder ? (
                     <Polyline
                         positions={ring}
                         pathOptions={{
@@ -499,14 +521,9 @@ export function GameMap({
                     />
                 ) : (
                     <>
-                        <Polygon
-                            positions={[WORLD, ring]}
-                            pathOptions={{
-                                stroke: false,
-                                fillColor: INK,
-                                fillOpacity: 0.32,
-                                interactive: false,
-                            }}
+                        <BorderShade
+                            ring={ring}
+                            mode={hideOutside && !line ? "playing" : "preview"}
                         />
                         <Polyline
                             positions={ring}
@@ -542,35 +559,47 @@ export function GameMap({
                     />
                 ) : null}
                 {circles?.map((circle, i) => (
-                    <Circle
-                        key={`c${i}`}
-                        center={[circle.lat, circle.lng]}
-                        radius={circle.miles * METERS_PER_MILE}
-                        pathOptions={{
-                            color: INK,
-                            weight: 2,
-                            dashArray: dash,
-                            fillColor: INK,
-                            fillOpacity: 0.06,
-                            interactive: false,
-                        }}
-                    />
+                    <Fragment key={`c${i}`}>
+                        <Circle
+                            center={circle}
+                            radius={circle.miles * METERS_PER_MILE}
+                            pathOptions={clueCasing(2)}
+                        />
+                        <Circle
+                            center={circle}
+                            radius={circle.miles * METERS_PER_MILE}
+                            pathOptions={{
+                                color: INK,
+                                weight: 2,
+                                dashArray: dash,
+                                fillColor: INK,
+                                fillOpacity: 0.06,
+                                interactive: false,
+                            }}
+                        />
+                    </Fragment>
                 ))}
                 {lines?.map((line, i) => (
-                    <Polyline
-                        key={`l${i}`}
-                        positions={line.map(
-                            (p) => [p.lat, p.lng] as L.LatLngTuple,
-                        )}
-                        pathOptions={{
-                            color: INK,
-                            weight: 3,
-                            dashArray: dash,
-                            interactive: false,
-                        }}
-                    />
+                    <Fragment key={`l${i}`}>
+                        <Polyline
+                            positions={line}
+                            pathOptions={clueCasing(3)}
+                        />
+                        <Polyline
+                            positions={line}
+                            pathOptions={{
+                                color: INK,
+                                weight: 3,
+                                dashArray: dash,
+                                interactive: false,
+                            }}
+                        />
+                    </Fragment>
                 ))}
-                <Pane name="live-line" style={{ zIndex: 460 }}>
+                <Pane
+                    name="live-line"
+                    style={{ zIndex: MAP_PANES["live-line"] }}
+                >
                     {line?.full ? (
                         <LinePath route={line.route} full={line.full} />
                     ) : null}
@@ -649,7 +678,7 @@ export function GameMap({
                     type="button"
                     className="icon-button"
                     aria-label="Show the whole border"
-                    onClick={() => camera?.showWhole(bounds, editingBorder)}
+                    onClick={() => camera?.showWhole(fitBounds, editingBorder)}
                 >
                     <Maximize2 aria-hidden size={18} />
                 </button>

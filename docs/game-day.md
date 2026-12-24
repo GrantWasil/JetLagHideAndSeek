@@ -57,12 +57,15 @@ The start can be outside the border or excluded. Hiders can only lock a stop in 
 
 ### Draw the border along roads
 
-On **Border**, tap **Edit border** to move points or **Draw border** to start over. Points snap to **Highways** by default. Choose **Major roads** to include larger streets, or **Manual** to place a point exactly where you tap.
+Go to **Border** and tap **Draw border**. You can turn on **Heatmap** first to compare RTD service across the region during your first day's hours. Green shows frequent pickups and red shows sparse pickups. Tap **Best line** for the color key and how the app counts pickups.
 
-1. Zoom in and tap near a highway. Check the road name above **Snap to**. If you got the wrong one, tap **Undo** and try closer.
-2. Snap the next point to the same road to follow its curves. If a stretch comes out straight, add a point along it.
-3. To turn from I-25 onto I-70, place a point at the interchange. Look for both names, then tap farther along I-70.
-4. Tap **Finish**. You can reopen **Edit border** to move the corners.
+1. Use **Pan** to move the map, then choose **Freehand** to trace a loop with one finger or a mouse. The dashed line shows where the loop will close. Lift to see the editable border.
+2. For a round border, choose **Radius**. Drag from the center to the edge, or tap once to get close to 100 sq mi for Small or 1,000 sq mi for Medium.
+3. **Major roads** includes highways. The app follows nearby centerlines where it can. Switch to **Highways** or **Manual** before editing to see another version of the same drawing. You can also use **Points** to set each corner yourself. To follow a road's bends, snap two points to it. Put a point at an interchange to change roads.
+4. Drag a point, tap **+** to add one or tap a point and choose **Remove**. Watch the area and stop count. **Fit to 100** or **Fit to 1,000** resizes the outline near the top of the size guide. It keeps your chosen roads where it can, but resizing can move an edge to another road. Check the new snap count and the bends before finishing. **Undo** goes back one change.
+5. Tap **Finish** to use the border. On **Border**, tap **Check service** to see stops inside it. Close the check and choose **Edit border** to adjust it, or **Draw border** to try another area. **Cancel** keeps the previous border.
+
+Outside streets darken after you finish. During hiding and seeking, the map hides those streets until you open a whole line. Clues and the meeting point stay visible.
 
 The roads are reference centerlines from the [Colorado Department of Transportation](https://data.colorado.gov/Transportation/Highway-Routes-in-Colorado/pz4t-parz). One line can stand for both directions, so it may not match the pavement on the map.
 
@@ -91,9 +94,10 @@ The planner estimates walking and allows up to two transfers. It counts a stop w
 
 ### Check service
 
-See which stops hiders can count on during your hours. Tap **Check service** on **Game**, after **Suggest stops** finds a list, or while you review a day. Look around as much as you like. Nobody else sees it, and your game stays the same.
+See which stops hiders can count on during your hours. Tap **Check service** on **Game** or **Border**, after **Suggest stops** finds a list, or while you review a day. Look around as much as you like. Nobody else sees it, and your game stays the same.
 
 - **Lines** ranks every RTD line with a pickup inside your border, most frequent first. The number is the typical time between pickups. On the map, dark green means 10 minutes or less, green up to 15, ocher up to 30 and red over 30. Tap a line to see each stop's less frequent direction. Tap the map to bring back all the lines.
+- **Heatmap** opens first from **Border**. It colors the ground by scheduled pickups per hour. Each stop uses its busiest line in one direction over the whole time you chose. A few closely spaced trips can still leave long gaps. Check **Lines** for those gaps. Search by stop name or tap a stop on the map to see its own number, even if you left it out of the game.
 - **Reach** starts at your meeting point, or at any stop you search for. It tries leaving at every minute from your start time until your end time. Each try gets the full hiding time. You'll see how many departures get to each hiding stop. Pick any minute to see what's in reach if you leave then. Tap **Change** to try another start. Your star stays put.
 
 Here's one to try on the Medium map for Saturday, December 26, 2026, from 10 a.m. to noon. W trains run every 15 minutes each way at Lakewood-Wadsworth. West of Federal Center, they run every 30. Say hiders leave Union Station with 60 minutes to hide. Lakewood-Wadsworth is in reach at all 120 departure minutes. Red Rocks College is in reach at 80 of them.

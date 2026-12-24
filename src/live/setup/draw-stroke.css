@@ -1,0 +1,55 @@
+.leaflet-container.game-map__leaflet.is-drawing {
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.stroke-readout {
+    position: absolute;
+    top: 12px;
+    left: max(12px, env(safe-area-inset-left));
+    right: 64px;
+    z-index: 900;
+    width: fit-content;
+    margin: 0;
+    padding: 5px 10px;
+    border-radius: var(--radius);
+    background: rgb(255 255 255 / 0.94);
+    box-shadow: var(--shadow);
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+    pointer-events: none;
+}
+
+.stroke-readout > * {
+    display: block;
+}
+
+.stroke-readout strong {
+    color: var(--ink);
+    font-size: 1.0625rem;
+}
+
+.stroke-readout .is-over {
+    color: var(--warning);
+}
+
+@container (height < 182px) or (width < 250px) {
+    .stroke-readout {
+        top: 6px;
+        left: max(6px, env(safe-area-inset-left));
+        right: 156px;
+    }
+}
+
+@container ((height < 182px) and (width < 340px)) or (width < 250px) {
+    .stroke-readout {
+        top: 56px;
+        right: 6px;
+    }
+}

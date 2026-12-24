@@ -23,6 +23,8 @@ import type { PlayDay } from "@/live/plan";
 import { routeLabel } from "@/live/play/stops";
 import { useBackToClose } from "@/live/session/useBackToClose";
 import { formatDate, sameRing } from "@/live/setup/draft";
+import { formatRate, type HeatStop, heatStops } from "@/live/setup/heat";
+import { HeatLayer } from "@/live/setup/HeatLayer";
 import type { LineService } from "@/live/setup/service";
 import { loadServiceLines, tallyReach } from "@/live/setup/service-map";
 import { requestService } from "@/live/setup/service-request";
@@ -32,6 +34,7 @@ import {
     reachCount,
     stopsByReach,
 } from "@/live/setup/service-text";
+import { describeHeat, HeatKey, HeatList } from "@/live/setup/ServiceHeat";
 import { FrequencyKey, ReachKey } from "@/live/setup/ServiceKey";
 import { FrequencyLayer, ReachLayer } from "@/live/setup/ServiceLayer";
 import { LineList, LineStops, type Place } from "@/live/setup/ServiceLines";
@@ -52,15 +55,18 @@ import {
 
 type View =
     | { tab: "lines"; routeId: string | null }
+    | { tab: "heat" }
     | { tab: "reach"; departure: number | null };
 type Tab = View["tab"];
 
-const TABS: { id: Tab; label: string }[] = [
-    { id: "lines", label: "Lines" },
-    { id: "reach", label: "Reach" },
+const TABS: { id: Tab; label: string; first: View }[] = [
+    { id: "lines", label: "Lines", first: { tab: "lines", routeId: null } },
+    { id: "heat", label: "Heatmap", first: { tab: "heat" } },
+    { id: "reach", label: "Reach", first: { tab: "reach", departure: null } },
 ];
 const NO_LINES: LineService[] = [];
 const NO_SHAPES = new Map<string, TransitLine>();
+const NO_IDS: ReadonlySet<string> = new Set();
 const TAP_REACH = 22;
 const TRY_AGAIN =
     "Check your connection and try again. If that doesn’t help, reload the page.";
@@ -95,16 +101,16 @@ function ShowLine({ stops }: { stops: readonly L.LatLngLiteral[] }) {
     return null;
 }
 
-function TapStop({
+function TapStop<T extends L.LatLngLiteral>({
     stops,
     onStop,
 }: {
-    stops: readonly TransitStop[];
-    onStop: (stop: TransitStop | null) => void;
+    stops: readonly T[];
+    onStop: (stop: T | null) => void;
 }) {
     const map = useMapEvents({
         click({ containerPoint }) {
-            let nearest: TransitStop | null = null;
+            let nearest: T | null = null;
             let reach = TAP_REACH;
             for (const stop of stops) {
                 const gap = map
@@ -129,6 +135,7 @@ export function ServicePanel({
     stops,
     start,
     hidingMinutes,
+    showHeat = false,
     onClose,
 }: {
     catalog: Catalog;
@@ -137,6 +144,7 @@ export function ServicePanel({
     stops: readonly TransitStop[];
     start?: StartStop;
     hidingMinutes: number;
+    showHeat?: boolean;
     onClose: () => void;
 }) {
     const { date, startMinute, endMinute } = day;
@@ -161,7 +169,9 @@ export function ServicePanel({
         ],
     );
 
-    const [view, setView] = useState<View>({ tab: "lines", routeId: null });
+    const [view, setView] = useState<View>(
+        showHeat ? { tab: "heat" } : { tab: "lines", routeId: null },
+    );
     const [expanded, setExpanded] = useState(false);
     const [reachOpened, setReachOpened] = useState(false);
     const [trial, setTrial] = useState<Origin>();
@@ -195,6 +205,25 @@ export function ServicePanel({
         ),
     );
     const shapes = shapeLoad.status === "ready" ? shapeLoad.value : NO_SHAPES;
+
+    const showHeatmap =
+        view.tab === "heat" && covered && lineLoad.status === "ready";
+    const heat = useMemo(
+        () =>
+            showHeatmap
+                ? heatStops(lines, catalog, query, shapes.values())
+                : [],
+        [showHeatmap, lines, shapes, catalog, query],
+    );
+    const heatMarks = useMemo(
+        () =>
+            heat.map(({ route, ...stop }) => ({
+                ...stop,
+                mode: route.mode,
+                routeIds: [route.id],
+            })),
+        [heat],
+    );
 
     const origin = trial ?? start;
     const { lat, lng, name, id: originId } = origin ?? {};
@@ -324,10 +353,19 @@ export function ServicePanel({
         setExpanded(false);
         focusOn({ ...place, onlyIfOffscreen: true });
     }
+    function locateHeat(stop: HeatStop | null) {
+        if (!stop) return setLocated(undefined);
+        locate(stop, formatRate(stop));
+    }
     function locateReach(stop: TransitStop | null) {
         if (!stop || !reach) return setLocated(undefined);
         locate(stop, reachCount(hoursHit(stop.id), reach.total));
     }
+
+    const locatedHeat =
+        located && view.tab === "heat"
+            ? heat.find(({ id }) => id === located.id)
+            : undefined;
 
     function retry(load: { retry: () => void }) {
         title.current?.focus({ preventScroll: true });
@@ -337,16 +375,13 @@ export function ServicePanel({
     function onTabKey(event: KeyboardEvent) {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
-        openTab(view.tab === "lines" ? "reach" : "lines");
+        const step = event.key === "ArrowRight" ? 1 : TABS.length - 1;
+        const at = TABS.findIndex(({ id }) => id === view.tab);
+        openTab(TABS[(at + step) % TABS.length]);
     }
-    function openTab(tab: Tab) {
-        if (tab !== view.tab)
-            show(
-                tab === "lines"
-                    ? { tab, routeId: null }
-                    : { tab, departure: null },
-            );
-        document.getElementById(tabId(tab))?.focus();
+    function openTab({ id, first }: (typeof TABS)[number]) {
+        if (id !== view.tab) show(first);
+        document.getElementById(tabId(id))?.focus();
     }
 
     const toggle = (
@@ -428,7 +463,9 @@ export function ServicePanel({
                         <div className="setup-map">
                             <GameMap
                                 boundary={border}
-                                stops={[]}
+                                stops={view.tab === "heat" ? heatMarks : []}
+                                possibleIds={NO_IDS}
+                                excludedIds={NO_IDS}
                                 start={pin}
                                 points={points}
                                 focusRequest={focusRequest}
@@ -445,6 +482,17 @@ export function ServicePanel({
                                             }
                                         />
                                         <ShowLine stops={lineStops} />
+                                    </>
+                                ) : view.tab === "heat" ? (
+                                    <>
+                                        <HeatLayer
+                                            stops={heat}
+                                            boundary={border}
+                                        />
+                                        <TapStop
+                                            stops={heat}
+                                            onStop={locateHeat}
+                                        />
                                     </>
                                 ) : (
                                     <>
@@ -502,7 +550,7 @@ export function ServicePanel({
                                                 tabIndex={
                                                     view.tab === tab.id ? 0 : -1
                                                 }
-                                                onClick={() => openTab(tab.id)}
+                                                onClick={() => openTab(tab)}
                                                 onKeyDown={onTabKey}
                                             >
                                                 {tab.label}
@@ -513,6 +561,8 @@ export function ServicePanel({
                                 {toggle}
                                 {view.tab === "lines" ? (
                                     <FrequencyKey points={line?.points} />
+                                ) : view.tab === "heat" ? (
+                                    <HeatKey />
                                 ) : reach ? (
                                     <ReachKey
                                         groups={reachGroups}
@@ -520,12 +570,19 @@ export function ServicePanel({
                                         departures={reach.total}
                                     />
                                 ) : null}
-                                {view.tab === "reach" ? (
+                                {view.tab !== "lines" ? (
                                     <p
                                         className="service-located num"
                                         role="status"
                                     >
-                                        {located && reach ? (
+                                        {locatedHeat ? (
+                                            <>
+                                                <strong>
+                                                    {locatedHeat.name}.
+                                                </strong>{" "}
+                                                {describeHeat(locatedHeat)}
+                                            </>
+                                        ) : located && reach ? (
                                             <>
                                                 <strong>{located.name}.</strong>{" "}
                                                 {describeReach(
@@ -616,6 +673,45 @@ export function ServicePanel({
                                     />
                                 </div>
                             ) : null}
+                            <div
+                                className="panel-scroll"
+                                id={`${tabId("heat")}-panel`}
+                                role="tabpanel"
+                                aria-labelledby={tabId("heat")}
+                                data-hidden={
+                                    view.tab === "heat" ? undefined : ""
+                                }
+                            >
+                                {!covered ? (
+                                    outside
+                                ) : lineLoad.status === "failed" ? (
+                                    <Problem onRetry={() => retry(lineLoad)}>
+                                        Couldn’t check these stops. {TRY_AGAIN}
+                                    </Problem>
+                                ) : lineLoad.status === "loading" ? (
+                                    <Waiting>
+                                        Reading RTD’s schedule for the day…
+                                    </Waiting>
+                                ) : (
+                                    <>
+                                        {shapeLoad.status === "failed" ? (
+                                            <Problem
+                                                onRetry={() => retry(shapeLoad)}
+                                            >
+                                                Couldn’t load the stops where
+                                                RTD only picks up. The rest are
+                                                here.
+                                            </Problem>
+                                        ) : null}
+                                        <HeatList
+                                            stops={heat}
+                                            day={day}
+                                            locatedId={located?.id}
+                                            onLocate={locateHeat}
+                                        />
+                                    </>
+                                )}
+                            </div>
                             <div
                                 className="panel-scroll"
                                 id={`${tabId("reach")}-panel`}

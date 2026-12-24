@@ -1,6 +1,13 @@
 import * as L from "leaflet";
 import { Check, Crosshair, RotateCcw, Trash2, Undo2, X } from "lucide-react";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import {
+    type ReactNode,
+    type RefObject,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import {
     CircleMarker,
     Marker,
@@ -19,6 +26,7 @@ import {
     traceBorder,
 } from "@/live/setup/border";
 import { middleOf, sharedRoad } from "@/live/setup/corner";
+import { formatCount } from "@/live/setup/draft";
 import { sentenceList } from "@/live/setup/GameTab";
 import type { RoadsLoad, SnapMode } from "@/live/setup/use-roads";
 
@@ -128,7 +136,7 @@ export function BorderHandles({
             const dot = (event.target as HTMLElement).querySelector?.(
                 "[data-corner]",
             );
-            if (!dot || current.current.mode !== "edit") return;
+            if (!dot || current.current.tool !== "adjust") return;
             const index = Number(dot.getAttribute("data-corner"));
             const step = event.shiftKey ? 40 : 8;
             const delta = {
@@ -157,8 +165,8 @@ export function BorderHandles({
         return () => container.removeEventListener("keydown", onKey);
     }, [map, dispatch]);
 
-    const { corners, mode, selected } = editor;
-    const draw = mode === "draw";
+    const { corners, tool, selected } = editor;
+    const draw = tool !== "adjust";
     const { legs, problem } = traceBorder(corners);
     const lines = legs.map((leg) => leg.map(toLatLng));
     const closing = lines[lines.length - 1];
@@ -199,19 +207,28 @@ export function BorderHandles({
                             }}
                         />
                     ) : null}
-                    <div className="draw-crosshair" aria-hidden="true" />
+                    {tool === "points" && (
+                        <div className="draw-crosshair" aria-hidden="true" />
+                    )}
                 </>
             ) : (
-                <Polygon
-                    positions={lines.flat()}
-                    pathOptions={{
-                        color,
-                        weight: 3,
-                        fillColor: color,
-                        fillOpacity: 0.08,
-                        interactive: false,
-                    }}
-                />
+                <>
+                    <Polyline
+                        positions={lines.flat()}
+                        interactive={false}
+                        pathOptions={{ color: "#ffffff", weight: 7 }}
+                    />
+                    <Polygon
+                        positions={lines.flat()}
+                        interactive={false}
+                        pathOptions={{
+                            color,
+                            weight: 3,
+                            fillColor: color,
+                            fillOpacity: 0.09,
+                        }}
+                    />
+                </>
             )}
             {mids.map(({ i, at }) => (
                 <Marker
@@ -251,6 +268,10 @@ export function BorderHandles({
 }
 
 const NOTES: Record<Note, string> = {
+    resize: "This shape won't fit the guide. Move a point or try another outline.",
+    smallStroke: "Draw a wider loop, or tap to place points.",
+    crossedStroke:
+        "The outline crosses itself. Trace one loop around the area.",
     crossing: "That would make the border cross itself. Try another spot.",
     closingCrosses:
         "The closing edge would cross the border. Undo a point or add another.",
@@ -279,11 +300,16 @@ function onRoads(corners: Corners, index: number, others: number[]): string {
     }`;
 }
 
-function hint(editor: Editor): string {
+function hint(editor: Editor, target: number, snapTo: SnapMode): string {
     if (editor.note) return NOTES[editor.note];
-    const { corners, mode, selected } = editor;
+    const { corners, tool, selected } = editor;
     const n = corners.length;
-    if (mode === "draw") {
+    if (tool === "move") return "Move the map, then choose a drawing tool.";
+    if (tool === "radius")
+        return `Drag from the center to the edge, or tap for a circle near ${formatCount(target)} sq mi.`;
+    if (tool === "freehand")
+        return "Draw a loop, or tap to place the first point. Lift to adjust the border.";
+    if (tool === "points") {
         if (n === 0)
             return "Tap the map to place the first point, or move the map and use Add point.";
         const snapped = corners[n - 1].roads.length
@@ -295,8 +321,15 @@ function hint(editor: Editor): string {
             ? `${snapped}Tap the first point to finish.`
             : "Add more points, or tap the first point to finish.";
     }
-    if (selected === null)
+    if (selected === null) {
+        const count = corners.filter((c) => c.roads.length > 0).length;
+        const action = "Drag a point or tap a + to adjust.";
+        if (editor.stroke?.applied === "manual")
+            return `Drawn by hand. ${action}`;
+        if (count || (snapTo !== "manual" && editor.history.length))
+            return `${count} of ${n} points snapped to roads. ${action}`;
         return "Drag a point to move it. Tap a + on an edge to add a point.";
+    }
     if (corners[selected]?.roads.length)
         return `Point ${selected + 1} selected, ${onRoads(corners, selected, [
             (selected + n - 1) % n,
@@ -340,6 +373,9 @@ export function BorderBar({
     editor,
     dispatch,
     stats,
+    heatKey,
+    waitingForRoads,
+    target,
     snapTo,
     roads,
     onSnapTo,
@@ -351,6 +387,9 @@ export function BorderBar({
     editor: Editor;
     dispatch: Dispatch;
     stats: string;
+    heatKey: ReactNode;
+    waitingForRoads: boolean;
+    target: number;
     snapTo: SnapMode;
     roads: RoadsLoad;
     onSnapTo: (mode: SnapMode) => void;
@@ -359,11 +398,12 @@ export function BorderBar({
     onCancel: () => void;
     onFinish: () => void;
 }) {
-    const draw = editor.mode === "draw";
+    const draw = editor.tool !== "adjust";
     const heading = useRef<HTMLHeadingElement>(null);
     useEffect(() => heading.current?.focus(), []);
     const roadKind = SNAP_LABEL[snapTo].toLowerCase();
-    const canFinish = traceBorder(editor.corners).problem === null;
+    const canFinish =
+        !waitingForRoads && traceBorder(editor.corners).problem === null;
 
     return (
         <section className="border-bar" aria-labelledby="border-bar-title">
@@ -373,12 +413,15 @@ export function BorderBar({
                 </h2>
                 <p className="border-bar__stats num">{stats}</p>
             </div>
+            {heatKey}
             <p
                 className={`border-bar__hint${editor.note ? " is-problem" : ""}`}
                 aria-live="polite"
             >
                 {editor.note || roads.status === "ready" ? (
-                    hint(editor)
+                    hint(editor, target, snapTo)
+                ) : waitingForRoads ? (
+                    `Loading ${roadKind} to snap your outline. Choose Manual to keep it as drawn.`
                 ) : roads.status === "loading" ? (
                     `Loading ${roadKind}. Until then, points stay where you put them.`
                 ) : (
@@ -411,10 +454,13 @@ export function BorderBar({
                         <button
                             type="button"
                             className="secondary"
+                            disabled={editor.tool === "move"}
                             onClick={onAddCenter}
                         >
                             <Crosshair aria-hidden size={18} />
-                            Add point
+                            {editor.tool === "radius"
+                                ? "Use center"
+                                : "Add point"}
                         </button>
                     ) : (
                         <>
@@ -436,10 +482,14 @@ export function BorderBar({
                             <button
                                 type="button"
                                 className="secondary"
-                                onClick={onReset}
+                                onClick={
+                                    editor.mode === "draw"
+                                        ? () => dispatch({ type: "redraw" })
+                                        : onReset
+                                }
                             >
                                 <RotateCcw aria-hidden size={18} />
-                                Reset
+                                {editor.mode === "draw" ? "Redraw" : "Reset"}
                             </button>
                         </>
                     )}
@@ -456,6 +506,7 @@ export function BorderBar({
                     <button
                         type="button"
                         className="primary"
+                        disabled={waitingForRoads}
                         data-blocked={canFinish ? undefined : ""}
                         onClick={onFinish}
                     >

@@ -82,7 +82,7 @@ The importer stops if the ZIP doesn't match the catalog or a trip has no usable 
 
 ## Line frequency and reach
 
-[`service.ts`](../src/live/setup/service.ts) uses the same timetable to describe one date during its chosen hours. Hours start and end on the same Denver date, and midnight is the latest end. Both results are planning estimates. They never change which stops are in the game.
+[`service.ts`](../src/live/setup/service.ts) uses the same timetable to describe one date during its chosen hours. Hours start and end on the same Denver date, and midnight is the latest end. These results are planning estimates. They never change which stops are in the game.
 
 ### Line frequency
 
@@ -104,6 +104,14 @@ Frequency covers every RTD line with a scheduled pickup inside the border, inclu
 | No trips     | Gray       | None. No scheduled pickups during the hours                                                       |
 
 After midnight, the map can include a line or branch that ran only the night before.
+
+### Heatmap
+
+[`heat.ts`](../src/live/setup/heat.ts) counts scheduled pickups across the full time window. A stop shows the line and direction with the most pickups, with a tie going to the shorter longest wait. Twelve pickups in six hours give two per hour even if all twelve come in the morning. **Lines** still shows the typical gap and the longest wait.
+
+The drawing view covers the network for the first game day. In **Check service** the map and list include only stops on or inside the border. The timetable supplies boarding stops, the line files locate pickup-only stops, and the day's catalog adds stops with drop-offs only. Selected routes and excluded hiding stops do not filter these results.
+
+The shade runs from red at one pickup an hour or less through ocher at two to green at four and dark green at six or more. One pickup over the whole window shows in dark red and none in gray. The most frequent nearby stop gives the ground its color. A group of slow stops doesn't count as a faster line. Color spreads around each stop and fades with distance. At low zoom the map widens the shading to keep it visible. Use the list for exact counts.
 
 ### Reach
 
@@ -148,7 +156,7 @@ Refresh between games. Current area and landmark lookups on each phone use the f
 
 ## Roads
 
-Road snapping is optional. [`roads.ts`](../src/live/setup/roads.ts) snaps a border point to lines from two CDOT datasets. It downloads only the highway file until the caller asks for major roads. Colorado's data portal lists both datasets as public domain and credits CDOT.
+Road snapping is optional. [`roads.ts`](../src/live/setup/roads.ts) snaps a border point to lines from two CDOT datasets. Drawing a new border starts with both files. Editing a preset starts with highways. The editor remembers a change of mode during setup. Colorado's data portal lists both datasets as public domain and credits CDOT.
 
 | File                                                               | Source                                                                                                      | Contents                                                                         |
 | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -163,6 +171,7 @@ Both downloads are from December 22, 2026. Each file records its source page, fu
 - Street names are standardized, so `W ALAMEDA AVE` and `ALAMEDA AV` both become Alameda Ave. Segments with the same name join only where exactly two ends meet. A road with a gap or fork has several lines.
 - **Highways** uses the highway file. **Major roads** adds arterials and collectors. At a tie within 1 cm, a highway wins. At interchanges, the editor also checks which roads connect to the neighboring points.
 - Two points on the same line follow its bends unless the trip around the bend is more than four times the direct distance. This keeps the tight turn on CO 74 in Bear Creek Canyon and avoids looping around a beltway. Place an intermediate point to choose the longer path.
+- A freehand stroke closes on release. The editor simplifies finger jitter into movable corners, looks for nearby road segments and checks that the resulting outline closes without crossing itself. A radius has 16 editable corners. The size control scales corners around the middle of their bounds. It tries to keep road matches while fitting just inside the area guide. Where snapping makes that impractical, it can leave points off roads.
 - The draft keeps editable corners. The game saves only the finished border as points. A later road refresh doesn't move it.
 
 To refresh, download the query stored under `source.url` in each file. Put the URLs in single quotes in a shell, because they contain `$`. The current downloads have 292 highway routes and 17,992 road segments. If a download reaches the query's `$limit`, it may be incomplete. To use a different query, update `HIGHWAYS_URL` or `ROADS_URL` in the importer, which copies them into the files.

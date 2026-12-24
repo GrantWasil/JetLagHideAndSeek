@@ -1,6 +1,5 @@
 import "./setup.css";
 
-import type * as L from "leaflet";
 import {
     ChevronDown,
     ChevronLeft,
@@ -12,7 +11,6 @@ import {
     type KeyboardEvent,
     useCallback,
     useDeferredValue,
-    useEffect,
     useMemo,
     useReducer,
     useRef,
@@ -37,17 +35,11 @@ import {
     type PlanInput,
     type PlayDay,
 } from "@/live/plan";
-import {
-    type Editor,
-    type EditorAction,
-    type EditorMode,
-    editorReducer,
-    finishEdit,
-    startEditor,
-    traceBorder,
-} from "@/live/setup/border";
+import { type EditorMode, finishEdit, traceBorder } from "@/live/setup/border";
 import { BorderBar, BorderHandles } from "@/live/setup/BorderEditor";
+import { BorderHeatKey, useBorderHeat } from "@/live/setup/BorderHeat";
 import { BorderTab } from "@/live/setup/BorderTab";
+import { BorderTools } from "@/live/setup/BorderTools";
 import type { ReviewGame } from "@/live/setup/day-review";
 import { validDay } from "@/live/setup/DayFields";
 import { DayReview } from "@/live/setup/DayReview";
@@ -65,6 +57,7 @@ import {
     stopsInside,
     type SuggestAction,
 } from "@/live/setup/draft";
+import { DrawStroke } from "@/live/setup/DrawStroke";
 import {
     type Approval,
     type GameAction,
@@ -81,6 +74,7 @@ import {
     usedSuggestion,
 } from "@/live/setup/game-draft";
 import { GameTab, NAME_DAYS } from "@/live/setup/GameTab";
+import { HeatLayer } from "@/live/setup/HeatLayer";
 import { RoutePicker } from "@/live/setup/RoutePicker";
 import { ServicePanel } from "@/live/setup/ServicePanel";
 import { StartField } from "@/live/setup/StartField";
@@ -96,7 +90,7 @@ import {
     type SuggestRun,
     SuggestStatus,
 } from "@/live/setup/SuggestPanel";
-import { type SnapMode, useRoads } from "@/live/setup/use-roads";
+import { useBorderEditor } from "@/live/setup/use-border-editor";
 import { StopGlyph } from "@/live/StopGlyph";
 import { type Catalog, serviceDay, type TransitStop } from "@/live/transit";
 
@@ -201,23 +195,10 @@ export function SetupScreen({
     const [tab, setTab] = useState<Tab>("game");
     const [expanded, setExpanded] = useState(false);
     const [focusRequest, focusOn] = useMapFocus();
-    const [editor, setEditor] = useState<Editor | null>(null);
-    const [snapTo, setSnapTo] = useState<SnapMode>("highways");
-    const roadsLoad = useRoads(snapTo, editor !== null);
-    const { roads } = roadsLoad;
-    const mapRef = useRef<L.Map | null>(null);
-    const editBorder = useCallback(
-        (action: EditorAction) => {
-            const magnet =
-                roads && mapRef.current
-                    ? { roads, zoom: mapRef.current.getZoom() }
-                    : null;
-            setEditor(
-                (current) => current && editorReducer(current, action, magnet),
-            );
-        },
-        [roads],
+    const drawing = useBorderEditor(draft, () =>
+        focusOn({ wholeBorder: true }),
     );
+    const { editor, editBorder, endBorder } = drawing;
 
     const day = useMemo(
         () => serviceDay(catalog, state.lastValidDate),
@@ -298,6 +279,7 @@ export function SetupScreen({
         () => validDay({ date, start, end }),
         [date, start, end],
     );
+    const heat = useBorderHeat(catalog, firstDay, drawing.heat);
     const problems = gameProblems(catalog, game);
     const [problem] = problems;
     const setup = finalSetup(catalog, shown, preview);
@@ -366,44 +348,21 @@ export function SetupScreen({
 
     function startBorder(mode: EditorMode) {
         setExpanded(false);
-        setEditor(startEditor(mode, draft.border));
+        drawing.begin(mode);
     }
 
-    const editingMode = editor?.mode;
-    const endBorder = useCallback(() => {
-        setEditor(null);
-        requestAnimationFrame(() =>
-            document.getElementById(`setup-${editingMode}`)?.focus(),
-        );
-    }, [editingMode]);
+    const editing = editor !== null;
 
     function finishBorder() {
-        if (!editor) return;
+        if (!editor || drawing.waitingForRoads) return;
         const result = finishEdit(editor);
         if (typeof result === "string") {
-            setEditor({ ...editor, note: result });
+            editBorder({ type: "problem", note: result });
             return;
         }
         dispatch({ type: "boundary", border: result });
         endBorder();
     }
-
-    const editing = editor !== null;
-    useEffect(() => {
-        if (!editing) return;
-        const onKey = (event: globalThis.KeyboardEvent) => {
-            if (event.defaultPrevented) return;
-            if (event.key === "Escape") {
-                event.preventDefault();
-                endBorder();
-            } else if (event.key === "z" && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                editBorder({ type: "undo" });
-            }
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [editing, editBorder, endBorder]);
 
     function firstDayProblem(): string | undefined {
         return problems.find(
@@ -475,7 +434,8 @@ export function SetupScreen({
     function checkService(from: string) {
         const field = firstDayProblem();
         if (field) return showField(field);
-        if (!preview.stops.length) return showRoutes();
+        if (from !== "border-service" && !preview.stops.length)
+            return showRoutes();
         setServiceFrom(from);
     }
 
@@ -616,7 +576,9 @@ export function SetupScreen({
           ? "Border crosses itself"
           : edited?.problem === "tooMany"
             ? "Too many road bends"
-            : "Add at least 3 points";
+            : editor?.corners.length
+              ? "Add at least 3 points"
+              : `${sizeLabel} · up to ${formatCount(drawing.target)} sq mi`;
 
     const stopCard = inspected ? (
         <SetupStopCard
@@ -654,7 +616,7 @@ export function SetupScreen({
 
     const mapClick = !editor
         ? inspection.close
-        : editor.mode === "draw"
+        : editor.tool === "points"
           ? (point: LatLng) =>
                 editBorder({ type: "append", at: [point.lng, point.lat] })
           : undefined;
@@ -662,12 +624,15 @@ export function SetupScreen({
     const hidingMinutes = parseMinutes(draft.hidingMinutes);
     const gameSummary = (
         <>
-            {problems.some(({ fieldId }) => fieldId === "setup-date")
-                ? "Check game date"
-                : gameDate.format(new Date(draft.date + "T12:00Z"))}
-            {days.length > 1 &&
-                ` + ${days.length - 1} more ${days.length === 2 ? "day" : "days"}`}
-            {hidingMinutes !== null && ` · ${hidingMinutes} min to hide`}
+            <span>
+                {problems.some(({ fieldId }) => fieldId === "setup-date")
+                    ? "Check game date"
+                    : gameDate.format(new Date(draft.date + "T12:00Z"))}
+                {days.length > 1 &&
+                    ` + ${days.length - 1} more ${days.length === 2 ? "day" : "days"}`}
+                {hidingMinutes !== null && " · "}
+            </span>
+            {hidingMinutes !== null && `${hidingMinutes} min to hide`}
         </>
     );
 
@@ -680,61 +645,80 @@ export function SetupScreen({
                 data-inspecting={inspected ? "" : undefined}
                 inert={serviceFrom !== null}
             >
-                <header className="setup-top">
-                    <div className="setup-title">
-                        {onGames ? (
-                            <button
-                                type="button"
-                                className="secondary games-back"
-                                onClick={onGames}
-                            >
-                                <ChevronLeft aria-hidden size={20} />
-                                <span className="sr-only">Games</span>
-                            </button>
-                        ) : (
-                            <img
-                                src="/live/icon.svg"
-                                alt=""
-                                width="40"
-                                height="40"
-                            />
-                        )}
-                        <div>
-                            <h1>Denver Hide &amp; Seek</h1>
-                            {editor || suggesting ? (
-                                <p className="num">{gameSummary}</p>
-                            ) : (
+                {editor ? (
+                    <BorderTools
+                        editor={editor}
+                        size={draft.size}
+                        target={drawing.target}
+                        area={editedRing ? (fit?.areaSqMi ?? null) : null}
+                        summary={gameSummary}
+                        onTool={(tool) => editBorder({ type: "tool", tool })}
+                        onFit={drawing.onFit}
+                        loading={drawing.roadsLoad.status === "loading"}
+                        heat={drawing.heat}
+                        onHeat={drawing.toggleHeat}
+                    />
+                ) : (
+                    <header className="setup-top">
+                        <div className="setup-title">
+                            {onGames ? (
                                 <button
                                     type="button"
-                                    className="setup-when num"
-                                    onClick={() => showField(NAME_DAYS)}
+                                    className="secondary games-back"
+                                    onClick={onGames}
                                 >
-                                    <span>
-                                        {gameSummary}
-                                        <Pencil aria-hidden size={12} />
-                                    </span>
-                                    <span className="sr-only">
-                                        Edit name and days
-                                    </span>
+                                    <ChevronLeft aria-hidden size={20} />
+                                    <span className="sr-only">Games</span>
                                 </button>
+                            ) : (
+                                <img
+                                    src="/live/icon.svg"
+                                    alt=""
+                                    width="40"
+                                    height="40"
+                                />
                             )}
+                            <div>
+                                <h1>Denver Hide &amp; Seek</h1>
+                                {suggesting ? (
+                                    <p className="num">{gameSummary}</p>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="setup-when num"
+                                        onClick={() => showField(NAME_DAYS)}
+                                    >
+                                        <span>
+                                            {gameSummary}
+                                            <Pencil aria-hidden size={12} />
+                                        </span>
+                                        <span className="sr-only">
+                                            Edit name and days
+                                        </span>
+                                    </button>
+                                )}
+                            </div>
                         </div>
-                    </div>
-                    <button
-                        type="button"
-                        className="secondary"
-                        onClick={onJoin}
-                    >
-                        <span>
-                            Join<span className="join-more"> game</span>
-                        </span>
-                    </button>
-                </header>
+                        <button
+                            type="button"
+                            className="secondary"
+                            onClick={onJoin}
+                        >
+                            <span>
+                                Join<span className="join-more"> game</span>
+                            </span>
+                        </button>
+                    </header>
+                )}
                 <main className="setup-body">
                     <div className="setup-map">
                         <GameMap
                             boundary={draft.border.ring}
-                            stops={day.stops}
+                            stops={
+                                heat?.status === "ready" && heat.value.length
+                                    ? []
+                                    : day.stops
+                            }
                             possibleIds={possibleIds}
                             excludedIds={excludedIds}
                             selectedId={inspected?.id}
@@ -745,15 +729,34 @@ export function SetupScreen({
                             onCloseLine={inspection.dismiss}
                             focusRequest={focusRequest}
                             editingBorder={editing}
+                            editRing={
+                                editor && editor.corners.length >= 3
+                                    ? traceBorder(editor.corners).ring
+                                    : undefined
+                            }
                             start={mapStart}
                             preview={previewing}
                         >
+                            {heat?.status === "ready" && (
+                                <HeatLayer stops={heat.value} />
+                            )}
+                            {editor?.tool === "freehand" ||
+                            editor?.tool === "radius" ? (
+                                <DrawStroke
+                                    tool={editor.tool}
+                                    target={drawing.target}
+                                    onStroke={drawing.onStroke}
+                                    onPoint={(at) =>
+                                        editBorder({ type: "append", at })
+                                    }
+                                />
+                            ) : null}
                             {editor ? (
                                 <BorderHandles
                                     editor={editor}
                                     dispatch={editBorder}
                                     onFinish={finishBorder}
-                                    mapRef={mapRef}
+                                    mapRef={drawing.mapRef}
                                 />
                             ) : null}
                         </GameMap>
@@ -770,17 +773,20 @@ export function SetupScreen({
                                 editor={editor}
                                 dispatch={editBorder}
                                 stats={editStats}
-                                snapTo={snapTo}
-                                roads={roadsLoad}
-                                onSnapTo={setSnapTo}
-                                onAddCenter={() => {
-                                    const center = mapRef.current?.getCenter();
-                                    if (center)
-                                        editBorder({
-                                            type: "append",
-                                            at: [center.lng, center.lat],
-                                        });
-                                }}
+                                heatKey={
+                                    drawing.heat && (
+                                        <BorderHeatKey
+                                            day={firstDay}
+                                            load={heat}
+                                        />
+                                    )
+                                }
+                                waitingForRoads={drawing.waitingForRoads}
+                                target={drawing.target}
+                                snapTo={drawing.snapTo}
+                                roads={drawing.roadsLoad}
+                                onSnapTo={drawing.setSnapTo}
+                                onAddCenter={drawing.onAddCenter}
                                 onReset={() =>
                                     editBorder({
                                         type: "reset",
@@ -1072,6 +1078,18 @@ export function SetupScreen({
                                             </button>
                                         </p>
                                     ) : null}
+                                    {tab === "border" && (
+                                        <button
+                                            type="button"
+                                            className="secondary"
+                                            id="border-service"
+                                            onClick={() =>
+                                                checkService("border-service")
+                                            }
+                                        >
+                                            Check service
+                                        </button>
+                                    )}
                                     <button
                                         ref={createButton}
                                         type="button"
@@ -1112,6 +1130,7 @@ export function SetupScreen({
                     stops={preview.stops}
                     start={preview.startStop}
                     hidingMinutes={hidingMinutes ?? 0}
+                    showHeat={serviceFrom === "border-service"}
                     onClose={closeService}
                 />
             ) : null}

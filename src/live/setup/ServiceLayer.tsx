@@ -4,6 +4,7 @@ import { useMap } from "react-leaflet";
 
 import type { Ring } from "@/live/board";
 import type { TransitLine } from "@/live/lines";
+import { type MAP_PANES, mapPane } from "@/live/map-panes";
 import type { LineService } from "@/live/setup/service";
 import {
     frequencyBand,
@@ -15,11 +16,6 @@ import {
 import { INK } from "@/live/stop-tiles";
 import type { TransitStop } from "@/live/transit";
 
-const PANES = {
-    "live-service-lines": 390,
-    "live-service-focus": 395,
-    "live-service-stops": 450,
-};
 const MUTED = "0.25";
 const LINE_WEIGHT = 4;
 const TAP_REACH = 18;
@@ -28,9 +24,8 @@ const DOUBLE_TAP_MS = 200;
 
 type Dot = { lat: number; lng: number; color: string };
 
-function canvasIn(map: L.Map, name: keyof typeof PANES): L.Canvas {
-    const pane = map.getPane(name) ?? map.createPane(name);
-    pane.style.zIndex = String(PANES[name]);
+function canvasIn(map: L.Map, name: keyof typeof MAP_PANES): L.Canvas {
+    const pane = mapPane(map, name);
     pane.style.pointerEvents = "none";
     return L.canvas({ pane: name, padding: 0.2 });
 }
