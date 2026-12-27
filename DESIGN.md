@@ -468,6 +468,8 @@ Each day's stops get a full-screen review with the **Preview** badge on the map.
 
 This read-only view opens from setup, from a suggestion preview, or from a day's review. The top bar shows the date, hours, and hiding time. The panel has three tabs. It opens on **Heatmap** from **Border** and on **Lines** elsewhere. Closing the view leaves the setup as it was.
 
+For a proposed or applied list, **Lines** and **Heatmap** show the day's hiding stops above the service data. The map key gives the count and identifies rail squares and bus circles. A selected line's frequency color surrounds each hiding stop it serves. A tap on a hiding stop in **Heatmap** picks that stop even when another stop shares its screen position. The list still includes all service stops inside the border. **Reach** uses its own colors.
+
 - **Lines.** Every RTD line with a pickup inside the border, most frequent first. A row shows the route code in a box outlined in its frequency color, the name, and the typical gap in bold. A color key stays in the panel head.
 - **One line.** Tap a row or a line on the map. The line turns ink, the others fade to 25% opacity, and dots color its stops by their less frequent direction. The panel groups the stops with the least frequent first. **All lines** or one tap on the map goes back.
 - **Heatmap.** A continuous red-to-green scale shows the best one-way pickup rate near each place, clipped to the border. The key covers one, two, four and six or more pickups an hour. Separate swatches mark a single pickup, no pickups and no nearby stop. Players can search stops by name, select one on the map or browse the groups by frequency.
