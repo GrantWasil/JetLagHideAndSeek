@@ -487,6 +487,14 @@ export function SuggestPanel({
 
     const change = (edit: Partial<SuggestForm>) => onForm({ ...form, ...edit });
 
+    function changeMethod(start: SuggestionMethod) {
+        if (start === "spaced") {
+            change({ start, startId: draft.startStopId ?? null });
+        } else {
+            change({ start });
+        }
+    }
+
     async function find() {
         if (!plan.ok) return onField(`suggest-${plan.field}`);
         const { routeIds, kept } = plan;
@@ -620,7 +628,7 @@ export function SuggestPanel({
                                             type="radio"
                                             name="suggest-from"
                                             checked={form.start === start}
-                                            onChange={() => change({ start })}
+                                            onChange={() => changeMethod(start)}
                                         />
                                         <span>{label}</span>
                                     </label>

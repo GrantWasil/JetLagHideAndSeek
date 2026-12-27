@@ -458,7 +458,7 @@ On **Game**, the host can plan from a meeting stop before choosing a border. The
 
 ### Suggest stops
 
-The panel opens on **Spaced Rail + Bus**, even when the game has a meeting star. It shows a stop limit and a route filter. The preview gives the stop count, explains where hiders must finish and offers **Check service** as an optional estimate. **Use as start** moves the star in the preview and keeps the spaced list. **Use these stops** applies both changes. **Cancel** keeps the previous meeting point. **Different starts** and **One start** bring back the trip details.
+The panel opens on **Spaced Rail + Bus**, even when the game has a meeting star. It shows a stop limit and a route filter. The preview gives the stop count, explains where hiders must finish and offers **Check service** as an optional estimate. **Use as start** moves the star in the preview and keeps the spaced list. **Use these stops** applies both changes. **Cancel** keeps the previous meeting point. **Different starts** and **One start** bring back the trip details. Switching back to **Spaced Rail + Bus** restores the game's meeting point and discards any trial start from the trip planner.
 
 ### Day review
 

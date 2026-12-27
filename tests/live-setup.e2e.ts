@@ -2246,6 +2246,24 @@ test("a start tapped while stops are being found replaces the search", async ({
     expect((await created(page))[0].startStopId).toBeUndefined();
 });
 
+test("switching to spacing discards a trial start from the trip planner", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await chooseStart(page, "Union Station", "Rail");
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, "One start").check();
+    await page.getByRole("button", { name: "Change starting stop" }).click();
+    await pickPlanStart(page, "Lakewood-Wadsworth Station");
+    await method(page, SPACED).check();
+    await expect(star(page, "Union Station")).toHaveCount(1);
+    await findStops(page);
+    await page.getByRole("button", { name: "Use these stops" }).click();
+    await page.getByRole("button", { name: "Create game" }).click();
+    expect((await created(page))[0].startStopId).toBe("33727");
+});
+
 test("canceling or undoing a spaced preview restores the original meeting star", async ({
     page,
     hasTouch,
