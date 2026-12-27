@@ -163,13 +163,17 @@ function boxOf(points: Position[]): Bounds {
     return [west, south, east, north];
 }
 
-function ringOf(points: Position[]): Ring {
+function chunksOf(points: Position[]): Chunk[] {
     const chunks: Chunk[] = [];
     for (let start = 0; start < points.length - 1; start += CHUNK_EDGES) {
         const slice = points.slice(start, start + CHUNK_EDGES + 1);
         chunks.push({ box: boxOf(slice), points: slice });
     }
-    return { box: boxOf(points), chunks };
+    return chunks;
+}
+
+function ringOf(points: Position[]): Ring {
+    return { box: boxOf(points), chunks: chunksOf(points) };
 }
 
 export function parseAreas(raw: unknown): AreaSet {
@@ -415,36 +419,72 @@ export type BorderLookup = (
     point: GeoPoint,
 ) => BorderDistance | null | undefined;
 
+type BorderTree = Chunk | { box: Bounds; left: BorderTree; right: BorderTree };
+
+function borderTree(chunks: Chunk[], axis = 0): BorderTree {
+    if (chunks.length === 1) return chunks[0];
+    const center = ({ box }: Chunk) => (box[axis] + box[axis + 2]) / 2;
+    chunks.sort((a, b) => center(a) - center(b));
+    const middle = Math.floor(chunks.length / 2);
+    const left = borderTree(chunks.slice(0, middle), 1 - axis);
+    const right = borderTree(chunks.slice(middle), 1 - axis);
+    const a = left.box;
+    const b = right.box;
+    return {
+        box: [
+            Math.min(a[0], b[0]),
+            Math.min(a[1], b[1]),
+            Math.max(a[2], b[2]),
+            Math.max(a[3], b[3]),
+        ],
+        left,
+        right,
+    };
+}
+
+function nearestBorderSquared(
+    tree: BorderTree,
+    frame: Frame,
+    best = Infinity,
+): number {
+    if ("points" in tree)
+        return Math.min(best, squaredMetersToPath(tree.points, frame));
+    const { left, right } = tree;
+    const leftBound = squaredMetersToBox(left.box, frame);
+    const rightBound = squaredMetersToBox(right.box, frame);
+    const leftFirst = leftBound <= rightBound;
+    if (Math.min(leftBound, rightBound) < best)
+        best = nearestBorderSquared(leftFirst ? left : right, frame, best);
+    if (Math.max(leftBound, rightBound) < best)
+        best = nearestBorderSquared(leftFirst ? right : left, frame, best);
+    return best;
+}
+
 export function bordersInPlay(set: AreaSet, boundary: Boundary): BorderLookup {
     const [west, south, east, north] = set.coverage;
     const covered = boundary.every(
         ([lng, lat]) =>
             lng >= west && lng <= east && lat >= south && lat <= north,
     );
-    const paths: Partial<Record<AreaLevel, Ring[]>> = {};
+    const trees: Partial<Record<AreaLevel, BorderTree | null>> = {};
     return (level, point) => {
         const frame = frameAt(point);
         const edge = metersToEdge(set.coverage, frame);
         if (!(edge >= frame.meters)) return undefined;
         const regions = level === "county" ? set.counties : set.places;
-        const lines = (paths[level] ??= regions.flatMap(({ coordinates }) =>
-            coordinates
-                .flat()
-                .flatMap((ring) => clipPath(ring, boundary).map(ringOf)),
-        ));
-        if (covered && regions.length && !lines.length) return null;
-        let squared = Infinity;
-        for (const line of lines) {
-            if (squaredMetersToBox(line.box, frame) >= squared) continue;
-            for (const chunk of line.chunks) {
-                if (squaredMetersToBox(chunk.box, frame) >= squared) continue;
-                squared = Math.min(
-                    squared,
-                    squaredMetersToPath(chunk.points, frame),
-                );
-            }
+        if (trees[level] === undefined) {
+            const chunks = regions.flatMap(({ coordinates }) =>
+                coordinates
+                    .flat()
+                    .flatMap((ring) =>
+                        clipPath(ring, boundary).flatMap(chunksOf),
+                    ),
+            );
+            trees[level] = chunks.length ? borderTree(chunks) : null;
         }
-        const nearest = Math.sqrt(squared);
+        const tree = trees[level];
+        if (!tree) return covered && regions.length ? null : undefined;
+        const nearest = Math.sqrt(nearestBorderSquared(tree, frame));
         if (
             !Number.isFinite(nearest) ||
             (!covered && nearest + 2 * frame.meters > edge)

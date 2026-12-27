@@ -337,6 +337,40 @@ describe("bordersInPlay", () => {
         ).toBeCloseTo(1, 3);
     });
 
+    it("finds the closest real segment across a clipped limit, a hole and a detached area", () => {
+        const nearest = bordersInPlay(
+            town,
+            box(-105.16, 39.985, -104.71, 40.08),
+        );
+        const lines = [
+            lineString([
+                [-105, 39.985],
+                [-105, 40.08],
+            ]),
+            lineString(box(-105.11, 39.99, -105.09, 40.01)),
+            lineString([
+                [-104.71, 39.99],
+                [-104.72, 39.99],
+                [-104.72, 40.01],
+                [-104.71, 40.01],
+            ]),
+        ];
+        for (const lng of [
+            -105.15, -105.1, -105.04, -105.001, -104.86, -104.75, -104.711,
+        ]) {
+            for (const lat of [39.986, 40, 40.011, 40.05]) {
+                const distances = lines.map((line) =>
+                    pointToLineDistance(point([lng, lat]), line, {
+                        units: "miles",
+                    }),
+                );
+                expect(
+                    nearest("municipality", { lng, lat })?.miles,
+                ).toBeCloseTo(Math.min(...distances), 2);
+            }
+        }
+    });
+
     it("counts a line crossing the board, including a stretch on the edge", () => {
         const at = { lat: 40.4, lng: -105.1 };
         for (const edge of [40.09, 40.1]) {
