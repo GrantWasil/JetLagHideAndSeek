@@ -239,14 +239,17 @@ function nearBox(box: Bounds, { point, latSlack, lngSlack }: Frame): boolean {
     );
 }
 
-function metersToBox(box: Bounds, { point, lngMeters }: Frame): number {
-    return Math.hypot(
-        Math.max(box[0] - point.lng, 0, point.lng - box[2]) * lngMeters,
-        Math.max(box[1] - point.lat, 0, point.lat - box[3]) * METERS_PER_DEGREE,
-    );
+function squaredMetersToBox(box: Bounds, { point, lngMeters }: Frame): number {
+    const dx = Math.max(box[0] - point.lng, 0, point.lng - box[2]) * lngMeters;
+    const dy =
+        Math.max(box[1] - point.lat, 0, point.lat - box[3]) * METERS_PER_DEGREE;
+    return dx * dx + dy * dy;
 }
 
-function metersToPath(points: Position[], { point, lngMeters }: Frame): number {
+function squaredMetersToPath(
+    points: Position[],
+    { point, lngMeters }: Frame,
+): number {
     let nearest = Infinity;
     let ax = (points[0][0] - point.lng) * lngMeters;
     let ay = (points[0][1] - point.lat) * METERS_PER_DEGREE;
@@ -260,7 +263,9 @@ function metersToPath(points: Position[], { point, lngMeters }: Frame): number {
             length === 0
                 ? 0
                 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length));
-        nearest = Math.min(nearest, Math.hypot(ax + t * dx, ay + t * dy));
+        const x = ax + t * dx;
+        const y = ay + t * dy;
+        nearest = Math.min(nearest, x * x + y * y);
         ax = bx;
         ay = by;
     }
@@ -271,7 +276,7 @@ function nearRing(ring: Ring, frame: Frame): boolean {
     return ring.chunks.some(
         (chunk) =>
             nearBox(chunk.box, frame) &&
-            metersToPath(chunk.points, frame) <= frame.meters,
+            squaredMetersToPath(chunk.points, frame) <= frame.meters ** 2,
     );
 }
 
@@ -428,14 +433,18 @@ export function bordersInPlay(set: AreaSet, boundary: Boundary): BorderLookup {
                 .flatMap((ring) => clipPath(ring, boundary).map(ringOf)),
         ));
         if (covered && regions.length && !lines.length) return null;
-        let nearest = Infinity;
+        let squared = Infinity;
         for (const line of lines) {
-            if (metersToBox(line.box, frame) >= nearest) continue;
+            if (squaredMetersToBox(line.box, frame) >= squared) continue;
             for (const chunk of line.chunks) {
-                if (metersToBox(chunk.box, frame) >= nearest) continue;
-                nearest = Math.min(nearest, metersToPath(chunk.points, frame));
+                if (squaredMetersToBox(chunk.box, frame) >= squared) continue;
+                squared = Math.min(
+                    squared,
+                    squaredMetersToPath(chunk.points, frame),
+                );
             }
         }
+        const nearest = Math.sqrt(squared);
         if (
             !Number.isFinite(nearest) ||
             (!covered && nearest + 2 * frame.meters > edge)
