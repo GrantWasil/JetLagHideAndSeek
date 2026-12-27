@@ -1639,3 +1639,38 @@ test("a randomized question loads the only unused replacement and releases the o
         page.getByText("0.5 mi · Draw 2, keep 1", { exact: true }),
     ).toBeVisible();
 });
+
+for (const team of ["a", "b"] as const) {
+    test(`Team ${team} can check shared Denver rules, settings and optional rules without leaving the game`, async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await open(page, team);
+        if (team === "b") {
+            await act(page, "a", { type: "start" });
+            await act(page, "a", { type: "lock", stationId: UNION.id });
+            await advance(page, HIDING_MS + 1000);
+        }
+        await tab(page, "Game");
+        const trigger = page.getByRole("button", { name: "Read the rules" });
+        await trigger.click();
+        const rules = page.getByRole("dialog", { name: "Rules" });
+        for (const [section, heading] of [
+            ["Official", "Official rules"],
+            ["Denver", "Denver changes"],
+            ["House", "House rules"],
+        ]) {
+            await rules
+                .getByRole("button", { name: section, exact: true })
+                .click();
+            await expect(
+                rules.getByRole("heading", { name: heading, exact: true }),
+            ).toBeInViewport();
+        }
+        await expect(rules).toContainText("0.25 mi");
+        await expect(rules).toContainText("30 min");
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+        expect(await sent(page)).toEqual([]);
+    });
+}

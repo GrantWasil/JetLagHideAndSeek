@@ -1205,6 +1205,103 @@
     padding-left: 20px;
 }
 
+.rules-sheet {
+    height: min(46rem, 88dvh);
+}
+
+.rules-nav {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+}
+
+.rules-nav .play-chip {
+    padding: 0 3px;
+    font-size: 0.875rem;
+    border-radius: var(--radius);
+}
+
+.rules-body {
+    display: grid;
+    align-content: start;
+    gap: 28px;
+    min-height: 0;
+    padding: 16px 20px 24px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.rules-section {
+    display: grid;
+    gap: 10px;
+}
+
+.rules-section h3 {
+    font-size: 1.125rem;
+    line-height: 1.3;
+    scroll-margin-top: 12px;
+}
+
+.rules-section h3:focus {
+    outline: none;
+}
+
+.rules-section h4 {
+    margin: 8px 0 0;
+    font-size: 1rem;
+    line-height: 1.3;
+}
+
+.rules-settings {
+    display: grid;
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+.rules-settings div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+}
+
+.rules-settings div + div {
+    border-top: 1px solid var(--line);
+}
+
+.rules-settings dt {
+    flex: none;
+}
+
+.rules-settings dd {
+    display: grid;
+    margin: 0;
+    text-align: right;
+}
+
+.rules-settings span {
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.rules-settings [data-changed] {
+    color: var(--warning);
+}
+
+@media (max-height: 450px) {
+    .rules-body {
+        overflow-y: visible;
+    }
+
+    .rules-section h3 {
+        scroll-margin-top: 88px;
+    }
+}
+
 .play-routes {
     display: grid;
     gap: 6px;
