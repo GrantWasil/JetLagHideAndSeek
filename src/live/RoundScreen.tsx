@@ -34,6 +34,14 @@ import {
     toQuestion,
     validOutcome,
 } from "@/live/play/draft";
+import {
+    currentExchanges,
+    narrowsMap,
+    openMove,
+    roundEvidence,
+    zoneMiles,
+} from "@/live/play/evidence";
+import type { MapAnswers } from "@/live/play/EvidenceList";
 import { HidePicker } from "@/live/play/HidePicker";
 import { HistoryTab, type Shown } from "@/live/play/HistoryTab";
 import { useAnalysis, useLocate, usePhotoDraft } from "@/live/play/hooks";
@@ -52,7 +60,6 @@ import {
     answerNote,
     answerText,
     atlasOf,
-    confirmedEvidence,
     describe,
     focusOf,
     NO_SHAPES,
@@ -70,7 +77,7 @@ import { ReplyPhoto } from "@/live/play/ReplyPhoto";
 import { SeekersDay, StartDay } from "@/live/play/StartDay";
 import {
     formatCount,
-    formatMiles,
+    formatRadius,
     nearestStop,
     stopMeta,
 } from "@/live/play/stops";
@@ -82,7 +89,9 @@ import {
 } from "@/live/play/teams";
 import { TopBar } from "@/live/play/TopBar";
 import { useDaySettings } from "@/live/play/useDaySettings";
+import { useIgnored } from "@/live/play/useIgnored";
 import { type Tab, useKept } from "@/live/play/useKept";
+import { MovingNote, SmallZoneNote, ZoneTools } from "@/live/play/ZoneTools";
 import {
     type CommandType,
     MAX_QUESTIONS_PER_ROUND,
@@ -149,21 +158,38 @@ function Round({
     onTeam,
     onGames,
     loadPhoto,
+    storageKey,
 }: RoundScreenProps & {
     blocked: string | null;
     kept: ReturnType<typeof useKept>;
     dayActions: DayActions;
 }) {
-    const { analysis, areas, status: placesStatus, retry } = useAnalysis(board);
+    const { hidingMinutes, radiusMiles: fullMiles } = board.setup;
+    const radiusMiles = zoneMiles(view, fullMiles);
+    const {
+        analysis: fullAnalysis,
+        areas,
+        status: placesStatus,
+        retry,
+    } = useAnalysis(board);
+    const analysis = useMemo(
+        () => fullAnalysis.withZone(radiusMiles),
+        [fullAnalysis, radiusMiles],
+    );
     const atlas = useMemo(() => atlasOf(board, areas), [board, areas]);
     const routes = atlas.routeById;
-    const { radiusMiles, hidingMinutes } = board.setup;
     const hider = view.role === "hider";
     const lock = view.role === "hider" ? view.lock : undefined;
     const hiders = teamName(view.hidingTeam);
     const seekers = teamName(otherTeam(view.hidingTeam));
     const pending = pendingExchange(view);
-    const answered = lastAnswered(view);
+    const move = openMove(view);
+    const leftStationId =
+        view.role === "hider" ? view.leftStationId : undefined;
+    const current = useMemo(() => currentExchanges(view), [view]);
+    const recent = lastAnswered(view);
+    const answered = recent && current.includes(recent) ? recent : undefined;
+    const { ignored, toggle } = useIgnored(storageKey, view.roundNumber);
     const late =
         view.phase === "hiding" &&
         view.deadline !== undefined &&
@@ -216,9 +242,16 @@ function Round({
             fresh.kind === "answered" &&
             draft.seq === fresh.seq &&
             (draft.touched || hasPhoto);
+        const moved =
+            before.roundNumber === view.roundNumber &&
+            before.moves?.length !== view.moves?.length;
+        if (moved) {
+            dispatchPlan({ type: "moved" });
+            setCandidateId(undefined);
+        }
         const lostTrials =
             trialCount.current > 0 &&
-            before.plan?.current.key !== view.plan?.current.key;
+            (moved || before.plan?.current.key !== view.plan?.current.key);
         setLatest({
             ...fresh,
             cleared: lostAnswer ? "answer" : lostTrials ? "trials" : undefined,
@@ -229,9 +262,24 @@ function Round({
     }, [trialCount, plan.trials]);
 
     const confirmed = useMemo(
-        () => confirmedEvidence(view.exchanges),
-        [view.exchanges],
+        () => roundEvidence(view, fullMiles, hider ? undefined : ignored),
+        [view, fullMiles, hider, ignored],
     );
+    const mapAnswers = useMemo<MapAnswers | undefined>(
+        () =>
+            hider
+                ? undefined
+                : {
+                      list: current.filter((item) =>
+                          narrowsMap(item, analysis),
+                      ),
+                      ignored,
+                      toggle,
+                  },
+        [hider, current, analysis, ignored, toggle],
+    );
+    const ignoredCount =
+        mapAnswers?.list.filter(({ seq }) => ignored.has(seq)).length ?? 0;
     const confirmedIds = useMemo(
         () => analysis.possibleIds(confirmed),
         [analysis, confirmed],
@@ -362,7 +410,11 @@ function Round({
             : base;
     }, [mapQuestion, atlas, tab, plan.confirmedOnly, plan.draft, showYou, fix]);
 
-    const picking = hider && view.phase === "hiding" && !lock && tab === "play";
+    const picking =
+        hider &&
+        (view.phase === "hiding" || move !== undefined) &&
+        !lock &&
+        tab === "play";
     const zoneId = hider
         ? (lock?.stationId ?? (picking ? candidateId : undefined))
         : undefined;
@@ -458,11 +510,13 @@ function Round({
           ? "You can send questions once seeking starts."
           : view.phase === "finished"
             ? "This round is over."
-            : pending
-              ? `Wait for ${hiders} to answer question ${pending.seq}.`
-              : view.exchanges.length >= MAX_QUESTIONS_PER_ROUND
-                ? "You've asked the most questions allowed this round."
-                : blocked;
+            : move
+              ? `${hiders} is moving. You can ask again once they lock a new stop.`
+              : pending
+                ? `Wait for ${hiders} to answer question ${pending.seq}.`
+                : view.exchanges.length >= MAX_QUESTIONS_PER_ROUND
+                  ? "You've asked the most questions allowed this round."
+                  : blocked;
 
     async function ask(sent: Question) {
         const { text, hint } = describe(sent, atlas);
@@ -576,10 +630,12 @@ function Round({
                 { type: "lock", stationId: candidate.id },
                 {
                     title: `Hide at ${candidate.name}?`,
-                    detail: `Your zone becomes the ${formatMiles(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). You can't change it this round, and ${seekers} won't see which stop it is. ${late ? "Seeking starts as soon as you lock." : "Seeking starts when the countdown ends."}`,
+                    detail: move
+                        ? `Your new zone is the ${formatRadius(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). ${seekers} won't see which stop it is. Seeking starts again as soon as you lock, so wait until the time on your Move card is up.`
+                        : `Your zone becomes the ${formatRadius(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). You can't change it unless you play Move, and ${seekers} won't see which stop it is. ${late ? "Seeking starts as soon as you lock." : "Seeking starts when the countdown ends."}`,
                     confirm: "I'm here",
                 },
-                { own: { kind: "locked" } },
+                { own: { kind: move ? "moved" : "locked" } },
             );
         },
         answer: () => void sendAnswer(),
@@ -612,6 +668,30 @@ function Round({
             setPanelPreference(undefined);
         },
     };
+
+    const startMove = () =>
+        void run(
+            { type: "move" },
+            {
+                title: "Play Move?",
+                detail: `Your lock on ${lockStop?.name ?? "this stop"} ends and you choose a new stop. ${seekers} can't ask questions until you lock it, and earlier answers stop counting on both teams' maps. You can't undo this. The app never shows ${seekers} your old stop, so tell them yourself. Don't play Move in the endgame.`,
+                confirm: "Start moving",
+            },
+            { own: { kind: "moving" } },
+        );
+    const resizeZone = (miles: number) =>
+        void run(
+            { type: "resize-zone", radiusMiles: miles },
+            {
+                title: `Make your zone ${formatRadius(miles)}?`,
+                detail:
+                    miles < radiusMiles
+                        ? `Your zone becomes the ${formatRadius(miles)} circle around ${lockStop?.name ?? "your stop"}. You must already be inside it. ${seekers} will see the new size, but not your stop. Answers to earlier questions keep the size they had.`
+                        : `This takes back the smaller zone. ${seekers} will see the new size, but not your stop.`,
+                confirm: "Change zone",
+            },
+            { own: { kind: "zone" } },
+        );
 
     const openNotice = (notice: RoundNotice) => {
         setLatest(null);
@@ -716,6 +796,9 @@ function Round({
                                         {confirmed.length === 1
                                             ? "answer"
                                             : "answers"}
+                                        {ignoredCount > 0
+                                            ? `, ${ignoredCount} ignored`
+                                            : ""}
                                     </span>
                                 )}
                             </p>
@@ -875,7 +958,48 @@ function Round({
                                     )
                                 }
                                 answerProblem={answerProblem}
+                                lockProblem={
+                                    candidate && candidate.id === leftStationId
+                                        ? "Move needs a new stop. Choose a different one."
+                                        : null
+                                }
                                 actions={actions}
+                                movingNote={
+                                    move && (
+                                        <MovingNote
+                                            move={move}
+                                            hiders={hiders}
+                                            seekers={seekers}
+                                            hider={hider}
+                                            leftStop={
+                                                leftStationId
+                                                    ? atlas.stopById.get(
+                                                          leftStationId,
+                                                      )
+                                                    : undefined
+                                            }
+                                        />
+                                    )
+                                }
+                                zoneTools={
+                                    hider ? (
+                                        <ZoneTools
+                                            key={radiusMiles}
+                                            radiusMiles={radiusMiles}
+                                            fullMiles={fullMiles}
+                                            blocked={blocked}
+                                            pendingSeq={pendingSeq}
+                                            running={running}
+                                            onMove={startMove}
+                                            onResize={resizeZone}
+                                        />
+                                    ) : radiusMiles < fullMiles ? (
+                                        <SmallZoneNote
+                                            radiusMiles={radiusMiles}
+                                            hiders={hiders}
+                                        />
+                                    ) : null
+                                }
                                 lobbyDay={lobbyDay}
                                 hidePicker={
                                     <HidePicker
@@ -953,6 +1077,7 @@ function Round({
                                 seeker={!hider}
                                 sendBlocked={askBlocked}
                                 sending={running === "ask"}
+                                answers={mapAnswers}
                                 onSend={(sent) => void ask(sent)}
                                 onLocate={(target) =>
                                     void locateForPlan(target)
@@ -963,6 +1088,8 @@ function Round({
                                 roundNumber={view.roundNumber}
                                 hidingTeam={view.hidingTeam}
                                 exchanges={view.exchanges}
+                                moves={view.moves}
+                                answers={mapAnswers}
                                 history={view.history}
                                 atlas={atlas}
                                 photoIds={photoSet}

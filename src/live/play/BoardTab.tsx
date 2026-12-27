@@ -163,7 +163,10 @@ export function BoardTab({
                         Either team taps Found when the seekers reach the
                         hiders. The time runs from the start of seeking.
                     </li>
-                    <li>Handle curses by text.</li>
+                    <li>
+                        Hiders can play Move or change their zone size on Play.
+                        Handle other curses by text.
+                    </li>
                 </ul>
             </section>
             <section className="play-section" aria-labelledby="stops-title">

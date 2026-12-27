@@ -10,13 +10,21 @@ The new game has five kinds of state with different audiences.
 | Border, enabled routes, excluded stops, timer, radius, meeting stop and suggestion settings | Frozen by the server at creation              | Both teams                                                                   |
 | Planned dates, their hours and their stops                                                  | One Durable Object per game                   | Both teams. Either team can edit them                                        |
 | Round, questions, replies, catch time and swaps                                             | One Durable Object per game                   | Both teams see confirmed events. Only current hiders receive the locked stop |
-| Trial questions, assumed answers and a local position used to suggest a reply               | Each phone                                    | Nobody else unless a player sends a question or reply                        |
+| Trial questions, assumed answers, ignored answers and a position used to suggest a reply    | Each phone                                    | Nobody else unless a player sends a question or reply                        |
 
 Team A hides first. Each team has a separate invite. Switching roles changes the round, so the same invites keep working. Anyone holding a team link can act for that team, and a link cannot be replaced or revoked. Display names help teammates recognize each other. They cannot verify who received the invitation.
 
 The server uses its own clock. Seeking can begin when the hiding period ends and the hiders have locked a stop. An early lock advances the hiders' revision while the seekers' revision stays unchanged. A phone checks the phase as well as the revision because reaching the deadline can change the phase without another command. If a lock comes after the deadline, seeking starts at the lock instead. The timer measures unadjusted seeking time. A catch closes the round, including any unanswered question.
 
 Every confirmed action carries a unique ID and the revision the player reviewed. If two teammates confirm at once, one change succeeds and the other sees the updated game. An explicit retry after a lost response uses the same ID and payload. It returns the current view for that team, including after a role swap. A client sends settings and reviewed stop IDs, and the server builds the board from its own copy of the schedule. No client can pick its own role or answer on behalf of the other team.
+
+## Moves, zone size and doubted answers
+
+A Move card gives the hiders a new zone in the middle of a round. A `move` command removes the lock and opens an entry in the round's public `moves` list. The next `lock` closes it. Each entry has a start time, an end time and the last question asked before the move. It never names a stop. The stop being left goes only to the hiders, and only until they lock a different one. Until then the server refuses questions and catches. The phase stays `seeking` and `seekingStartedAt` keeps its first value, so a timer can subtract the moves. The hiders play the card, tell the seekers their old stop and watch its time limit themselves.
+
+Tiny Home shrinks the zone. Both teams see `zoneSizes`, which gives each radius and the last question asked before it. A phone tests every answer against the radius from when its question was asked. Using the smaller radius for an earlier answer could rule out the real stop. Entering a larger radius takes back the smaller ones, up to the game's own radius. A move also returns the zone to that radius. That is the safe choice if the teams disagree about whether the card carries over.
+
+Seekers can leave an answer off their own map, because some cards let hiders mislead them. That choice stays in the phone's storage for the round. The server and teammates never receive it.
 
 ## Planned dates
 

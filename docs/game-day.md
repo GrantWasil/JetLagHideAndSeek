@@ -139,6 +139,8 @@ Both teams get the same map, stops, start and timing. You can [change the days](
 - **Plan.** Try answers privately. **Save trial** combines them. **Show confirmed map** hides them. Zones can straddle a dividing line and count toward both answers. After several trials, check overlapping zones carefully. If the hiders start on a different day from the one on your map, the map changes and your trials clear.
 - **Ask.** In **Plan**, [choose a question](#choose-a-question) and check the preview. A seeker confirms one question at a time.
 - **Answer.** Check or change a suggestion, add a note or attach a photo. Look for revealing signs and reflections. Confirm **Send answer**. Open the latest photo on **Play** and earlier ones in **History**. Use your physical game for costs and bonuses. Keep curses in texts.
+- **Doubt an answer?** Some cards let hiders mislead you. In **Plan** or **History**, seekers can clear **Use on my map** beside an answer. The zones it ruled out come back on that phone only. Check the box to use the answer again. Nobody else sees your choice, not even your teammates.
+- **Move or shrink the zone.** See [cards that change the zone](#cards-that-change-the-zone).
 - **Finish.** When the seekers reach the hiders, anyone on either team can tap **Found** and confirm. The time runs from the start of seeking until the server receives the catch. **Swap roles** keeps both links, previous results and the star. Return to the star for the next round, or agree on a closer station. The star won't move. The new hiders can pick any planned day.
 
 ### Choose a question
@@ -154,6 +156,22 @@ Denver skips the state level. The **1st division** is the county. The **2nd divi
 Use **Matching** to ask whether you share a division. Golden and Lakewood share Jefferson County but are different cities. Use **Measuring** to compare distances to the nearest county line or municipal boundary. Both border questions are manual. Denver leaves the 3rd and 4th divisions undefined.
 
 Check the pins and wording before you tap **Send question**. If a one-mile Tentacles question finds more than 12 places, use the manual prompt to include them all. Check your physical question sheet for any extra instructions.
+
+### Cards that change the zone
+
+Hiders open **Cards that change your zone** on **Play** during seeking. The app doesn't check your hand, costs or time limits. Follow the text on your card.
+
+**Move**
+
+1. Answer any waiting question, then tap **Play Move** and confirm. You can't undo it.
+2. Tell the seekers which stop you left. The app never shows it to them. Seekers stay where they are and can't ask questions.
+3. Travel to a different listed stop. When you're there and the time on your card is up, tap **I'm here**. Seeking starts again at once.
+
+Every stop is possible again after a move. Earlier questions stay in **History** but no longer change the map, and saved trials clear. A move also puts the zone back to full size.
+
+**Tiny Home**
+
+Enter the radius from your card under **Zone radius** and tap **Change zone**. Half of 0.25 mi is 0.125 mi. The [expansion rules](https://rules.jetlagthegame.com/expansion/) require you to be inside the smaller zone already. Seekers see the new size, but not your stop. Earlier answers keep the size they had, so the map won't rule out your stop by mistake. If you typed the wrong size, enter the right one. You can go back up to the full size.
 
 ### Change the days
 

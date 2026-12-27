@@ -358,6 +358,8 @@ describe("sendPush", () => {
     test.each([
         ["answer", "Answer received"],
         ["hiding-over", "Hiding time is up"],
+        ["move", "The hiders are moving"],
+        ["move-over", "Seeking is back on"],
     ] as const)("payload for %s is only its title", async (notice, title) => {
         const config = await syntheticConfig();
         const device = await syntheticDevice(MOZILLA);

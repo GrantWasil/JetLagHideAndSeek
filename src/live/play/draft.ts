@@ -609,7 +609,8 @@ export type PlanAction =
     | { type: "reopen"; id: number; atlas: Atlas }
     | { type: "fresh"; board: Board }
     | { type: "confirmedOnly"; on: boolean }
-    | { type: "sent"; question: Question };
+    | { type: "sent"; question: Question }
+    | { type: "moved" };
 
 export function initialPlan(board: Board): Plan {
     return {
@@ -699,6 +700,8 @@ export function reducePlan(plan: Plan, action: PlanAction): Plan {
         }
         case "confirmedOnly":
             return { ...plan, confirmedOnly: action.on };
+        case "moved":
+            return { ...plan, outcome: null, trials: [], confirmedOnly: false };
         case "sent":
             return {
                 ...plan,

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { setupSchema } from "./board";
+import { MAX_RADIUS_MILES, setupSchema } from "./board";
 import { publicNameSchema } from "./directory";
 import { dayInputSchema, dayKeySchema, gamePlanSchema } from "./plan";
 
@@ -297,6 +297,14 @@ export const commandSchema = z.discriminatedUnion("type", [
             answer: answerSchema,
         })
         .strict(),
+    z.object({ ...envelope, type: z.literal("move") }).strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("resize-zone"),
+            radiusMiles: z.number().finite().positive().max(MAX_RADIUS_MILES),
+        })
+        .strict(),
     z.object({ ...envelope, type: z.literal("finish") }).strict(),
     z.object({ ...envelope, type: z.literal("swap") }).strict(),
     z
@@ -351,6 +359,25 @@ export const exchangeRecordSchema = z
     })
     .strict();
 
+/** Both teams see a move, so it never names a stop. It is open until `endedAt`. */
+export const moveRecordSchema = z
+    .object({
+        startedAt: timestampSchema,
+        endedAt: timestampSchema.optional(),
+        /** Questions up to this one asked about the zone the hiders left. */
+        lastSeq: count,
+    })
+    .strict();
+
+/** Questions after `lastSeq` ask about a zone of this size. */
+export const zoneSizeSchema = z
+    .object({
+        radiusMiles: z.number().finite().positive().max(MAX_RADIUS_MILES),
+        changedAt: timestampSchema,
+        lastSeq: count,
+    })
+    .strict();
+
 export const finishedRoundSchema = z
     .object({
         roundNumber: count.min(1),
@@ -360,12 +387,15 @@ export const finishedRoundSchema = z
         seekingStartedAt: timestampSchema,
         finishedAt: timestampSchema,
         exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
+        moves: z.array(moveRecordSchema).optional(),
     })
     .strict();
 
 export type LockRecord = z.infer<typeof lockRecordSchema>;
 export type ReplyRecord = z.infer<typeof replyRecordSchema>;
 export type ExchangeRecord = z.infer<typeof exchangeRecordSchema>;
+export type MoveRecord = z.infer<typeof moveRecordSchema>;
+export type ZoneSize = z.infer<typeof zoneSizeSchema>;
 export type FinishedRound = z.infer<typeof finishedRoundSchema>;
 
 const viewShape = {
@@ -380,6 +410,8 @@ const viewShape = {
     seekingStartedAt: timestampSchema.optional(),
     finishedAt: timestampSchema.optional(),
     exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
+    moves: z.array(moveRecordSchema).optional(),
+    zoneSizes: z.array(zoneSizeSchema).optional(),
     history: z.array(finishedRoundSchema),
     publicName: publicNameSchema.optional(),
     plan: gamePlanSchema.optional(),
@@ -391,6 +423,7 @@ export const hiderViewSchema = z
         ...viewShape,
         role: z.literal("hider"),
         lock: lockRecordSchema.optional(),
+        leftStationId: stationIdSchema.optional(),
     })
     .strict();
 

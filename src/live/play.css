@@ -1146,6 +1146,20 @@
     box-shadow: 0 0 0 1px var(--ink);
 }
 
+.play-move {
+    display: grid;
+    gap: 2px;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    background: var(--paper);
+}
+
+.play-zone-tools {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+}
+
 .play-round {
     border: 1px solid var(--line);
     border-radius: var(--radius);

@@ -30,6 +30,7 @@ import {
     type PlanAction,
     type Target,
 } from "./draft";
+import { EvidenceList, type MapAnswers } from "./EvidenceList";
 import { type DataStatus, formatAccuracy, type Locating } from "./hooks";
 import {
     type Atlas,
@@ -715,6 +716,7 @@ export function PlanTab({
     seeker,
     sendBlocked,
     sending,
+    answers,
     onSend,
     onLocate,
 }: {
@@ -732,6 +734,7 @@ export function PlanTab({
     seeker: boolean;
     sendBlocked: string | null;
     sending: boolean;
+    answers: MapAnswers | undefined;
     onSend: (question: Question) => void;
     onLocate: (target: Target) => void;
 }) {
@@ -1013,6 +1016,9 @@ export function PlanTab({
                         </ul>
                     )}
                 </section>
+                {answers ? (
+                    <EvidenceList answers={answers} atlas={atlas} />
+                ) : null}
             </div>
             {seeker ? (
                 <footer className="play-foot">

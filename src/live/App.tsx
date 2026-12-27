@@ -748,6 +748,7 @@ function GameScreen(props: GameScreenProps) {
                     onTeam={onTeam}
                     onGames={onGames}
                     loadPhoto={loadPhoto}
+                    storageKey={`${invite.gameId}:${view.team}`}
                 />
             </div>
             <TeamPanel

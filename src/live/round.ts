@@ -18,15 +18,26 @@ import {
     finishedRoundSchema,
     lockRecordSchema,
     MAX_QUESTIONS_PER_ROUND,
+    moveRecordSchema,
     type Phase,
     type Role,
+    stationIdSchema,
     type TeamId,
     teamIdSchema,
     type TeamView,
     timestampSchema,
+    type ZoneSize,
+    zoneSizeSchema,
 } from "./protocol";
 
 const exchanges = z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND);
+
+const zoneHistory = {
+    /** Kept from the first move on, because each new lock has a later time. */
+    seekingStartedAt: timestampSchema.optional(),
+    moves: z.array(moveRecordSchema).optional(),
+    zoneSizes: z.array(zoneSizeSchema).optional(),
+};
 
 const roundSchema = z.discriminatedUnion("stage", [
     z.object({ stage: z.literal("lobby") }).strict(),
@@ -36,7 +47,10 @@ const roundSchema = z.discriminatedUnion("stage", [
             startedAt: timestampSchema,
             deadline: timestampSchema,
             lock: lockRecordSchema.optional(),
+            /** The stop the hiders are leaving. Only set during a move. */
+            leftStationId: stationIdSchema.optional(),
             exchanges,
+            ...zoneHistory,
         })
         .strict(),
     z
@@ -46,6 +60,7 @@ const roundSchema = z.discriminatedUnion("stage", [
             deadline: timestampSchema,
             lock: lockRecordSchema,
             exchanges,
+            ...zoneHistory,
             finishedAt: timestampSchema,
         })
         .strict(),
@@ -73,6 +88,8 @@ type Round = GameState["round"];
 export type RoundRules = {
     hidingMinutes: number;
     eligibleStopIds: ReadonlySet<string>;
+    /** The game's full zone. Without it, nobody can resize a zone. */
+    radiusMiles?: number;
     dayBoard?: Board;
 };
 
@@ -82,6 +99,9 @@ export type Rejection =
     | "wrong-phase"
     | "ineligible-stop"
     | "already-locked"
+    | "same-stop"
+    | "moving"
+    | "zone-size"
     | "question-pending"
     | "question-limit"
     | "not-pending-question"
@@ -138,8 +158,23 @@ export function visibleRevision(state: GameState, team: TeamId): number {
 }
 
 function seekingStartedAt(round: Round): number | undefined {
-    if (round.stage === "lobby" || !round.lock) return undefined;
-    return Math.max(round.deadline, round.lock.lockedAt);
+    if (round.stage === "lobby") return undefined;
+    if (round.seekingStartedAt !== undefined) return round.seekingStartedAt;
+    return round.lock && Math.max(round.deadline, round.lock.lockedAt);
+}
+
+function isMoving(round: Round): boolean {
+    return round.stage === "active" && round.leftStationId !== undefined;
+}
+
+/** Raising the size takes back any smaller one, so a typo can't rule out the real stop. */
+function resizeZone(
+    sizes: readonly ZoneSize[],
+    fullMiles: number,
+    next: ZoneSize,
+): ZoneSize[] {
+    const kept = sizes.filter((size) => size.radiusMiles > next.radiusMiles);
+    return next.radiusMiles === fullMiles ? kept : [...kept, next];
 }
 
 export function phaseAt(state: GameState, now: number): Phase {
@@ -284,19 +319,86 @@ function transition(
             if (!rules.eligibleStopIds.has(command.stationId)) {
                 return "ineligible-stop";
             }
+            const { leftStationId, ...settled } = round;
+            if (command.stationId === leftStationId) return "same-stop";
             return {
                 next: {
                     ...keep,
                     round: {
-                        ...round,
+                        ...settled,
                         lock: {
                             stationId: command.stationId,
                             lockedAt: now,
                             ...(command.by && { lockedBy: command.by }),
                         },
+                        ...(round.moves && {
+                            moves: round.moves.map((move) => ({
+                                ...move,
+                                endedAt: move.endedAt ?? now,
+                            })),
+                        }),
                     },
                 },
                 isPublic: now >= round.deadline,
+            };
+        }
+        case "move": {
+            if (role !== "hider") return "wrong-role";
+            if (phase !== "seeking" || round.stage !== "active") {
+                return "wrong-phase";
+            }
+            if (!round.lock) return "moving";
+            const last = round.exchanges.at(-1);
+            if (last && !last.reply) return "question-pending";
+            return {
+                next: {
+                    ...keep,
+                    round: {
+                        ...round,
+                        lock: undefined,
+                        zoneSizes: undefined,
+                        leftStationId: round.lock.stationId,
+                        seekingStartedAt: seekingStartedAt(round),
+                        moves: [
+                            ...(round.moves ?? []),
+                            { startedAt: now, lastSeq: last?.seq ?? 0 },
+                        ],
+                    },
+                },
+                isPublic: true,
+            };
+        }
+        case "resize-zone": {
+            if (role !== "hider") return "wrong-role";
+            if (phase !== "seeking" || round.stage !== "active") {
+                return "wrong-phase";
+            }
+            if (isMoving(round)) return "moving";
+            const { radiusMiles: fullMiles } = rules;
+            const { radiusMiles } = command;
+            const { zoneSizes = [], ...rest } = round;
+            const current = zoneSizes.at(-1)?.radiusMiles ?? fullMiles;
+            if (
+                fullMiles === undefined ||
+                radiusMiles > fullMiles ||
+                radiusMiles === current
+            ) {
+                return "zone-size";
+            }
+            const sizes = resizeZone(zoneSizes, fullMiles, {
+                radiusMiles,
+                changedAt: now,
+                lastSeq: round.exchanges.length,
+            });
+            return {
+                next: {
+                    ...keep,
+                    round: {
+                        ...rest,
+                        ...(sizes.length > 0 && { zoneSizes: sizes }),
+                    },
+                },
+                isPublic: true,
             };
         }
         case "ask": {
@@ -304,6 +406,7 @@ function transition(
             if (phase !== "seeking" || round.stage !== "active") {
                 return "wrong-phase";
             }
+            if (isMoving(round)) return "moving";
             const last = round.exchanges.at(-1);
             if (last && !last.reply) return "question-pending";
             if (round.exchanges.length >= MAX_QUESTIONS_PER_ROUND) {
@@ -368,13 +471,10 @@ function transition(
             };
         }
         case "finish": {
-            if (
-                phase !== "seeking" ||
-                round.stage !== "active" ||
-                !round.lock
-            ) {
+            if (phase !== "seeking" || round.stage !== "active") {
                 return "wrong-phase";
             }
+            if (!round.lock) return "moving";
             return {
                 next: {
                     ...keep,
@@ -395,9 +495,12 @@ function transition(
                 hidingTeam: state.hidingTeam,
                 startedAt: round.startedAt,
                 deadline: round.deadline,
-                seekingStartedAt: Math.max(round.deadline, round.lock.lockedAt),
+                seekingStartedAt:
+                    seekingStartedAt(round) ??
+                    Math.max(round.deadline, round.lock.lockedAt),
                 finishedAt: round.finishedAt,
                 exchanges: round.exchanges,
+                ...(round.moves && { moves: round.moves }),
             };
             return {
                 next: {
@@ -495,6 +598,8 @@ export function projectView(
                   startedAt: round.startedAt,
                   deadline: round.deadline,
                   exchanges: round.exchanges,
+                  ...(round.moves && { moves: round.moves }),
+                  ...(round.zoneSizes && { zoneSizes: round.zoneSizes }),
               }),
         ...(phase === "seeking" || phase === "finished"
             ? { seekingStartedAt: seekingAt }
@@ -504,6 +609,9 @@ export function projectView(
         ...publicDetails(state),
     };
     if (roleOf(state, team) === "seeker") return { ...base, role: "seeker" };
+    if (round.stage === "active" && round.leftStationId !== undefined) {
+        return { ...base, role: "hider", leftStationId: round.leftStationId };
+    }
     return round.stage === "lobby" || !round.lock
         ? { ...base, role: "hider" }
         : { ...base, role: "hider", lock: round.lock };

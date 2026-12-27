@@ -405,6 +405,14 @@ export class Game extends DurableObject<Env> {
 
         if (command.type === "ask") {
             this.#notify(push, next.hidingTeam, "question");
+        } else if (command.type === "move") {
+            this.#notify(push, otherTeam(next.hidingTeam), "move");
+        } else if (
+            command.type === "lock" &&
+            state.round.stage === "active" &&
+            state.round.leftStationId
+        ) {
+            this.#notify(push, otherTeam(next.hidingTeam), "move-over");
         } else if (command.type === "answer") {
             this.#notify(push, otherTeam(next.hidingTeam), "answer");
         }
@@ -689,6 +697,7 @@ export class Game extends DurableObject<Env> {
                 key,
                 rules: {
                     hidingMinutes: board.setup.hidingMinutes,
+                    radiusMiles: board.setup.radiusMiles,
                     eligibleStopIds: new Set(
                         board.stops.map((stop) => stop.id),
                     ),
