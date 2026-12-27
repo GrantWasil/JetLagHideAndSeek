@@ -183,7 +183,7 @@ export function AnswerForm({
             </div>
             {cost &&
                 !overdue &&
-                !special &&
+                (!special || pick.type === "null") &&
                 (!unable || pick.photoUnavailable) && (
                     <p className="play-muted small">On-time answer · {cost}</p>
                 )}

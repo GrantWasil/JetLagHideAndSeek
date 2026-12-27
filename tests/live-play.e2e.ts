@@ -1628,6 +1628,15 @@ test("a legal null pays the repeated draw and leaves every stop possible", async
                 name: type === "null" ? /^Null answer/ : /^Veto /,
             })
             .check();
+        if (type === "null") {
+            await expect(
+                page.getByText(
+                    "On-time answer · Draw 3, keep 1 · 2 separate draws",
+                ),
+            ).toBeVisible();
+        } else {
+            await expect(page.getByText(/On-time answer/)).toHaveCount(0);
+        }
         await page.getByRole("button", { name: "Send answer" }).click();
         await confirm(page, /Send your answer to question/, "Send answer");
         expect((await sent(page)).at(-1)?.body).toMatchObject({
@@ -1804,6 +1813,40 @@ for (const team of ["a", "b"] as const) {
         expect(await sent(page)).toEqual([]);
     });
 }
+
+test("a card confirmation crossing the deadline leaves the original question open for an answer", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await act(page, "b", {
+        type: "ask",
+        question: { ...RADIUS_QUESTION, catalogId: "radar-choose" },
+    });
+    await page.getByText("Other outcomes and cards").click();
+    await page.getByRole("radio", { name: /^Veto/ }).check();
+    const send = page.getByRole("button", { name: "Send answer" });
+    await send.click();
+    await advance(page, 5 * 60_000 + 1);
+    await confirm(page, /Send your answer to question/, "Send answer");
+    await expect(
+        page.getByText("The card window closed. Choose an answer."),
+    ).toBeVisible();
+    await expect(send).toHaveAttribute("aria-disabled", "true");
+    const pending = await page.evaluate(
+        () => window.livePlay?.view("b").exchanges[0],
+    );
+    expect(pending?.reply).toBeUndefined();
+    await page.getByRole("radio", { name: /^Inside/ }).check();
+    await send.click();
+    await confirm(page, /Send your answer to question/, "Send answer");
+    await tab(page, "History");
+    await expect(page.locator(".play-exchange")).toContainText(
+        "Late reply · no draw",
+    );
+});
 
 test("an overdue null reply pauses the clock and earns no cards, even after a swap", async ({
     page,
