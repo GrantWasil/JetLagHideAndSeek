@@ -22,7 +22,7 @@ Phones derive every score from server timestamps with the functions in `src/live
 - **Active time** leaves out rests, moves and the overdue part of each answer. Where they overlap, the time comes out once. An answer is due in five minutes, or ten if the question asks for a photo. A rest also holds the reply window open.
 - **Final time** adds minutes and percentages to active time, and never goes below zero. Each percentage applies to active time alone, so percentages don't compound.
 
-Either team can start or end a rest while seeking. During a rest nobody can ask or answer, but a catch still ends the round and the rest. Either team can add a bonus or penalty, and undo one. An undone entry stays on the record with the team and time. These changes also work on past rounds, except while a team is hiding. A shared change at that point would show the seekers a gap in the revision left by an early lock.
+Either team can start or end a rest while seeking. During a rest nobody can ask or answer, but a catch still ends the round and the rest. Either team can add a bonus or penalty, and undo one. An undone entry stays on the record with the team and time. Score edits for all rounds wait during hiding and Move. A shared change at either point could show the seekers a gap in the revision left by an early lock.
 
 The `pauses` and `adjustments` fields are absent until someone uses them, so games without them keep their earlier format. A phone running an older version can't read a game that has them until it reloads.
 
@@ -34,13 +34,17 @@ An official question keeps its catalog ID alongside the submitted pins, choices 
 
 Each phone calculates the draw sequence from the earlier uses of the same ID in that round. A veto uses the question. A Randomize reply saves the selected replacement ID, so a retry returns the original choice. Only that replacement can be asked next. The unused original stays available. The [base power-ups](https://jqchong.github.io/jet-lag/docs/hiding/the_hider_deck/powerups) and [Vol. 1 Gilded Inquiry](https://rules.jetlagthegame.com/expansion/) have distinct effects on availability.
 
+The server checks response cards against the reply deadline, including time added for rests. Replaying an accepted command returns the same result even after the deadline. A late regular reply still closes the question. For an impossible catalog photo, hiders can confirm that the subject is absent or endgame travel rules block the photo. The reply stores that the exception applies without distinguishing the two reasons. Other inability replies leave the draw to the printed sheet.
+
 ## Moves, zone size and doubted answers
 
-A Move card gives the hiders a new zone in the middle of a round. A `move` command removes the lock and opens an entry in the round's public `moves` list. The next `lock` closes it. Each entry has a start time, a deadline from the card, an end time and the last question asked before the move. It never names a stop. The stop being left goes only to the hiders, and only until they lock a different one. The server refuses early locks and blocks questions, new rests and catches until the new lock. The phase stays `seeking` and `seekingStartedAt` keeps its first value, so the score subtracts the entire move once. Hiders enter the minutes printed on their card and tell seekers their old stop themselves.
+A Move starts only after any outstanding question or Randomize replacement has been answered. The hiders enter the printed minutes and tell the seekers the old stop themselves. The server removes the lock. Only the hiders see the stop they left, and only until they lock a different one. Each public entry in `moves` has a start time, deadline, last question number and eventually an end time.
+
+An early lock stays private. Seeking resumes at the later of the deadline and the new lock. Phones request an update at the deadline, and the Worker schedules an alarm to alert the seekers or remind hiders who still need to lock. If the alarm runs late, a read or command at the deadline sees the same resumed round. The phase stays `seeking` and `seekingStartedAt` keeps its first value. The score subtracts the entire move once. Questions, new rests, score edits, catches and zone changes wait until the move ends.
 
 Tiny Home shrinks the zone. Both teams see `zoneSizes`, which gives each radius and the last question asked before it. A phone tests every answer against the radius from when its question was asked. Using the smaller radius for an earlier answer could rule out the real stop. Entering a larger radius takes back the smaller ones, up to the game's own radius. A move also returns the zone to that radius. That is the safe choice if the teams disagree about whether the card carries over.
 
-Seekers can leave an answer off their own map, because some cards let hiders mislead them. That choice stays in the phone's storage for the round. The server and teammates never receive it.
+Seekers can leave an answer off their own map, because some cards let hiders mislead them. That choice stays in the phone's storage for the round. The server and teammates never receive it. A missing dataset leaves affected answers in History. The count, map and switches pick them up together when the data loads.
 
 ## Planned dates
 

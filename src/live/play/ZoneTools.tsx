@@ -13,36 +13,47 @@ export function MovingNote({
     hiders,
     seekers,
     hider,
+    locked,
     leftStop,
 }: {
     move: MoveRecord;
     hiders: string;
     seekers: string;
     hider: boolean;
+    locked: boolean;
     leftStop: BoardStop | undefined;
 }) {
     return (
         <section className="play-section" aria-labelledby="moving-title">
             <h2 id="moving-title">
-                {hider ? "You’re moving" : `${hiders} is moving`}
+                {locked
+                    ? "New stop locked"
+                    : hider
+                      ? "You’re moving"
+                      : `${hiders} is moving`}
             </h2>
-            {hider ? (
+            {locked ? (
+                <p>
+                    {seekers} can’t see your lock. Seeking and scoring resume
+                    automatically when the countdown ends.
+                </p>
+            ) : hider ? (
                 <p>
                     You left {leftStop?.name ?? "your old stop"}. Discard your
                     hand. Tell {seekers} that stop yourself. The app doesn’t
-                    show it to them. Lock a different stop once you arrive and
-                    the time on your card is up.
+                    show it to them. Lock a different stop when you arrive.
+                    Locking early won’t shorten the countdown.
                 </p>
             ) : (
                 <p>
-                    Stay where you are. You can’t ask questions until {hiders}{" "}
-                    locks a new stop. Earlier answers no longer apply, so every
-                    stop is possible again. {hiders} will tell you the stop they
-                    left.
+                    Stay where you are. Wait until the countdown ends and{" "}
+                    {hiders} locks a new stop. Earlier answers no longer apply,
+                    so every stop is possible again. {hiders} will tell you the
+                    stop they left.
                 </p>
             )}
             <p className="play-muted small num">
-                Started {clockTime(move.startedAt)} · lock from{" "}
+                Started {clockTime(move.startedAt)} · countdown ends{" "}
                 {clockTime(move.deadline)}
             </p>
         </section>

@@ -7,7 +7,6 @@ import { createBoard, starterSetup } from "@/live/board";
 import { initialPlan, reducePlan } from "@/live/play/draft";
 import {
     currentExchanges,
-    openMove,
     roundEvidence,
     zoneMiles,
 } from "@/live/play/evidence";
@@ -17,6 +16,7 @@ import {
     type Command,
     commandSchema,
     MAX_ZONE_CHANGES,
+    openMove,
     type Question,
     type TeamId,
     teamViewSchema,
@@ -27,8 +27,8 @@ import {
     type GameState,
     gameStateSchema,
     projectView,
+    resumeMove,
     type RoundRules,
-    visibleRevision,
 } from "@/live/round";
 import { scoredRound, scoreOf } from "@/live/scoring";
 import { parseCatalog } from "@/live/transit";
@@ -75,7 +75,7 @@ function attempt(state: GameState, team: TeamId, body: Body, now: number) {
         command: commandSchema.parse({
             ...body,
             id: `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`,
-            expectedRevision: visibleRevision(state, team),
+            expectedRevision: projectView(state, team, now).revision,
         }),
     });
 }
@@ -183,10 +183,54 @@ describe("moving to a new stop", () => {
             }).success,
         ).toBe(false);
     });
-    it("holds the score and locks for the full card time and until the new stop", () => {
+    it("keeps an early lock private, then resumes once at the deadline even if nobody polls", () => {
+        const movingGame = moving();
+        const due = T + 10 * MINUTE;
+        const game = run(movingGame, "a", lock(EVANS.id), T + 1);
+        expect(projectView(game, "b", due - 1)).toEqual(
+            projectView(movingGame, "b", due - 1),
+        );
+        expect(projectView(game, "a", due - 1)).toMatchObject({
+            lock: { stationId: EVANS.id },
+        });
+        expect(resumeMove(game, due - 1)).toBe(game);
+        for (const body of [
+            { type: "move", minutes: 1 },
+            { type: "finish" },
+            { type: "pause" },
+            resize(0.125),
+            {
+                type: "adjust",
+                roundNumber: 1,
+                amount: { unit: "minutes", value: 1 },
+                reason: "Extra",
+            },
+        ] as const)
+            expect(reason(game, "a", body, due - 1)).toBe("moving");
+        expect(
+            reason(game, "b", { type: "ask", question: radius(1) }, due - 1),
+        ).toBe("moving");
+        const resumed = resumeMove(game, due + MINUTE);
+        expect(resumeMove(resumed, due + 2 * MINUTE)).toBe(resumed);
+        for (const team of ["a", "b"] as const) {
+            const view = projectView(game, team, due + MINUTE);
+            expect(view.revision).toBeGreaterThan(
+                projectView(game, team, due - 1).revision,
+            );
+            expect(view.moves?.at(-1)?.endedAt).toBe(due);
+            expect(scoreOf(scoredRound(view)!, due + MINUTE)).toMatchObject({
+                active: T - SEEKING + MINUTE,
+                rest: 10 * MINUTE,
+            });
+        }
+        expect(projectView(resumed, "b", due)).not.toHaveProperty("lock");
+        expect(
+            reason(game, "b", { type: "ask", question: radius(1) }, due),
+        ).toBe("accepted");
+    });
+    it("holds the score when the new stop is locked after the full card time", () => {
         const game = moving();
         const due = T + 10 * MINUTE;
-        expect(reason(game, "a", lock(EVANS.id), due - 1)).toBe("move-time");
         expect(reason(game, "a", lock(EVANS.id), due)).toBe("accepted");
         expect(reason(game, "b", { type: "pause" }, due)).toBe("moving");
         const caught = T + 21 * MINUTE;

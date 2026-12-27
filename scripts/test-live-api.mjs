@@ -1108,6 +1108,250 @@ const sender =
     ({ gameId, tokens }, team, body) =>
         gameRoutes(call, gameId).send(tokens[team], { command: body });
 
+async function openCardGames(call) {
+    const games = { cards: newGame(), early: newGame(), late: newGame() };
+    const act = sender(call);
+    for (const game of Object.values(games)) {
+        const created = await call("POST", "/api/games", { body: game });
+        assert.equal(created.status, 201, created.text);
+        const { view } = snapshotOf(await act(game, "a", command("start", 0)));
+        snapshotOf(
+            await act(
+                game,
+                "a",
+                command("lock", view.revision, { stationId: eligible[0] }),
+            ),
+        );
+    }
+    return games;
+}
+
+async function cardSnapshot(call, game, team, query = "") {
+    const { at } = gameRoutes(call, game.gameId);
+    const result = await call("GET", at(query), { token: game.tokens[team] });
+    if (team === "b") {
+        assertNoStation(result, eligible[0]);
+        assertNoStation(result, eligible[1]);
+        assert.ok(!mentions(result.json, "leftStationId"));
+        assert.ok(!mentions(result.json, "moveReminderSent"));
+    }
+    return snapshotOf(result);
+}
+
+async function playCards(call, { cards, early, late }) {
+    const act = sender(call);
+    await check(
+        "photo exceptions must fit the question and cannot carry an attachment",
+        async () => {
+            const { view } = await cardSnapshot(call, cards, "b");
+            const asked = snapshotOf(
+                await act(
+                    cards,
+                    "b",
+                    command("ask", view.revision, {
+                        question: {
+                            kind: "manual",
+                            catalogId: "photo-tree",
+                            text: "A tree in your zone",
+                            requestPhoto: true,
+                        },
+                    }),
+                ),
+            ).view;
+            const answer = { type: "unable", photoUnavailable: true };
+            const reply = command("answer", asked.revision, {
+                questionSeq: 1,
+                answer,
+            });
+            const { send } = gameRoutes(call, cards.gameId);
+            assertError(
+                await send(cards.tokens.a, {
+                    command: reply,
+                    photo: JPEGS.baseline,
+                }),
+                400,
+            );
+            const done = snapshotOf(await act(cards, "a", reply)).view;
+            assert.deepEqual(done.exchanges[0].reply.answer, answer);
+            const pending = snapshotOf(
+                await act(
+                    cards,
+                    "b",
+                    command("ask", done.revision, {
+                        question: {
+                            kind: "radius",
+                            catalogId: "radar-1",
+                            center: { lat: 39.75, lng: -105 },
+                            miles: 1,
+                        },
+                    }),
+                ),
+            ).view;
+            assertError(
+                await act(
+                    cards,
+                    "a",
+                    command("answer", pending.revision, {
+                        questionSeq: 2,
+                        answer,
+                    }),
+                ),
+                409,
+            );
+        },
+    );
+    await check(
+        "only hiders can shrink a zone, retries apply once and Move resets the radius",
+        async () => {
+            const { view } = await cardSnapshot(call, early, "a");
+            const size = { radiusMiles: 0.125 };
+            const seeker = await cardSnapshot(call, early, "b");
+            assertError(
+                await act(
+                    early,
+                    "b",
+                    command("resize-zone", seeker.view.revision, size),
+                ),
+                409,
+            );
+            const shrink = command("resize-zone", view.revision, size);
+            const smaller = snapshotOf(await act(early, "a", shrink));
+            sameView(smaller, snapshotOf(await act(early, "a", shrink)));
+            assert.equal(
+                (await cardSnapshot(call, early, "b")).view.zoneSizes[0]
+                    .radiusMiles,
+                0.125,
+            );
+            const move = command("move", smaller.view.revision, { minutes: 1 });
+            const moved = snapshotOf(await act(early, "a", move));
+            sameView(moved, snapshotOf(await act(early, "a", move)));
+            assert.equal(moved.view.zoneSizes, undefined);
+            assert.equal(moved.view.moves.length, 1);
+            assert.equal(moved.view.leftStationId, eligible[0]);
+        },
+    );
+    await check(
+        "an early Move lock changes no seeker fields and cannot resume play early",
+        async () => {
+            const before = await cardSnapshot(call, early, "b");
+            const { revision } = before.view;
+            assertError(
+                await act(
+                    early,
+                    "a",
+                    command("lock", revision, { stationId: eligible[0] }),
+                ),
+                409,
+            );
+            const lock = command("lock", revision, { stationId: eligible[1] });
+            const locked = snapshotOf(await act(early, "a", lock));
+            assert.equal(locked.view.lock.stationId, eligible[1]);
+            assert.equal(locked.view.moves[0].endedAt, undefined);
+            sameView(before, await cardSnapshot(call, early, "b"));
+            assertError(
+                await act(early, "b", command("finish", revision)),
+                409,
+            );
+            assertError(
+                await act(early, "a", command("pause", locked.view.revision)),
+                409,
+            );
+            const lateHider = await cardSnapshot(call, late, "a");
+            snapshotOf(
+                await act(
+                    late,
+                    "a",
+                    command("move", lateHider.view.revision, { minutes: 1 }),
+                ),
+            );
+        },
+    );
+}
+
+// Rewind only the stopped Worker's fixtures so the next process sees missed deadlines.
+function ageCardGames(games) {
+    for (const game of Object.values(games)) {
+        editGame(game, (database, setAlarm) => {
+            const row = database.prepare("SELECT state FROM game").get();
+            const timestamps = new Set([
+                "startedAt",
+                "deadline",
+                "seekingStartedAt",
+                "lockedAt",
+                "askedAt",
+                "answeredAt",
+            ]);
+            const state = JSON.parse(row.state, (key, value) =>
+                timestamps.has(key) ? value - 6 * 60_000 : value,
+            );
+            database
+                .prepare("UPDATE game SET state = ?")
+                .run(JSON.stringify(state));
+            if (state.round.moves) setAlarm(Date.now() - 1000);
+        });
+    }
+}
+
+async function reopenCardGames(call, { cards, early, late }) {
+    const act = sender(call);
+    await check(
+        "an expired Veto, Gilded Inquiry or Randomize leaves the question open for a late answer",
+        async () => {
+            const before = await cardSnapshot(call, cards, "a");
+            const reply = (answer) =>
+                act(
+                    cards,
+                    "a",
+                    command("answer", before.view.revision, {
+                        questionSeq: 2,
+                        answer,
+                    }),
+                );
+            for (const type of ["veto", "remove", "randomize"]) {
+                const result = await reply({ type });
+                assertError(result, 409);
+                assert.match(result.json.error, /card window has closed/i);
+            }
+            sameView(before, await cardSnapshot(call, cards, "a"));
+            const after = snapshotOf(
+                await reply({ type: "code", code: "inside" }),
+            ).view;
+            assert.equal(after.exchanges[1].reply.answer.code, "inside");
+        },
+    );
+    await check(
+        "after restart an early lock resumes at the exact deadline and a late one waits for arrival",
+        async () => {
+            const { view } = await cardSnapshot(call, early, "b");
+            assert.equal(view.moves[0].endedAt, view.moves[0].deadline);
+            const caught = snapshotOf(
+                await act(early, "b", command("finish", view.revision)),
+            ).view;
+            assert.equal(caught.moves[0].endedAt, view.moves[0].deadline);
+            const waiting = await cardSnapshot(call, late, "b");
+            const { revision, moves } = waiting.view;
+            assert.equal(moves[0].endedAt, undefined);
+            assertError(await act(late, "b", command("finish", revision)), 409);
+            const locked = snapshotOf(
+                await act(
+                    late,
+                    "a",
+                    command("lock", revision, { stationId: eligible[1] }),
+                ),
+            ).view;
+            assert.ok(locked.moves[0].endedAt > moves[0].deadline);
+            assert.equal(locked.moves[0].endedAt, locked.lock.lockedAt);
+            const updated = await cardSnapshot(
+                call,
+                late,
+                "b",
+                `?since=${revision}&phase=seeking`,
+            );
+            assert.deepEqual(updated.view.moves, locked.moves);
+        },
+    );
+}
+
 async function openDirectory(call) {
     const visible = newGame({ publicName: "  Capitol & Friends " });
 
@@ -2197,18 +2441,22 @@ try {
     call = client(worker.base);
     const listed = await playListedGames(call, visible, refused);
     const planned = await openDatedGames(call);
+    const cards = await openCardGames(call);
     const context = await firstRun(call);
+    await playCards(call, cards);
     await finishListedGames(call, listed);
     await schedules;
     await finishDatedGames(call, planned);
     await worker.stop();
     rewriteListings(listed);
     ageSchedule(planned);
+    ageCardGames(cards);
     worker = await startWorker(scratch);
     call = client(worker.base);
     await secondRun(call, context);
     await reopenListedGames(call, listed);
     await reopenDatedGames(call, planned);
+    await reopenCardGames(call, cards);
     await worker.stop();
     await checkClosedDirectory(listed);
     console.log(`all ${passed} checks passed`);

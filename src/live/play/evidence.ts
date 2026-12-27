@@ -1,16 +1,11 @@
 import type { Analysis, Evidence } from "@/live/analysis";
-import type { ExchangeRecord, MoveRecord, TeamView } from "@/live/protocol";
+import type { ExchangeRecord, TeamView } from "@/live/protocol";
 
 import { confirmedEvidence } from "./questions";
 
 type RoundZone = Pick<TeamView, "exchanges" | "moves" | "zoneSizes">;
 
 const NONE: ReadonlySet<number> = new Set();
-
-export function openMove(view: TeamView): MoveRecord | undefined {
-    const last = view.moves?.at(-1);
-    return last && last.endedAt === undefined ? last : undefined;
-}
 
 export function zoneMiles(
     { zoneSizes }: RoundZone,

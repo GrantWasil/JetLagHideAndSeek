@@ -13,7 +13,7 @@ import {
     failureText,
     type GameApi,
 } from "@/live/client";
-import type { TeamView } from "@/live/protocol";
+import { openMove, type TeamView } from "@/live/protocol";
 import { STALE_REVIEW } from "@/live/session/confirm";
 import {
     type BoardKey,
@@ -393,8 +393,9 @@ export class GameSession {
         const view = this.latestView();
         const now = this.serverNow();
         if (!view || now === null) return;
-        const { phase, deadline } = view;
-        if (phase !== "hiding" || deadline === undefined || now > deadline) {
+        const deadline =
+            view.phase === "hiding" ? view.deadline : openMove(view)?.deadline;
+        if (deadline === undefined || now > deadline) {
             return;
         }
         this.#cancelDeadline = this.#env.setTimer(

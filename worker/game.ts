@@ -19,6 +19,7 @@ import {
 import {
     type Command,
     GAME_LIFETIME_MS,
+    openMove,
     type Phase,
     type TeamId,
 } from "@/live/protocol";
@@ -30,6 +31,7 @@ import {
     gameStateSchema,
     phaseAt,
     projectView,
+    resumeMove,
     type RoundRules,
     visibleRevision,
 } from "@/live/round";
@@ -178,10 +180,10 @@ function deadlineAhead(
     noticedRound: number,
     now: number,
 ): number {
-    const waiting =
-        round.stage === "active" &&
-        noticedRound < roundNumber &&
-        round.deadline > now;
+    if (round.stage !== "active") return Infinity;
+    const move = openMove(round);
+    if (move && move.deadline > now) return move.deadline;
+    const waiting = noticedRound < roundNumber && round.deadline > now;
     return waiting ? round.deadline : Infinity;
 }
 
@@ -285,7 +287,7 @@ export class Game extends DurableObject<Env> {
         const now = Date.now();
         if (
             poll &&
-            poll.since === visibleRevision(state, team) &&
+            poll.since === visibleRevision(resumeMove(state, now), team) &&
             poll.phase === phaseAt(state, now) &&
             (poll.plan === undefined || poll.plan === state.plan?.version)
         ) {
@@ -326,9 +328,10 @@ export class Game extends DurableObject<Env> {
     ): Outcome<Snapshot> {
         const access = this.#read(digest);
         if (!access.ok) return access;
-        const { team, state } = access.value;
+        const { team } = access.value;
         const { command } = input;
         const now = Date.now();
+        const state = this.#resumeMove(access.value.state, now, push);
         const photoDigest = input.photo?.digest ?? null;
 
         const receipt = this.#sql
@@ -410,7 +413,9 @@ export class Game extends DurableObject<Env> {
         } else if (
             command.type === "lock" &&
             state.round.stage === "active" &&
-            state.round.leftStationId
+            state.round.leftStationId &&
+            next.round.stage === "active" &&
+            !openMove(next.round)
         ) {
             this.#notify(push, otherTeam(next.hidingTeam), "move-over");
         } else if (command.type === "answer") {
@@ -493,10 +498,44 @@ export class Game extends DurableObject<Env> {
         await this.#runDue(push, now);
     }
 
+    #resumeMove(
+        state: GameState,
+        now: number,
+        push: PushConfig | null,
+    ): GameState {
+        const resumed = resumeMove(state, now);
+        if (resumed !== state) {
+            this.#sql.exec(
+                "UPDATE game SET state = ?",
+                JSON.stringify(resumed),
+            );
+            this.#notify(push, otherTeam(state.hidingTeam), "move-over");
+        }
+        return resumed;
+    }
+
     #runDue(push: PushConfig | null, now: number): Promise<void> {
         const game = this.#game();
         if (!game) return Promise.resolve();
-        const state = parseState(game);
+        const state = this.#resumeMove(parseState(game), now, push);
+        const { round } = state;
+        if (
+            round.stage === "active" &&
+            !round.lock &&
+            !round.moveReminderSent
+        ) {
+            const move = openMove(round);
+            if (move && now >= move.deadline) {
+                this.#sql.exec(
+                    "UPDATE game SET state = ?",
+                    JSON.stringify({
+                        ...state,
+                        round: { ...round, moveReminderSent: true },
+                    }),
+                );
+                this.#notify(push, state.hidingTeam, "move-due");
+            }
+        }
         let noticed = game.noticed_round;
         if (seekingNoticeDue(state, noticed, now)) {
             noticed = state.roundNumber;

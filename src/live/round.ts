@@ -22,6 +22,8 @@ import {
     MAX_QUESTIONS_PER_ROUND,
     MAX_SCORE_ENTRIES,
     MAX_ZONE_CHANGES,
+    type MoveRecord,
+    openMove,
     type Pause,
     type Phase,
     type Role,
@@ -55,6 +57,7 @@ const roundSchema = z.discriminatedUnion("stage", [
             lock: lockRecordSchema.optional(),
             /** The stop the hiders are leaving. Only set during a move. */
             leftStationId: stationIdSchema.optional(),
+            moveReminderSent: z.literal(true).optional(),
             exchanges,
             ...scoreShape,
             ...zoneHistory,
@@ -108,7 +111,6 @@ export type Rejection =
     | "wrong-phase"
     | "ineligible-stop"
     | "already-locked"
-    | "move-time"
     | "same-stop"
     | "moving"
     | "zone-size"
@@ -186,8 +188,28 @@ function seekingStartedAt(round: Round): number | undefined {
     return round.lock && Math.max(round.deadline, round.lock.lockedAt);
 }
 
-function isMoving(round: Round): boolean {
-    return round.stage === "active" && round.leftStationId !== undefined;
+function closeMove(
+    moves: readonly MoveRecord[],
+    endedAt: number,
+): MoveRecord[] {
+    return moves.map((move) =>
+        move.endedAt === undefined ? { ...move, endedAt } : move,
+    );
+}
+
+/** A private early lock becomes a shared end to Move at the card deadline, even if the alarm is late. */
+export function resumeMove(state: GameState, now: number): GameState {
+    const { round } = state;
+    if (round.stage !== "active" || !round.lock || !round.moves) return state;
+    const move = openMove(round);
+    if (!move || now < move.deadline) return state;
+    const revision = state.revision + 1;
+    return {
+        ...state,
+        round: { ...round, moves: closeMove(round.moves, move.deadline) },
+        revision,
+        publicRevision: revision,
+    };
 }
 
 /** Raising the size takes back any smaller one, so a typo can't rule out the real stop. */
@@ -382,8 +404,9 @@ function transition(
             }
             const { leftStationId, ...settled } = round;
             if (command.stationId === leftStationId) return "same-stop";
-            const move = round.moves?.at(-1);
-            if (move && now < move.deadline) return "move-time";
+            delete settled.moveReminderSent;
+            const move = openMove(round);
+            const ready = now >= (move?.deadline ?? round.deadline);
             return {
                 next: {
                     ...keep,
@@ -394,15 +417,14 @@ function transition(
                             lockedAt: now,
                             ...(command.by && { lockedBy: command.by }),
                         },
-                        ...(round.moves && {
-                            moves: round.moves.map((move) => ({
-                                ...move,
-                                endedAt: move.endedAt ?? now,
-                            })),
-                        }),
+                        ...(move &&
+                            ready &&
+                            round.moves && {
+                                moves: closeMove(round.moves, now),
+                            }),
                     },
                 },
-                isPublic: now >= round.deadline,
+                isPublic: ready,
             };
         }
         case "move": {
@@ -410,7 +432,7 @@ function transition(
             if (phase !== "seeking" || round.stage !== "active") {
                 return "wrong-phase";
             }
-            if (!round.lock) return "moving";
+            if (!round.lock || openMove(round)) return "moving";
             if (isPaused(round.pauses)) return "paused";
             if (rules.eligibleStopIds.size < 2) return "same-stop";
             if ((round.moves?.length ?? 0) >= MAX_ZONE_CHANGES)
@@ -446,7 +468,7 @@ function transition(
             if (phase !== "seeking" || round.stage !== "active") {
                 return "wrong-phase";
             }
-            if (isMoving(round)) return "moving";
+            if (openMove(round)) return "moving";
             if (isPaused(round.pauses)) return "paused";
             const { radiusMiles: fullMiles } = rules;
             const { radiusMiles } = command;
@@ -481,7 +503,7 @@ function transition(
             if (phase !== "seeking" || round.stage !== "active") {
                 return "wrong-phase";
             }
-            if (isMoving(round)) return "moving";
+            if (openMove(round)) return "moving";
             const last = round.exchanges.at(-1);
             if (last && !last.reply) return "question-pending";
             if (isPaused(round.pauses)) return "paused";
@@ -575,7 +597,7 @@ function transition(
             if (phase !== "seeking" || round.stage !== "active") {
                 return "wrong-phase";
             }
-            if (!round.lock) return "moving";
+            if (!round.lock || openMove(round)) return "moving";
             return {
                 next: {
                     ...keep,
@@ -597,7 +619,7 @@ function transition(
             if (phase !== "seeking" || round.stage !== "active") {
                 return "wrong-phase";
             }
-            if (isMoving(round)) return "moving";
+            if (openMove(round)) return "moving";
             const { pauses = [] } = round;
             const paused = isPaused(pauses);
             if (command.type === "resume") {
@@ -626,6 +648,7 @@ function transition(
         case "adjust":
         case "revoke-adjustment": {
             if (phase === "hiding") return "wrong-phase";
+            if (round.stage === "active" && openMove(round)) return "moving";
             const current = command.roundNumber === state.roundNumber;
             if (current && round.stage === "lobby") return "wrong-phase";
             const target = current
@@ -714,6 +737,7 @@ export function decide({
     if (!Number.isSafeInteger(now) || now < 0) {
         throw new RangeError(`Invalid server time: ${now}`);
     }
+    state = resumeMove(state, now);
     if (command.expectedRevision !== visibleRevision(state, team)) {
         return { ok: false, reason: "stale-revision" };
     }
@@ -748,6 +772,7 @@ export function projectView(
     team: TeamId,
     now: number,
 ): TeamView {
+    state = resumeMove(state, now);
     const { round } = state;
     const phase = phaseAt(state, now);
     const seekingAt = seekingStartedAt(round);

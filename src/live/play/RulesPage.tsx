@@ -436,10 +436,11 @@ export function RulesPage({ board }: { board: Board }) {
                             <strong>Cards that change your zone</strong> on
                             Play. For Move, enter the minutes on the card,
                             discard your hand and tell seekers your old stop.
-                            The score pauses until the countdown ends and you
-                            lock a different stop. Earlier answers stay in
-                            History and stop narrowing the map. Denver starts
-                            the new zone at full size.
+                            Lock a different stop when you arrive. Seeking and
+                            scoring resume at the later of the countdown ending
+                            and your lock. Earlier answers stay in History and
+                            stop narrowing the map. Denver starts the new zone
+                            at full size.
                         </li>
                         <li>
                             For Tiny Home, you must already be within half the

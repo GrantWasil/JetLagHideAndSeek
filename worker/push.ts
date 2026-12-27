@@ -12,6 +12,7 @@ export const PUSH_NOTICES = {
     answer: "Answer received",
     "hiding-over": "Hiding time is up",
     move: "The hiders are moving",
+    "move-due": "Move time is up. Lock your new stop",
     "move-over": "Seeking is back on",
 } as const;
 

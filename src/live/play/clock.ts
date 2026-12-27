@@ -1,4 +1,4 @@
-import type { TeamView } from "@/live/protocol";
+import { openMove, type TeamView } from "@/live/protocol";
 import {
     isLate,
     isPaused,
@@ -7,7 +7,6 @@ import {
     stoppages,
 } from "@/live/scoring";
 
-import { openMove } from "./evidence";
 import { pendingExchange } from "./teams";
 
 const SECOND = 1000;
@@ -61,7 +60,12 @@ export function roundClock(
             if (move) {
                 const left = move.deadline - now;
                 return {
-                    label: left > 0 ? "Move ends in" : "Awaiting new stop",
+                    label:
+                        left > 0
+                            ? "Move ends in"
+                            : view.role === "hider" && view.lock
+                              ? "Waiting for sync"
+                              : "Awaiting new stop",
                     value: remaining(left),
                     late: left <= 0,
                 };

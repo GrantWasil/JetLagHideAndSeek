@@ -35,7 +35,7 @@ import {
     toQuestion,
     validOutcome,
 } from "@/live/play/draft";
-import { openMove, roundEvidence, zoneMiles } from "@/live/play/evidence";
+import { roundEvidence, zoneMiles } from "@/live/play/evidence";
 import type { MapAnswers } from "@/live/play/EvidenceList";
 import { HidePicker } from "@/live/play/HidePicker";
 import { HistoryTab, type Shown } from "@/live/play/HistoryTab";
@@ -96,6 +96,7 @@ import { MovingNote, SmallZoneNote, ZoneTools } from "@/live/play/ZoneTools";
 import {
     type CommandType,
     MAX_QUESTIONS_PER_ROUND,
+    openMove,
     type Question,
     usesResponseCard,
 } from "@/live/protocol";
@@ -521,7 +522,7 @@ function Round({
             : isPaused(view.pauses)
               ? "The round is paused. Resume it before you ask."
               : move
-                ? `${hiders} is moving. You can ask again once they lock a new stop.`
+                ? `${hiders} is moving. Wait for the countdown and a new lock before asking again.`
                 : pending
                   ? `Wait for ${hiders} to answer question ${pending.seq}.`
                   : view.exchanges.length >= MAX_QUESTIONS_PER_ROUND
@@ -653,7 +654,7 @@ function Round({
                 {
                     title: `Hide at ${candidate.name}?`,
                     detail: move
-                        ? `Your new zone is the ${formatRadius(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). ${seekers} won't see which stop it is. Seeking starts again as soon as you lock, so wait until the time on your Move card is up.`
+                        ? `Your new zone is the ${formatRadius(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). ${seekers} won't see which stop it is. ${now < move.deadline ? "Your lock stays private until the countdown ends. Seeking and scoring then resume automatically." : "Seeking and scoring resume as soon as you lock."}`
                         : `Your zone becomes the ${formatRadius(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). You can't change it unless you play Move, and ${seekers} won't see which stop it is. ${late ? "Seeking starts as soon as you lock." : "Seeking starts when the countdown ends."}`,
                     confirm: "I'm here",
                 },
@@ -698,7 +699,7 @@ function Round({
             { type: "move", minutes },
             {
                 title: "Play Move?",
-                detail: `The score pauses for the full ${minutes} min and until you lock again. Discard your hand. Your lock on ${lockStop?.name ?? "this stop"} ends and you choose a new stop. ${seekers} can't ask questions until you lock it, and earlier answers stop counting on both teams' maps. You can't undo this. The app never shows ${seekers} your old stop, so tell them yourself. Don't play Move in the endgame.`,
+                detail: `The score and questions pause for ${minutes} min or until you lock a different stop, whichever is later. Discard your hand. Earlier answers stop counting on both maps. The app won't show ${seekers} the stop you left (${lockStop?.name ?? "your old stop"}), so tell them yourself. You can't undo this. Don't play Move in the endgame.`,
                 confirm: "Start moving",
             },
             { own: { kind: "moving" } },
@@ -985,9 +986,7 @@ function Round({
                                 lockProblem={
                                     candidate && candidate.id === leftStationId
                                         ? "Move needs a new stop. Choose a different one."
-                                        : move && now < move.deadline
-                                          ? "Wait for the Move countdown to finish."
-                                          : null
+                                        : null
                                 }
                                 actions={actions}
                                 status={
@@ -1016,6 +1015,7 @@ function Round({
                                             hiders={hiders}
                                             seekers={seekers}
                                             hider={hider}
+                                            locked={!!lock}
                                             leftStop={
                                                 leftStationId
                                                     ? atlas.stopById.get(
@@ -1180,7 +1180,9 @@ function Round({
                                         blocked={
                                             view.phase === "hiding"
                                                 ? "Change past scores once seeking starts."
-                                                : blocked
+                                                : move
+                                                  ? "Change past scores when Move ends."
+                                                  : blocked
                                         }
                                         round={round}
                                         roundNumber={round.roundNumber}

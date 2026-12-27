@@ -167,13 +167,13 @@ Check the pins and wording before you tap **Send question**. If a one-mile Tenta
 
 Use the catalog for official questions. It keeps the same question identity when you change a pin or fill in an answer by hand. Check the draw and keep amounts in the review. A repeat in the same round gives the hiders another full sequence. For example, do the second Measuring question of the same type as two separate draws of three, keeping one from each. A different target type has its own cost. Direct custom questions stay outside this count and need an agreed cost.
 
-Open **Other outcomes and cards** on the answer form when needed. Use Veto, Gilded Inquiry or Randomize before the response window closes.
+Open **Other outcomes and cards** on the answer form when needed. The app accepts Veto, Vol. 1’s Gilded Inquiry and Randomize through the reply deadline. If the window closes while you’re confirming a card, send a regular answer. An overdue reply earns no draw.
 
 - **Null answer** means there is no qualifying target for Matching or Measuring. Verify that on the agreed map. Missing data on one phone is inconclusive. An on-time null earns the normal draw and leaves all zones in play.
 - **Veto** gives no draw. Asking again counts as a repeat. **Gilded Inquiry** removes the question for this round.
 - **Randomize** picks a different unused question from the same family. In **Plan**, tap **Load replacement**, fill in the details and review before sending. The original earns no draw and keeps its previous cost.
 
-Check **History** to settle earlier draws. For a photo you legitimately cannot take, use **We can’t answer this**. Check a disputed inability against your printed sheet.
+Check **History** to settle earlier draws. For a catalog photo you can’t take, select **We can’t answer this**. Check the second box if the subject is missing from the zone or endgame rules prevent you from reaching the required spot. Either one earns the normal draw if you reply on time. The app records that the exception applies without saying which one. For other cases, check your printed sheet before drawing.
 
 ### Cards that change the zone
 
@@ -181,9 +181,9 @@ Hiders open **Cards that change your zone** on **Play** during seeking. You hand
 
 **Move**
 
-1. Before the endgame, answer any waiting question. Enter the minutes printed on your [Move card](https://jqchong.github.io/jet-lag/docs/hiding/the_hider_deck/powerups) and confirm **Play Move**. You can't undo this.
+1. Before the endgame, answer any waiting question, including the replacement after Randomize. Enter the minutes printed on your [Move card](https://jqchong.github.io/jet-lag/docs/hiding/the_hider_deck/powerups) and confirm **Play Move**. You can't undo this.
 2. Discard your hand and tell the seekers which stop you left. The app never shows it to them. Seekers stay where they are and can't ask questions.
-3. Travel to a different listed stop. When you're there and the time on your card is up, tap **I'm here**. The score stays paused until the timer ends and you lock.
+3. Travel to a different listed stop and tap **I'm here** when you arrive. An early lock stays private and seeking resumes automatically when the countdown ends. If you arrive later, seeking resumes when you lock. The score excludes the whole move.
 
 Every stop is possible again after a move. Earlier questions stay in **History** but no longer change the map, and saved trials clear. In Denver we reset the zone to full size. If your deck carries Tiny Home forward, reapply the radius before the next question.
 

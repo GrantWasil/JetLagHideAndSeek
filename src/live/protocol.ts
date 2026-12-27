@@ -541,6 +541,15 @@ export type MoveRecord = z.infer<typeof moveRecordSchema>;
 export type ZoneSize = z.infer<typeof zoneSizeSchema>;
 export type FinishedRound = z.infer<typeof finishedRoundSchema>;
 
+export function openMove({
+    moves,
+}: {
+    moves?: readonly MoveRecord[];
+}): MoveRecord | undefined {
+    const last = moves?.at(-1);
+    return last && last.endedAt === undefined ? last : undefined;
+}
+
 const viewShape = {
     team: teamIdSchema,
     revision: count,

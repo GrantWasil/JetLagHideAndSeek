@@ -147,7 +147,7 @@ test("seekers doubt an answer privately, then hiders shrink the zone and move", 
         await expect(count(seeker)).toHaveText("31");
         await expect(seeker.locator(".play-tab__count")).toHaveCount(0);
         await expect(
-            seeker.getByText(/ask again once they lock a new stop/),
+            seeker.getByText(/Wait for the countdown and a new lock/),
         ).toBeVisible();
         await tab(seeker, "Play");
         await expect(
@@ -162,27 +162,36 @@ test("seekers doubt an answer privately, then hiders shrink the zone and move", 
         await pickStop(hider, "Evans Station");
         await shot(hider, "hider-moving");
         await expect(hider.getByRole("timer")).toContainText("Move ends in");
-        await expect(button(hider, "I'm here")).toHaveAttribute(
-            "aria-disabled",
-            "true",
-        );
-        await expect(seeker.getByRole("timer")).toContainText(
-            "Awaiting new stop",
-            { timeout: 75_000 },
-        );
+        const seekerView = async () => {
+            const response = await request.get(`/api/games/${body.gameId}`, {
+                headers: { Authorization: `Bearer ${body.tokens.b}` },
+            });
+            const { view } = (await response.json()) as Snapshot;
+            return { ...view, serverNow: 0 };
+        };
+        const beforeLock = await seekerView();
         await expect(button(hider, "I'm here")).not.toHaveAttribute(
             "aria-disabled",
             "true",
         );
         await button(hider, "I'm here").click();
+        await expect(hider.getByRole("alertdialog")).toContainText(
+            "resume automatically",
+        );
         await confirm(hider, "I'm here");
+        await expect(
+            hider.getByRole("heading", { name: "New stop locked" }),
+        ).toBeVisible();
+        await expect(button(hider, "I'm here")).toHaveCount(0);
+        expect(await seekerView()).toEqual(beforeLock);
+        await expect(seeker.getByRole("timer")).toContainText("Move ends in");
         await expect(hider.getByText(/Your zone is the/)).toContainText(
             "0.25 mi",
         );
 
         await expect(
             seeker.getByRole("heading", { name: "Ask a question" }),
-        ).toBeVisible();
+        ).toBeVisible({ timeout: 75_000 });
         await expect(seeker.getByRole("timer")).toContainText(
             /Seeking for\s*0:/,
         );
@@ -204,6 +213,7 @@ test("seekers doubt an answer privately, then hiders shrink the zone and move", 
         const { view } = (await response.json()) as Snapshot;
         expect(view.moves).toHaveLength(1);
         expect(view.moves?.[0].endedAt).toBeGreaterThan(0);
+        expect(view.moves?.[0].endedAt).toBe(view.moves?.[0].deadline);
         expect(seen.length).toBeGreaterThan(0);
         for (const text of [...seen, JSON.stringify(view)])
             expect(text).not.toMatch(/stationId/i);

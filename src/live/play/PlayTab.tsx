@@ -260,7 +260,11 @@ export function PlayTab({
                     <>
                         {movingNote}
                         {hider ? (
-                            hidePicker
+                            lock ? (
+                                lockCard
+                            ) : (
+                                hidePicker
+                            )
                         ) : (
                             <button
                                 type="button"
@@ -272,7 +276,7 @@ export function PlayTab({
                         )}
                     </>
                 );
-                if (hider) foot = lockAction;
+                if (hider && !lock) foot = lockAction;
             } else if (hider) {
                 body = (
                     <>

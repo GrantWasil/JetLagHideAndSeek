@@ -23,17 +23,13 @@ const REJECTIONS = {
         status: 409,
         error: "Your team already locked a stop this round.",
     },
-    "move-time": {
-        status: 409,
-        error: "Wait for the Move countdown to finish before locking your new stop.",
-    },
     "same-stop": {
         status: 409,
         error: "Choose a different stop from the one you left.",
     },
     moving: {
         status: 409,
-        error: "The hiders are moving. Wait until they lock a new stop.",
+        error: "Wait for the Move countdown to end and the hiders to lock a new stop.",
     },
     "zone-size": {
         status: 409,
