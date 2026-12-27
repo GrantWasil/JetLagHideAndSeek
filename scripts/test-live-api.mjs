@@ -825,6 +825,70 @@ async function firstRun(call) {
     });
 
     await check(
+        "retrying Randomize preserves the replacement and only that question can follow",
+        async () => {
+            const before = snapshotOf(
+                await call("GET", at(), { token: seeker }),
+            ).view;
+            const question = {
+                kind: "thermometer",
+                catalogId: "thermometer-0.5",
+                from: { lat: 39.75, lng: -105 },
+                to: { lat: 39.74, lng: -105 },
+            };
+            const asked = snapshotOf(
+                await send(seeker, {
+                    command: command("ask", before.revision, { question }),
+                }),
+            ).view;
+            const body = {
+                command: command("answer", asked.revision, {
+                    questionSeq: 3,
+                    answer: { type: "randomize" },
+                }),
+            };
+            assertError(
+                await send(hider, { ...body, photo: JPEGS.baseline }),
+                400,
+            );
+            const replaced = snapshotOf(await send(hider, body)).view;
+            assert.equal(
+                replaced.exchanges[2].reply.replacementId,
+                "thermometer-3",
+            );
+            assert.deepEqual(
+                snapshotOf(await send(hider, body)).view.exchanges,
+                replaced.exchanges,
+            );
+            const next = (question) =>
+                send(seeker, {
+                    command: command("ask", replaced.revision, { question }),
+                });
+            assertError(await next(question), 409);
+            const required = snapshotOf(
+                await next({
+                    ...question,
+                    catalogId: "thermometer-3",
+                    to: { lat: 39.69, lng: -105 },
+                }),
+            ).view;
+            assert.equal(
+                required.exchanges[3].question.catalogId,
+                "thermometer-3",
+            );
+            const veto = snapshotOf(
+                await send(hider, {
+                    command: command("answer", required.revision, {
+                        questionSeq: 4,
+                        answer: { type: "veto" },
+                    }),
+                }),
+            ).view;
+            assert.equal(veto.exchanges[3].reply.answer.type, "veto");
+        },
+    );
+
+    await check(
         "swap keeps both links, reverses roles and hides the old stop",
         async () => {
             const seekerView = snapshotOf(
@@ -845,7 +909,11 @@ async function firstRun(call) {
             assert.equal(swapped.view.roundNumber, 2);
             assert.equal(swapped.view.phase, "lobby");
             assert.equal(swapped.view.history.length, 1);
-            assert.equal(swapped.view.history[0].exchanges.length, 2);
+            assert.equal(swapped.view.history[0].exchanges.length, 4);
+            assert.equal(
+                swapped.view.history[0].exchanges[2].reply.replacementId,
+                "thermometer-3",
+            );
             const stationId = story.lock.command.stationId;
             assert.ok(!mentions(swapped.view, stationId));
             const replayedLock = await send(hider, story.lock);

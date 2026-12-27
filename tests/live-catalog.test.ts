@@ -339,3 +339,93 @@ describe("Denver question catalog", () => {
         });
     });
 });
+
+describe("official identity", () => {
+    it("keeps a question's identity through a pin change, saved trial and manual fallback", () => {
+        const { board, context } = small;
+        const plan = pick("measure-admin-2", small).plan;
+        const other = board.stops.find((x) => x.name === "Oak Station")!;
+        const moved = reducePlan(plan, {
+            type: "edit",
+            action: {
+                type: "pin",
+                pin: { lat: other.lat, lng: other.lng, label: other.name },
+            },
+        });
+        const parsed = toQuestion(moved.draft, context.env);
+        if (!parsed.ok) throw new Error(parsed.problem);
+        expect(parsed.question.catalogId).toBe("measure-admin-2");
+        const saved = reducePlan(moved, {
+            type: "save",
+            question: parsed.question,
+            outcome: "closer",
+        });
+        const reopened = reducePlan(saved, {
+            type: "reopen",
+            id: saved.trials[0].id,
+            atlas: context.env.atlas,
+        });
+        expect(toQuestion(reopened.draft, context.env)).toEqual(parsed);
+        const unavailable = game("small", "failed");
+        const manual = pick("measure-admin-2", unavailable).plan;
+        const complete = reducePlan(manual, {
+            type: "edit",
+            action: {
+                type: "text",
+                text: manual.draft.text.replace("___", "2.53"),
+            },
+        });
+        expect(
+            toQuestion(complete.draft, unavailable.context.env),
+        ).toMatchObject({
+            question: { kind: "manual", catalogId: "measure-admin-2" },
+        });
+    });
+
+    it("treats subject edits as custom, and preserves the official choose-a-distance option", () => {
+        const { context } = small;
+        const county = pick("measure-admin-1", small).plan;
+        const custom = reducePlan(county, {
+            type: "edit",
+            action: { type: "measure", topic: "municipality-border" },
+        });
+        const q = toQuestion(custom.draft, context.env);
+        expect(q.ok && q.question.catalogId).toBeUndefined();
+        const variable = pick("radar-choose", small).plan;
+        const miles = reducePlan(variable, {
+            type: "edit",
+            action: { type: "miles", value: "7.5" },
+        });
+        expect(toQuestion(miles.draft, context.env)).toMatchObject({
+            question: { catalogId: "radar-choose", miles: 7.5 },
+        });
+    });
+
+    it("offers a null check when real borders miss the board", () => {
+        const board = {
+            ...small.board,
+            setup: {
+                ...small.board.setup,
+                boundary: [
+                    [-105.01, 39.74],
+                    [-104.99, 39.74],
+                    [-104.99, 39.76],
+                    [-105.01, 39.76],
+                    [-105.01, 39.74],
+                ] as [number, number][],
+            },
+        };
+        const analysis = createAnalysis(board, geography);
+        const context = { ...small.context, board, analysis };
+        for (const id of ["measure-admin-1", "measure-admin-2"]) {
+            const prepared = prepare(entry(id), context);
+            expect(prepared).toMatchObject({
+                fill: {
+                    kind: "manual",
+                    text: expect.stringContaining("null answer"),
+                },
+                note: expect.stringContaining("inside this game"),
+            });
+        }
+    });
+});
