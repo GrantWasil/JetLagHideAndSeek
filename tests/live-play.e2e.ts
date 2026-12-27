@@ -227,6 +227,46 @@ test("hiders start the round and lock a stop after one review each", async ({
     expect(outside).toEqual([]);
 });
 
+for (const timing of ["early", "overdue"]) {
+    test(`Move tells the locking hider when seeking resumes after an ${timing} arrival`, async ({
+        page,
+    }) => {
+        await open(page, "a");
+        await act(page, "a", { type: "start" });
+        await act(page, "a", { type: "lock", stationId: UNION.id });
+        await advance(page, HIDING_MS + 1_000);
+        await act(page, "a", { type: "move", minutes: 1 });
+        await tab(page, "Play");
+        const banner = page.locator(".play-notices");
+        const warning = page.getByText(/Move time is up/);
+        await expect(warning).toHaveCount(0);
+        if (timing === "overdue") {
+            await advance(page, 61_000);
+            await expect(page.getByRole("timer")).toContainText(
+                "Awaiting new stop",
+            );
+            await expect(warning).toContainText("Seeking and scoring resume");
+        }
+        await page.getByLabel("Find your hiding stop").fill("Evans");
+        await page
+            .getByRole("button", { name: /^Evans Station/ })
+            .first()
+            .click();
+        await page.getByRole("button", { name: "I'm here" }).click();
+        await confirm(page, "Hide at Evans Station?", "I'm here");
+        if (timing === "early") {
+            await expect(
+                page.getByRole("heading", { name: "New stop locked" }),
+            ).toBeVisible();
+            await expect(banner).not.toContainText("Seeking is back on");
+            await advance(page, 61_000);
+        }
+        await expect(page.getByRole("timer")).toContainText("Seeking for");
+        await expect(banner).toContainText("Seeking is back on");
+        await expect(warning).toHaveCount(0);
+    });
+}
+
 test("a short waiting panel leaves the rest of the phone screen for the map", async ({
     page,
 }) => {

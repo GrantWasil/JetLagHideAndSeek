@@ -38,7 +38,11 @@ function latest(view: TeamView): Notice | null {
         case "seeking": {
             const item = view.exchanges.at(-1);
             const move = view.moves?.at(-1);
-            if (move && move.endedAt === undefined) return { kind: "moving" };
+            if (move && move.endedAt === undefined) {
+                return view.role === "hider" && view.lock
+                    ? { kind: "locked" }
+                    : { kind: "moving" };
+            }
             if (move && (item?.seq ?? 0) <= move.lastSeq) {
                 return { kind: "moved" };
             }
@@ -108,7 +112,7 @@ export function noticeText(notice: RoundNotice, view: TeamView): string {
                 : `${hiders} is moving to a new stop. Stay where you are.${trialsCleared}`;
         case "moved":
             return hider
-                ? "Your team locked its new hiding stop."
+                ? "Seeking is back on. Your team’s new stop is locked."
                 : `${hiders} locked a new stop. Seeking is back on.${trialsCleared}`;
         case "zone": {
             const size = zoneRadius(view);

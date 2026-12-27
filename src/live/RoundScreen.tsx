@@ -658,7 +658,7 @@ function Round({
                         : `Your zone becomes the ${formatRadius(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). You can't change it unless you play Move, and ${seekers} won't see which stop it is. ${late ? "Seeking starts as soon as you lock." : "Seeking starts when the countdown ends."}`,
                     confirm: "I'm here",
                 },
-                { own: { kind: move ? "moved" : "locked" } },
+                { own: { kind: "locked" } },
             );
         },
         answer: () => void sendAnswer(),
@@ -1064,7 +1064,13 @@ function Round({
                                         routes={routes}
                                         radiusMiles={radiusMiles}
                                         selected={candidate}
-                                        late={late}
+                                        overdue={
+                                            move && now >= move.deadline
+                                                ? "move"
+                                                : late
+                                                  ? "hiding"
+                                                  : undefined
+                                        }
                                         locating={hideLocating}
                                         onLocate={() => {
                                             void locateHide().then((found) => {
