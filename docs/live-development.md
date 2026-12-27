@@ -116,4 +116,4 @@ See the [data guide](denver-geography.md) for coverage, limitations, source attr
 
 Allow up to 100 questions per round and one JPEG per answer (480 KiB and 1,280 pixels on the longer side). The most recent 20 alert subscriptions per team receive pushes. These limits apply to the test app.
 
-Players handle card rules and curses separately, and enter bonuses and penalties themselves. The app takes rests and overdue answers out of the score. [Suggested stops](adr/0015-suggest-hiding-stops.md) use scheduled trips and approximate walks. Players need to check accessibility, pedestrian routes and live service disruptions.
+Players handle card rules and curses separately, and enter bonuses and penalties themselves. The app takes rests and overdue answers out of the score. [Suggested stops](adr/0015-suggest-hiding-stops.md) are spread by distance unless the host picks a trip-based list. Those lists and **Reach** use scheduled trips and approximate walks. Players need to check accessibility, pedestrian routes and live service disruptions.

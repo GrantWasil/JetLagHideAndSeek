@@ -377,8 +377,8 @@ function FinalRunOption({
                         {describeAddedReach(rides, withRuns, departure)}{" "}
                     </strong>
                 ) : null}
-                Get off at any RTD stop and run up to half a mile to a hiding
-                stop. We assume 12 minutes a mile.
+                This estimate allows a run of up to half a mile from any RTD
+                stop at 12 minutes a mile. You can run farther in the game.
             </p>
         </div>
     );
@@ -529,6 +529,11 @@ export function ReachNotes({ total }: { total: number }) {
         <details className="service-notes">
             <summary>How we count</summary>
             <ul>
+                <li>
+                    Use Reach to plan your trip. A listed stop counts if you get
+                    there in time, even when the estimate says it’s out of
+                    reach.
+                </li>
                 <li>
                     These are estimates from RTD’s published schedule, with
                     walking and time to change. They leave out delays, closures

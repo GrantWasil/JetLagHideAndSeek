@@ -184,6 +184,11 @@ export function RulesPage({ board }: { board: Board }) {
                             out.
                         </li>
                         <li>
+                            <strong>Travel and finishes.</strong> Decide whether
+                            to use the Denver agreement under House rules. It
+                            keeps travel open and limits where hiders finish.
+                        </li>
+                        <li>
                             <strong>House rules.</strong> Say which of the
                             optional rules below are on.
                         </li>
@@ -474,14 +479,16 @@ export function RulesPage({ board }: { board: Board }) {
                     </p>
                     <ul className="play-rules">
                         <li>
-                            <strong>Ride anywhere on RTD.</strong> Board, change
-                            and get off outside the border or at stops that
-                            aren’t in the game. Hiders still have to finish at a
-                            hiding stop.
+                            <strong>Travel anywhere.</strong> Take any RTD
+                            route, walk or run. Board, change and get off
+                            outside the border or at stops that aren’t in the
+                            game. The app’s half-mile run is only an estimate,
+                            and hiding zones don’t limit travel.
                         </li>
                         <li>
-                            <strong>Final run.</strong> Hiders can get off
-                            nearby and run to their stop before time runs out.
+                            <strong>Finish at a hiding stop.</strong> Hiders
+                            must physically reach a stop in the game before the
+                            hiding time ends. Only those stops count.
                         </li>
                         <li>
                             <strong>Same start each round.</strong> Go back to

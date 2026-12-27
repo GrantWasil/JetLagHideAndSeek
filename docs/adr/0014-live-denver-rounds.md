@@ -81,7 +81,7 @@ The Worker stores photos separately from round state. Only team members can fetc
 
 ## Transit and map data
 
-The [RTD schedule](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs) resolves service dates, calendar exceptions and scheduled passenger drop-offs. A station groups rail platforms. Bus stops and gates keep their IDs and direction. The organizer can [suggest hiding stops](0015-suggest-hiding-stops.md) using scheduled travel times. [Reach](../denver-geography.md#reach) shows which stops hiders can get to at each departure minute of a date's hours. Both are estimates from the schedule. The group should check [service alerts](https://www.rtd-denver.com/service-alerts).
+The [RTD schedule](https://www.rtd-denver.com/open-records/open-spatial-information/gtfs) resolves service dates, calendar exceptions and scheduled passenger drop-offs. A station groups rail platforms. Bus stops and gates keep their IDs and direction. The organizer can [suggest hiding stops](0015-suggest-hiding-stops.md) that are spread across the border, or ask for stops in reach of a trip. [Reach](../denver-geography.md#reach) shows which stops hiders can get to at each departure minute of a date's hours. Trip searches and Reach are estimates from the schedule. The group should check [service alerts](https://www.rtd-denver.com/service-alerts).
 
 The app uses [local area and landmark files](../denver-geography.md) for map calculations. A zone can give either answer near a border. Filtering preserves any station that might still fit a reply. A series of replies can retain false positives because each reply is tested against the full zone. A player can override a suggestion or mark a question unanswerable.
 

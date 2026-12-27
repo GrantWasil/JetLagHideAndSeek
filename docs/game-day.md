@@ -1,6 +1,6 @@
 # Denver Hide & Seek guide
 
-**Try a practice game first.** Set **Hiding time** to one minute and keep the default stops. A minute may be too short for **Suggest stops** to find a ride. Have everyone join and turn on alerts. Lock the receiving phone while the other team sends a question or answer. Check that an alert arrives. Send a photo from each phone, try a map question, change a play day, confirm a catch and swap roles. Make a fresh game with the real hiding time afterward.
+**Try a practice game first.** Set **Hiding time** to one minute and keep the default stops. **Suggest stops** works at any hiding time unless you pick **One start** or **Different starts**. Those may not find a ride in a minute. Have everyone join and turn on alerts. Lock the receiving phone while the other team sends a question or answer. Check that an alert arrives. Send a photo from each phone, try a map question, change a play day, confirm a catch and swap roles. Make a fresh game with the real hiding time afterward.
 
 ## Open your game
 
@@ -55,7 +55,7 @@ Tap a stop on the map, then **Use as start**. To search by name, tap **Set start
 
 The start can be outside the border or excluded. Hiders can only lock a stop in the game. Their lock stays private and the star stays at the meeting point.
 
-**Agree on travel before you play.** One Denver house rule lets both teams ride, board, change lines and get off anywhere on RTD. A hider can get off at an unlisted stop and run to a listed one. Reach the listed stop itself before time runs out, then tap **I'm here**. Being somewhere in its circle isn't enough.
+**Agree on travel before you play.** Our Denver agreement lets both teams take any RTD route, walk or run. Board, change lines and get off anywhere, including outside the border. A hider can get off at an unlisted stop and run to a listed one. Only listed stops count as finishes. Reach the listed stop itself before time runs out, then tap **I'm here**. Being somewhere in its circle isn't enough. The circle is where you hide afterward. This is a house rule, so check that both teams want it.
 
 If you want the same start each round, meet back at the star before starting the next timer. Allow time for the trip back. The app keeps the star in place when you swap roles.
 
@@ -65,7 +65,7 @@ If you want the same start each round, meet back at the star before starting the
 2. Set **Leaving at** and the **Stop limit**. Try 45 hiding stops for Small or 150 for Medium. A shorter list gives seekers fewer overlapping zones to sort out.
 3. Tap **Preview border**. **All in reach** includes stops beyond the proposed border. Green dots are for travel only. Switch to **Hiding stops** to see where a hider can finish. Try a different time or station before accepting.
 4. Tap **Use border and stops** to keep the star, time, border and list. On **Border**, tap **Edit border** to move the edges. If the roads didn't load, the outline has straight edges you can still edit.
-5. After an edit, tap **Suggest again** to pick stops inside your new border. **Undo** restores your earlier setup and keeps any edges you changed by hand.
+5. After an edit, tap **Suggest again** to pick stops inside your new border. It opens on **Spaced Rail + Bus**. Choose **One start** to list only stops in reach. **Undo** restores your earlier setup and keeps any edges you changed by hand.
 
 If you plan to start more rounds from the same place, open **Check service → Reach** and compare departure times. A train you catch at 10 a.m. might be a long wait at 10:05.
 
@@ -95,20 +95,28 @@ Crosses mark stops the game leaves out. On a crowded line, zoom in to see more c
 
 ### Suggest hiding stops
 
-Tap **Suggest stops** on **Game** or **Stops**. Your meeting point fills in **One start**. Try a different start and you'll see a dashed ring around its star. It becomes the meeting point only when you tap **Use these stops**.
+Tap **Suggest stops** on **Game** or **Stops**. It opens on **Spaced Rail + Bus**, which spreads finishes across your border.
 
-By default, the planner considers all active RTD stops inside your border and skips any you excluded. Check **Only use my selected routes** to narrow that list. Players can always ride and transfer on any RTD line.
+1. Choose a **Stop limit** up to **100** for Small or **500** for Medium. It starts at the top of the guide.
+2. Tap **Find stops**. The app starts with rail stations, taking those with more lines first. It skips a station whose zone would overlap one already picked. Then it fills the widest gaps. When several stops would fill a gap about as well, it prefers rail, then stops with more lines.
+3. Check the preview, then tap **Use these stops**. If you move the meeting star in the preview, the move takes effect when you use the stops. You can still add or exclude stops, or **Suggest again** after a change. When you suggest again, eligible stops you added stay on the list and count toward the limit. **Undo** restores the earlier routes, stops and start.
 
-1. Choose **One start** if you know the starting stop. Set **Leaving at** to your departure time in Denver. It also becomes that day's start time. As in **Plan from start**, the estimate includes a short run after a ride. Choose **Different starts** if later rounds may start elsewhere. It checks scheduled drop-offs on up to 32 trips across the map during your hours and leaves your star in place.
-2. Choose a **Stop limit** up to **100** for Small or **500** for Medium. Tap **Find stops**. The planner keeps reachable rail stations first and favors bus stops that add more hiding area.
-3. Check the preview. With **Different starts**, each stop needs to work for at least one sampled trip. Open the list of trips to see the starting places, departure times and counts, fewest first. If your start has few options, try **One start** with your actual departure time.
-4. Tap **Use these stops**. You can still add or exclude stops, or **Suggest again** after a change. **Undo** restores the earlier routes, stops, start and start time.
+The picker considers stops inside your border with a scheduled drop-off that day. It respects your exclusions. By default it checks all RTD routes. Check **Only use my selected routes** to narrow it. Your start, hiding time and hours don't affect it, so you can change them and keep the list. A new date, border, route choice or zone radius calls for a new one.
 
-The planner tries up to two transfers, including changes between bus and rail. Check the walk between platforms and leave time for delays.
+Under the Denver travel agreement, hiders can use any RTD stop on the way. They must reach a listed stop before hiding time ends. A stop on the list may be hard to reach from your start, or have no drop-off during your hours. Open **Reach** if you want an estimate.
+
+#### If you want a list based on trips
+
+Two other choices list only stops that a scheduled trip can reach.
+
+- **One start** checks from one stop. Set **Leaving at** to your departure time in Denver. It also becomes that day's start time. As in **Plan from start**, the estimate includes a short run after a ride. Your meeting point fills in. If you try a different stop, it gets a dashed ring around its star and becomes the meeting point only when you tap **Use these stops**.
+- **Different starts** may help if later rounds start elsewhere. It checks scheduled drop-offs on up to 32 trips across the map during your hours and leaves your star in place. Open the list of trips to see the starting places, departure times and counts, fewest first.
+
+Both keep reachable rail stations first and favor bus stops that add more hiding area. They try up to two transfers, including changes between bus and rail. Check the walk between platforms and leave time for delays. If you change the hiding time or hours, suggest again.
 
 ### Check service
 
-See which stops hiders can count on during your hours. Tap **Check service** on **Game** or **Border**, after **Suggest stops** finds a list, or while you review a day. Look around as much as you like. Nobody else sees it, and your game stays the same.
+This is an optional look at the RTD schedule during your hours. Nothing here limits where you can travel or changes which stops count. Tap **Check service** on **Game** or **Border**, after **Suggest stops** finds a list, or while you review a day. Look around as much as you like. Nobody else sees it, and your game stays the same.
 
 - **Lines** ranks every RTD line with a pickup inside your border, most frequent first. The number is the typical time between pickups. On the map, dark green means 10 minutes or less, green up to 15, ocher up to 30 and red over 30. Tap a line to see each stop's less frequent direction. Tap the map to bring back all the lines.
 - **Heatmap** opens first from **Border**. It colors the ground by scheduled pickups per hour. Each stop uses its busiest line in one direction over the whole time you chose. A few closely spaced trips can still leave long gaps. Check **Lines** for those gaps. Search by stop name or tap a stop on the map to see its own number, even if you left it out of the game.
@@ -198,6 +206,8 @@ Either team can add, change or remove a day at any point in the game.
 1. Open **Game** and find **Play days**.
 2. Tap **Add a day**, the pencil to change a day or the trash can to remove one.
 3. For a new or changed day, tap **Review stops**. Check the stops and tap **Review change**, then confirm.
+
+With **Spaced Rail + Bus**, changing just the hours keeps your approved stops, including hand edits. A different date or an updated RTD schedule gives you a new list to review. Both teams keep the old list until you confirm.
 
 A round that has started keeps its day, hours and stops. Your change applies from the next round. Before a round starts, hiders can pick the new day right away. Keep at least one day.
 

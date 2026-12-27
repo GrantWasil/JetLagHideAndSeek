@@ -120,6 +120,14 @@ describe("rules page", () => {
         );
     });
 
+    test("keeps open travel a house rule and finishes on the list", () => {
+        const html = rules("small");
+        const house = section(html, "rules-house");
+        expect(house).toMatch(/Take any RTD route, walk or run/);
+        expect(house).toMatch(/must physically reach a stop in the game/);
+        expect(section(html, "rules-official")).not.toMatch(/any RTD route/);
+    });
+
     test("mentions zones past the border and the meeting point only when the board has them", () => {
         const plain = section(rules("small"), "rules-house");
         expect(plain).not.toMatch(/the game border|meeting point is/);
