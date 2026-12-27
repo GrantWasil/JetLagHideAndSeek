@@ -12,6 +12,7 @@ export const MAX_QUESTION_MILES = 50;
 export const MAX_TENTACLE_CHOICES = 12;
 export const MAX_QUESTIONS_PER_ROUND = 100;
 export const MAX_SCORE_ENTRIES = 100;
+export const MAX_ZONE_CHANGES = 100;
 export const MAX_ADJUSTMENT_MINUTES = 600;
 export const MAX_ADJUSTMENT_PERCENT = 100;
 
@@ -252,7 +253,13 @@ export const answerSchema = z.discriminatedUnion("type", [
         })
         .strict(),
     z.object({ type: z.literal("text"), text: text(500) }).strict(),
-    z.object({ type: z.literal("unable"), note }).strict(),
+    z
+        .object({
+            type: z.literal("unable"),
+            note,
+            photoUnavailable: z.literal(true).optional(),
+        })
+        .strict(),
     z.object({ type: z.literal("null") }).strict(),
     z.object({ type: z.literal("veto") }).strict(),
     z.object({ type: z.literal("remove") }).strict(),
@@ -284,8 +291,14 @@ export function answerFits(question: Question, answer: Answer): boolean {
         case "remove":
             return !!question.catalogId;
         case "veto":
-        case "unable":
             return true;
+        case "unable":
+            return (
+                !answer.photoUnavailable ||
+                (question.kind === "manual" &&
+                    !!question.requestPhoto &&
+                    entries.get(question.catalogId ?? "")?.family === "photos")
+            );
         case "text":
             return question.kind === "manual";
         case "choice":
@@ -499,6 +512,11 @@ export const zoneSizeSchema = z
     })
     .strict();
 
+export const zoneShape = {
+    moves: z.array(moveRecordSchema).max(MAX_ZONE_CHANGES).optional(),
+    zoneSizes: z.array(zoneSizeSchema).max(MAX_ZONE_CHANGES).optional(),
+};
+
 export const finishedRoundSchema = z
     .object({
         roundNumber: count.min(1),
@@ -509,7 +527,7 @@ export const finishedRoundSchema = z
         finishedAt: timestampSchema,
         exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
         ...scoreShape,
-        moves: z.array(moveRecordSchema).optional(),
+        moves: zoneShape.moves,
     })
     .strict();
 
@@ -536,8 +554,7 @@ const viewShape = {
     finishedAt: timestampSchema.optional(),
     exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
     ...scoreShape,
-    moves: z.array(moveRecordSchema).optional(),
-    zoneSizes: z.array(zoneSizeSchema).optional(),
+    ...zoneShape,
     history: z.array(finishedRoundSchema),
     publicName: publicNameSchema.optional(),
     plan: gamePlanSchema.optional(),

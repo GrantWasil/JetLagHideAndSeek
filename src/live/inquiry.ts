@@ -172,8 +172,7 @@ export function rewardText(
         return "No draw.";
     if (isLate(x, x.reply.answeredAt, pauses)) return "Late reply · no draw";
     if (!id) return undefined;
-    const entry = entries.get(id);
-    if (answer?.type === "unable" && entry?.family !== "photos")
+    if (answer.type === "unable" && !answer.photoUnavailable)
         return "Check the sheet before drawing.";
     return drawText(id, exchanges, x.seq);
 }

@@ -70,6 +70,18 @@ test("a rest stops the clock, the reply window and the answer", async ({
     );
 });
 
+test("players see the privacy reminder before entering a score during play", async ({
+    page,
+}) => {
+    await openSeeking(page, "a");
+    const panel = page.locator(".play-score[data-round='1']");
+    await panel.getByText("Add a bonus or penalty").click();
+    await expect(
+        panel.getByText(/Both teams see entries immediately.*until the catch/),
+    ).toBeVisible();
+    await expect(panel.getByLabel("Amount")).toBeEditable();
+});
+
 test("a bonus is added, undone and corrected, then the best run is shown", async ({
     page,
 }, info) => {
@@ -78,6 +90,7 @@ test("a bonus is added, undone and corrected, then the best run is shown", async
     await act(page, "b", { type: "finish" });
     const panel = page.locator(".play-score[data-round='1']");
     await panel.getByText("Add a bonus or penalty").click();
+    await expect(panel).not.toContainText("cards still in your hand");
     await panel.getByLabel("Amount").fill("50");
     await panel.getByLabel("Reason").fill("Time Trap");
     await panel.getByRole("button", { name: "Add to score" }).click();

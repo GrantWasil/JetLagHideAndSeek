@@ -187,9 +187,12 @@ export function AnswerForm({
                     )}
                 </p>
             </div>
-            {cost && !overdue && (
-                <p className="play-muted small">On-time answer · {cost}</p>
-            )}
+            {cost &&
+                !overdue &&
+                !special &&
+                (!unable || pick.photoUnavailable) && (
+                    <p className="play-muted small">On-time answer · {cost}</p>
+                )}
             {manual ? null : (
                 <div className="play-suggest" aria-live="polite">
                     {suggestion ? (
@@ -275,6 +278,34 @@ export function AnswerForm({
                         />
                         We can’t answer this
                     </label>
+                    {unable && question.requestPhoto && question.catalogId && (
+                        <>
+                            <label className="play-check">
+                                <input
+                                    type="checkbox"
+                                    checked={!!pick.photoUnavailable}
+                                    onChange={(event) =>
+                                        choose(
+                                            event.target.checked
+                                                ? {
+                                                      type: "unable",
+                                                      photoUnavailable: true,
+                                                  }
+                                                : { type: "unable" },
+                                        )
+                                    }
+                                />
+                                The subject is missing from our zone or endgame
+                                rules prevent this photo.
+                            </label>
+                            {!overdue && !pick.photoUnavailable && (
+                                <p className="play-muted small">
+                                    Check the sheet before drawing if neither
+                                    applies.
+                                </p>
+                            )}
+                        </>
+                    )}
                 </>
             ) : (
                 <fieldset className="play-answer">

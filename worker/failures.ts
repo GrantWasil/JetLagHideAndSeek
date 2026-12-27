@@ -39,9 +39,17 @@ const REJECTIONS = {
         status: 409,
         error: "Choose a different radius, no larger than this game's zones.",
     },
+    "zone-limit": {
+        status: 409,
+        error: "This round has reached the limit for that type of zone change.",
+    },
     "question-pending": {
         status: 409,
         error: "Wait for the current question to be answered.",
+    },
+    "replacement-pending": {
+        status: 409,
+        error: "Wait for the seekers to ask the replacement question and answer it before you move.",
     },
     "unavailable-question": {
         status: 409,
@@ -58,6 +66,10 @@ const REJECTIONS = {
     "incompatible-answer": {
         status: 409,
         error: "That answer does not fit the question.",
+    },
+    "card-expired": {
+        status: 409,
+        error: "The card window has closed. Send an answer instead. Late replies earn no draw.",
     },
     paused: {
         status: 409,

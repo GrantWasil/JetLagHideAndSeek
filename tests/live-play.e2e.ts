@@ -435,6 +435,51 @@ test("the catalog uses Denver's divisions and sends only the reviewed question",
     await expect(remaining).toHaveText(predicted);
 });
 
+test("the count and evidence controls recover together when area data is retried", async ({
+    page,
+}) => {
+    const areas = "**/live/denver-areas.json";
+    await page.route(areas, (route) => route.abort());
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            kind: "measuring",
+            catalogId: "measure-admin-2",
+            subject: { type: "municipality-border" },
+            at: { lat: UNION.lat, lng: UNION.lng },
+        },
+    });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "code", code: "closer" },
+    });
+    await tab(page, "History");
+    await expect(page.getByText(/Place data didn.t load/)).toBeVisible();
+    const use = page.getByRole("checkbox", { name: /Use on my map/ });
+    const header = page.locator(".play-count");
+    const count = header.locator("strong");
+    await expect(page.locator(".play-exchange")).toContainText(/closer/i);
+    await expect(use).toHaveCount(0);
+    await expect(header).toContainText("0 answers");
+    await expect(count).toHaveText("31");
+    await page.unroute(areas);
+    await page
+        .locator(".play-places-alert")
+        .getByRole("button", { name: "Try again" })
+        .click();
+    await expect(use).toBeChecked();
+    await expect(header).toContainText("1 answer");
+    await expect(count).not.toHaveText("31");
+    await use.uncheck();
+    await expect(count).toHaveText("31");
+    await expect(header).toContainText("0 answers, 1 ignored");
+});
+
 test("missing area data keeps a border question playable by hand", async ({
     page,
 }) => {
@@ -1595,6 +1640,90 @@ test("a legal null pays the repeated draw and leaves every stop possible", async
         page.getByText("Draw 3, keep 1 · 2 separate draws"),
     ).toBeVisible();
     await expect(page.locator(".play-count strong")).toHaveText("31");
+});
+
+test("Move waits until the Randomize replacement is asked and answered", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    const question = {
+        kind: "thermometer" as const,
+        catalogId: "thermometer-0.5",
+        from: { lat: 39.75, lng: -105 },
+        to: { lat: 39.74, lng: -105 },
+    };
+    await act(page, "b", { type: "ask", question });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "randomize" },
+    });
+    await expect(page.locator("#play-title")).toHaveText(
+        "Waiting for the replacement",
+    );
+    await page.getByText("Cards that change your zone").click();
+    await page.getByLabel("Move time on your card").fill("10");
+    const move = page.getByRole("button", { name: "Play Move" });
+    await expect(move).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByText(/Wait for the replacement/)).toBeVisible();
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            ...question,
+            catalogId: "thermometer-3",
+            to: { lat: 39.69, lng: -105 },
+        },
+    });
+    await expect(
+        page.getByText(/Answer question 2 before you move/),
+    ).toBeVisible();
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 2,
+        answer: { type: "code", code: "hotter" },
+    });
+    await expect(move).toBeEnabled();
+    await move.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("an impossible catalog photo earns the normal draw only after the hiders confirm the rule applies", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            kind: "manual",
+            catalogId: "photo-tree",
+            text: "A tree in your zone",
+            requestPhoto: true,
+        },
+    });
+    await page.getByLabel("We can’t answer this").check();
+    await expect(
+        page.getByText(/Check the sheet before drawing/),
+    ).toBeVisible();
+    await expect(page.getByText(/Draw 1, keep 1/)).toHaveCount(0);
+    await page.getByLabel(/The subject is missing/).check();
+    await expect(page.getByText(/Draw 1, keep 1/)).toBeVisible();
+    await page.getByRole("button", { name: "Send answer" }).click();
+    await confirm(page, "Send your answer to question 1?", "Send answer");
+    expect((await sent(page)).at(-1)?.body).toEqual({
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "unable", photoUnavailable: true },
+    });
+    await tab(page, "History");
+    await expect(page.locator(".play-exchange")).toContainText(
+        "Draw 1, keep 1",
+    );
 });
 
 test("a randomized question loads the only unused replacement and releases the original", async ({

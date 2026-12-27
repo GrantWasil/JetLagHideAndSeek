@@ -17,7 +17,7 @@ import {
 import type { Evidence } from "@/live/analysis";
 import type { BoardStop } from "@/live/board";
 import { GameMap, type LatLng, useMapFocus } from "@/live/GameMap";
-import { drawText, replacements } from "@/live/inquiry";
+import { drawText, replacements, requiredReplacement } from "@/live/inquiry";
 import { type StopState, useInspection } from "@/live/inspection";
 import { AnswerForm } from "@/live/play/AnswerForm";
 import { BoardTab } from "@/live/play/BoardTab";
@@ -35,13 +35,7 @@ import {
     toQuestion,
     validOutcome,
 } from "@/live/play/draft";
-import {
-    currentExchanges,
-    narrowsMap,
-    openMove,
-    roundEvidence,
-    zoneMiles,
-} from "@/live/play/evidence";
+import { openMove, roundEvidence, zoneMiles } from "@/live/play/evidence";
 import type { MapAnswers } from "@/live/play/EvidenceList";
 import { HidePicker } from "@/live/play/HidePicker";
 import { HistoryTab, type Shown } from "@/live/play/HistoryTab";
@@ -150,7 +144,12 @@ export function RoundScreen(props: RoundScreenProps) {
     return (
         <>
             <Round
-                key={view.plan?.current.key}
+                key={JSON.stringify([
+                    props.storageKey,
+                    view.team,
+                    view.roundNumber,
+                    view.plan?.current.key,
+                ])}
                 {...props}
                 blocked={blocked}
                 kept={kept}
@@ -200,10 +199,19 @@ function Round({
     const move = openMove(view);
     const leftStationId =
         view.role === "hider" ? view.leftStationId : undefined;
-    const applicable = useMemo(() => currentExchanges(view), [view]);
+    const { ignored, toggle } = useIgnored(storageKey, view.roundNumber);
+    const { applicable, list, confirmed } = useMemo(
+        () =>
+            roundEvidence(
+                view,
+                fullMiles,
+                analysis,
+                hider ? undefined : ignored,
+            ),
+        [view, fullMiles, analysis, hider, ignored],
+    );
     const recent = lastAnswered(view);
     const answered = recent && applicable.includes(recent) ? recent : undefined;
-    const { ignored, toggle } = useIgnored(storageKey, view.roundNumber);
     const late =
         view.phase === "hiding" &&
         view.deadline !== undefined &&
@@ -275,25 +283,11 @@ function Round({
         trialCount.current = plan.trials.length;
     }, [trialCount, plan.trials]);
 
-    const confirmed = useMemo(
-        () => roundEvidence(view, fullMiles, hider ? undefined : ignored),
-        [view, fullMiles, hider, ignored],
-    );
     const mapAnswers = useMemo<MapAnswers | undefined>(
-        () =>
-            hider
-                ? undefined
-                : {
-                      list: applicable.filter((item) =>
-                          narrowsMap(item, analysis),
-                      ),
-                      ignored,
-                      toggle,
-                  },
-        [hider, applicable, analysis, ignored, toggle],
+        () => (hider ? undefined : { list, ignored, toggle }),
+        [hider, list, ignored, toggle],
     );
-    const ignoredCount =
-        mapAnswers?.list.filter(({ seq }) => ignored.has(seq)).length ?? 0;
+    const ignoredCount = list.length - confirmed.length;
     const confirmedIds = useMemo(
         () => analysis.possibleIds(confirmed),
         [analysis, confirmed],
@@ -1043,7 +1037,15 @@ function Round({
                                                     ? "Resume the round before changing your zone."
                                                     : blocked
                                             }
-                                            pendingSeq={pendingSeq}
+                                            moveBlocked={
+                                                pendingSeq !== null
+                                                    ? `Answer question ${pendingSeq} before you move.`
+                                                    : requiredReplacement(
+                                                            view.exchanges,
+                                                        )
+                                                      ? "Wait for the replacement question and answer it before you move."
+                                                      : null
+                                            }
                                             running={running}
                                             onMove={startMove}
                                             onResize={resizeZone}

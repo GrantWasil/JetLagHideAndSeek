@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { canAsk, questionCost, replacements, rewardText } from "@/live/inquiry";
 import { confirmedEvidence } from "@/live/play/questions";
-import type { Answer, ExchangeRecord } from "@/live/protocol";
+import { type Answer, answerFits, type ExchangeRecord } from "@/live/protocol";
 
 function exchange(
     seq: number,
@@ -59,8 +59,31 @@ describe("physical card costs", () => {
         expect(confirmedEvidence(exchanges)).toEqual([]);
     });
     it("keeps a legitimate inability to take a photo distinct from a veto", () => {
-        const x = exchange(1, "photo-tree", { type: "unable" });
+        const unknown = exchange(1, "photo-tree", { type: "unable" });
+        expect(rewardText(unknown, [unknown])).toBe(
+            "Check the sheet before drawing.",
+        );
+        const answer = { type: "unable", photoUnavailable: true } as const;
+        const x = exchange(1, "photo-tree", answer);
+        x.question = {
+            kind: "manual",
+            text: "Tree?",
+            requestPhoto: true,
+            catalogId: "photo-tree",
+        };
+        expect(answerFits(x.question, answer)).toBe(true);
+        expect(answerFits({ ...x.question, requestPhoto: false }, answer)).toBe(
+            false,
+        );
+        expect(
+            answerFits({ ...x.question, catalogId: "measure-admin-1" }, answer),
+        ).toBe(false);
         expect(rewardText(x, [x])).toBe("Draw 1, keep 1");
+        const late = {
+            ...x,
+            reply: { answer, answeredAt: x.askedAt + 600_001 },
+        };
+        expect(rewardText(late, [late])).toMatch(/no draw/);
     });
     it("retains null-capable questions and excludes prior uses, removed entries and undefined divisions from replacements", () => {
         const prior = [

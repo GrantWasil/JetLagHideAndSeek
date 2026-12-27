@@ -2,7 +2,7 @@ import { MapPin } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { BoardRoute, BoardStop } from "@/live/board";
-import { rewardText } from "@/live/inquiry";
+import { requiredReplacement, rewardText } from "@/live/inquiry";
 import type { CommandType, ExchangeRecord, TeamView } from "@/live/protocol";
 import { stoppages } from "@/live/scoring";
 
@@ -284,7 +284,11 @@ export function PlayTab({
                                 className="play-section"
                                 aria-labelledby="play-title"
                             >
-                                <h2 id="play-title">No question waiting</h2>
+                                <h2 id="play-title">
+                                    {requiredReplacement(view.exchanges)
+                                        ? "Waiting for the replacement"
+                                        : "No question waiting"}
+                                </h2>
                                 <p className="play-muted">
                                     {seekers} has asked {view.exchanges.length}{" "}
                                     {view.exchanges.length === 1

@@ -34,16 +34,6 @@ export function currentExchanges({
         : exchanges.filter(({ seq }) => seq > lastSeq);
 }
 
-/** Whether ignoring this answer could change the map. */
-export function narrowsMap(
-    exchange: ExchangeRecord,
-    analysis: Pick<Analysis, "available">,
-): boolean {
-    return confirmedEvidence([exchange]).some(({ question }) =>
-        analysis.available(question),
-    );
-}
-
 /**
  * Each answer keeps the zone size from when its question was asked. A zone that
  * shrank later must not rule out places the hiders could have answered from.
@@ -51,13 +41,21 @@ export function narrowsMap(
 export function roundEvidence(
     round: RoundZone,
     fullMiles: number,
+    analysis: Pick<Analysis, "available">,
     ignored: ReadonlySet<number> = NONE,
-): Evidence[] {
-    return currentExchanges(round).flatMap((exchange) => {
-        if (ignored.has(exchange.seq)) return [];
-        return confirmedEvidence([exchange]).map((evidence) => ({
+) {
+    const applicable = currentExchanges(round);
+    const list: ExchangeRecord[] = [];
+    const confirmed: Evidence[] = [];
+    for (const exchange of applicable) {
+        const [evidence] = confirmedEvidence([exchange]);
+        if (!evidence || !analysis.available(evidence.question)) continue;
+        list.push(exchange);
+        if (ignored.has(exchange.seq)) continue;
+        confirmed.push({
             ...evidence,
             zoneMiles: zoneMiles(round, fullMiles, exchange.seq),
-        }));
-    });
+        });
+    }
+    return { applicable, list, confirmed };
 }

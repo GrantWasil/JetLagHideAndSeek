@@ -865,6 +865,11 @@ async function firstRun(call) {
                     command: command("ask", replaced.revision, { question }),
                 });
             assertError(await next(question), 409);
+            const move = await send(hider, {
+                command: command("move", replaced.revision, { minutes: 1 }),
+            });
+            assertError(move, 409);
+            assert.match(move.json.error, /replacement/i);
             const required = snapshotOf(
                 await next({
                     ...question,

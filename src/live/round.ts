@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { Board, Size } from "./board";
 import { publicNameSchema } from "./directory";
-import { canAsk, replacements } from "./inquiry";
+import { canAsk, replacements, requiredReplacement } from "./inquiry";
 import {
     byDate,
     dayRef,
@@ -21,7 +21,7 @@ import {
     lockRecordSchema,
     MAX_QUESTIONS_PER_ROUND,
     MAX_SCORE_ENTRIES,
-    moveRecordSchema,
+    MAX_ZONE_CHANGES,
     type Pause,
     type Phase,
     type Role,
@@ -32,8 +32,8 @@ import {
     type TeamView,
     timestampSchema,
     usesResponseCard,
+    zoneShape,
     type ZoneSize,
-    zoneSizeSchema,
 } from "./protocol";
 import { isLate, isPaused, stoppages } from "./scoring";
 
@@ -42,8 +42,7 @@ const exchanges = z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND);
 const zoneHistory = {
     /** Kept from the first move on, because each new lock has a later time. */
     seekingStartedAt: timestampSchema.optional(),
-    moves: z.array(moveRecordSchema).optional(),
-    zoneSizes: z.array(zoneSizeSchema).optional(),
+    ...zoneShape,
 };
 
 const roundSchema = z.discriminatedUnion("stage", [
@@ -113,11 +112,14 @@ export type Rejection =
     | "same-stop"
     | "moving"
     | "zone-size"
+    | "zone-limit"
     | "question-pending"
+    | "replacement-pending"
     | "unavailable-question"
     | "question-limit"
     | "not-pending-question"
     | "incompatible-answer"
+    | "card-expired"
     | "paused"
     | "not-paused"
     | "score-limit"
@@ -411,8 +413,12 @@ function transition(
             if (!round.lock) return "moving";
             if (isPaused(round.pauses)) return "paused";
             if (rules.eligibleStopIds.size < 2) return "same-stop";
+            if ((round.moves?.length ?? 0) >= MAX_ZONE_CHANGES)
+                return "zone-limit";
             const last = round.exchanges.at(-1);
             if (last && !last.reply) return "question-pending";
+            if (requiredReplacement(round.exchanges))
+                return "replacement-pending";
             return {
                 next: {
                     ...keep,
@@ -458,6 +464,7 @@ function transition(
                 changedAt: now,
                 lastSeq: round.exchanges.length,
             });
+            if (sizes.length > MAX_ZONE_CHANGES) return "zone-limit";
             return {
                 next: {
                     ...keep,
@@ -529,7 +536,7 @@ function transition(
                 usesResponseCard(command.answer) &&
                 isLate(pending, now, stoppages(round))
             )
-                return "incompatible-answer";
+                return "card-expired";
             let replacementId: string | undefined;
             if (command.answer.type === "randomize") {
                 const pool = replacements(

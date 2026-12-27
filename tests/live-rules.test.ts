@@ -65,6 +65,8 @@ describe("rules page", () => {
     test("keeps Denver's division and border rulings out of the official rules", () => {
         const html = rules("medium");
         const denver = section(html, "rules-denver");
+        expect(denver).toContain("state to county to municipality");
+        expect(denver).toContain("Denver skips the state");
         expect(denver).toMatch(/1st division is the county/);
         expect(denver).toMatch(/2nd is the city or town/);
         expect(denver).toMatch(
@@ -74,6 +76,10 @@ describe("rules page", () => {
         const official = section(html, "rules-official");
         expect(official).not.toMatch(/county|city limit|Denver/i);
         expect(official).toMatch(/within 5 feet/);
+        expect(official).toContain("Vol. 1’s Gilded Inquiry");
+        expect(official).toContain(
+            "subject is missing from the zone or endgame",
+        );
     });
 
     test("shows a standard board as the book's settings", () => {
@@ -110,7 +116,7 @@ describe("rules page", () => {
             excludedStopIds: stops.slice(0, 2).map(({ id }) => id),
         });
         expect(setting(html, "Hiding stops")).toBe(
-            "29 House setting. Book suggests 30 to 100",
+            "29 Outside the suggested range. Book suggests 30 to 100",
         );
     });
 

@@ -7,7 +7,6 @@ import { createBoard, starterSetup } from "@/live/board";
 import { initialPlan, reducePlan } from "@/live/play/draft";
 import {
     currentExchanges,
-    narrowsMap,
     openMove,
     roundEvidence,
     zoneMiles,
@@ -17,6 +16,7 @@ import { readIgnored, writeIgnored } from "@/live/play/useIgnored";
 import {
     type Command,
     commandSchema,
+    MAX_ZONE_CHANGES,
     type Question,
     type TeamId,
     teamViewSchema,
@@ -140,10 +140,49 @@ const moved = () => run(moving(), "a", lock(EVANS.id), T + 20 * MINUTE);
 
 const possible = (state: GameState, now: number, ignored?: Set<number>) =>
     analysis.possibleIds(
-        roundEvidence(projectView(state, "b", now), FULL, ignored),
+        roundEvidence(projectView(state, "b", now), FULL, analysis, ignored)
+            .confirmed,
     );
 
 describe("moving to a new stop", () => {
+    it("limits saved moves and size changes but still allows corrections at the limit", () => {
+        const game = seeking();
+        if (game.round.stage !== "active")
+            throw new Error("Expected an active game");
+        const changes = Array.from({ length: MAX_ZONE_CHANGES }, (_, i) => ({
+            lastSeq: 0,
+            changedAt: SEEKING + i,
+            radiusMiles: FULL - (i + 1) / 1000,
+        }));
+        const moves = changes.map(({ lastSeq, changedAt: startedAt }) => ({
+            startedAt,
+            lastSeq,
+            deadline: startedAt + MINUTE,
+            endedAt: startedAt + MINUTE,
+        }));
+        const full = gameStateSchema.parse({
+            ...game,
+            round: { ...game.round, moves, zoneSizes: changes },
+        });
+        expect(reason(full, "a", { type: "move", minutes: 1 }, T)).toBe(
+            "zone-limit",
+        );
+        expect(reason(full, "a", resize(0.01), T)).toBe("zone-limit");
+        expect(
+            projectView(run(full, "a", resize(FULL), T), "b", T).zoneSizes,
+        ).toBeUndefined();
+        const view = projectView(full, "b", T);
+        expect(
+            teamViewSchema.safeParse({ ...view, moves: [...moves, moves[0]] })
+                .success,
+        ).toBe(false);
+        expect(
+            teamViewSchema.safeParse({
+                ...view,
+                zoneSizes: [...changes, changes[0]],
+            }).success,
+        ).toBe(false);
+    });
     it("holds the score and locks for the full card time and until the new stop", () => {
         const game = moving();
         const due = T + 10 * MINUTE;
@@ -455,12 +494,15 @@ describe("ignored answers", () => {
             { type: "answer", questionSeq: 3, answer: { type: "unable" } },
             T + 3,
         );
-        const { exchanges } = projectView(game, "b", T + 3);
-        expect(exchanges.map((item) => narrowsMap(item, analysis))).toEqual([
-            true,
-            false,
-            false,
-        ]);
+        const view = projectView(game, "b", T + 3);
+        const evidence = roundEvidence(view, FULL, analysis);
+        expect(evidence.list).toEqual([view.exchanges[0]]);
+        expect(evidence.confirmed).toHaveLength(1);
+        expect(roundEvidence(view, FULL, { available: () => false })).toEqual({
+            applicable: view.exchanges,
+            list: [],
+            confirmed: [],
+        });
     });
 
     it("lasts through a reload for that game, team and round only", () => {

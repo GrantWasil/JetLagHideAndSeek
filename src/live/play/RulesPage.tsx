@@ -61,7 +61,7 @@ interface Setting {
     label: string;
     value: string;
     book: string;
-    changed: boolean;
+    notice: string | null;
 }
 
 function boardSettings({ setup, stops }: Board): Setting[] {
@@ -74,25 +74,31 @@ function boardSettings({ setup, stops }: Board): Setting[] {
             label: "Hiding time",
             value: `${hidingMinutes} min`,
             book: `Book default ${DEFAULT_HIDING_MINUTES[size]} min`,
-            changed: hidingMinutes !== DEFAULT_HIDING_MINUTES[size],
+            notice:
+                hidingMinutes !== DEFAULT_HIDING_MINUTES[size]
+                    ? "House setting."
+                    : null,
         },
         {
             label: "Zone radius",
             value: formatMiles(radiusMiles),
             book: `Book default ${formatMiles(DEFAULT_RADIUS_MILES)}`,
-            changed: radiusMiles !== DEFAULT_RADIUS_MILES,
+            notice:
+                radiusMiles !== DEFAULT_RADIUS_MILES ? "House setting." : null,
         },
         {
             label: "Map area",
             value: `${formatArea(fit.areaSqMi)} sq mi`,
             book: `Book suggests ${range(fit.guidance.areaSqMi)} sq mi`,
-            changed: fit.area !== "within",
+            notice:
+                fit.area !== "within" ? "Outside the suggested range." : null,
         },
         {
             label: "Hiding stops",
             value: formatCount(stops.length),
             book: `Book suggests ${range(fit.guidance.stops)}`,
-            changed: fit.stops !== "within",
+            notice:
+                fit.stops !== "within" ? "Outside the suggested range." : null,
         },
     ];
 }
@@ -115,9 +121,9 @@ function BoardSettings({ board }: { board: Board }) {
                             <strong className="num">{setting.value}</strong>
                             <span
                                 className="num"
-                                data-changed={setting.changed || undefined}
+                                data-changed={setting.notice ? true : undefined}
                             >
-                                {setting.changed ? "House setting. " : null}
+                                {setting.notice && setting.notice + " "}
                                 {setting.book}
                             </span>
                         </dd>
@@ -224,6 +230,12 @@ export function RulesPage({ board }: { board: Board }) {
                             otherwise. They have 5 minutes, or 10 for a photo.
                         </li>
                         <li>
+                            An on-time “unable” reply earns the photo draw if
+                            the subject is missing from the zone or endgame
+                            rules keep the hiders from reaching the required
+                            spot.
+                        </li>
+                        <li>
                             If an answer is late, hiding time pauses until it
                             arrives and the hiders draw no cards for it.
                         </li>
@@ -251,8 +263,8 @@ export function RulesPage({ board }: { board: Board }) {
                         </li>
                         <li>
                             A veto earns no draw. Asking the same question again
-                            counts as a repeat. Gilded Inquiry removes the
-                            question for the round.
+                            counts as a repeat. Vol. 1’s Gilded Inquiry removes
+                            the question for the round.
                         </li>
                         <li>
                             Randomize replaces the question with another unused
@@ -314,7 +326,8 @@ export function RulesPage({ board }: { board: Board }) {
                     </p>
                     <Topic title="Counties and cities">
                         <li>
-                            There’s no state question. The{" "}
+                            The U.S. rules go from state to county to
+                            municipality. Denver skips the state. The{" "}
                             <strong>1st division is the county</strong> and the{" "}
                             <strong>2nd is the city or town</strong>. The 3rd
                             and 4th aren’t used.
@@ -410,7 +423,7 @@ export function RulesPage({ board }: { board: Board }) {
                             <strong>Other outcomes and cards</strong>. Card
                             options close at the reply deadline. For Randomize,
                             load the chosen replacement in Plan before you ask
-                            again.
+                            again. Answer that replacement before playing Move.
                         </li>
                         <li>
                             Suspect a misleading answer? Clear{" "}

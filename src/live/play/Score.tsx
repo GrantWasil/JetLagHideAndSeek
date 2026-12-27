@@ -63,10 +63,11 @@ function readAmount(kind: Kind, text: string): Amount | string {
 
 function AdjustmentForm({
     roundNumber,
+    over,
     blocked,
     running,
     onRun,
-}: ScoreControls & { roundNumber: number }) {
+}: ScoreControls & { roundNumber: number; over: boolean }) {
     const id = useId();
     const [open, setOpen] = useState(false);
     const [kind, setKind] = useState<Kind>("bonus");
@@ -108,6 +109,13 @@ function AdjustmentForm({
             </button>
             {open ? (
                 <div className="play-score__form">
+                    {!over && (
+                        <p className="play-hint">
+                            Both teams see entries immediately. Wait until the
+                            catch to enter bonuses from cards still in your
+                            hand.
+                        </p>
+                    )}
                     <Choices
                         legend="Type"
                         name={`${id}-kind`}
@@ -306,6 +314,7 @@ export function ScorePanel({
             <StoppedTimes round={round} now={now} />
             <AdjustmentForm
                 roundNumber={roundNumber}
+                over={over}
                 blocked={blocked}
                 running={running}
                 onRun={onRun}

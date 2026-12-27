@@ -742,9 +742,7 @@ describe("catalog outcomes", () => {
             );
             const due = DEADLINE + 8 * MINUTE;
             expect(reason(resumed, "a", card, due)).toBe("accepted");
-            expect(reason(resumed, "a", card, due + 1)).toBe(
-                "incompatible-answer",
-            );
+            expect(reason(resumed, "a", card, due + 1)).toBe("card-expired");
             expect(reason(resumed, "a", inside, due + 1)).toBe("accepted");
         },
     );
@@ -776,6 +774,43 @@ describe("catalog outcomes", () => {
         expect(reason(state, "b", radius, DEADLINE + 2000)).toBe(
             "unavailable-question",
         );
+        const move = { type: "move", minutes: 10 } as const;
+        expect(reason(state, "a", move, DEADLINE + 2000)).toBe(
+            "replacement-pending",
+        );
+        const replacement = run(
+            state,
+            "b",
+            {
+                type: "ask",
+                question:
+                    id === "radar-100"
+                        ? {
+                              kind: "manual",
+                              catalogId: id,
+                              text: "Are you within 100 mi?",
+                          }
+                        : {
+                              ...radius.question,
+                              catalogId: id,
+                              miles:
+                                  id === "radar-choose"
+                                      ? 2
+                                      : Number(id?.slice("radar-".length)),
+                          },
+            },
+            DEADLINE + 3000,
+        );
+        expect(reason(replacement, "a", move, DEADLINE + 4000)).toBe(
+            "question-pending",
+        );
+        const answered = run(
+            replacement,
+            "a",
+            { ...inside, questionSeq: 2, answer: { type: "veto" } },
+            DEADLINE + 5000,
+        );
+        expect(reason(answered, "a", move, DEADLINE + 6000)).toBe("accepted");
     });
     it("rejects invented, mismatched and ineligible identities and illegal nulls", () => {
         for (const catalogId of [

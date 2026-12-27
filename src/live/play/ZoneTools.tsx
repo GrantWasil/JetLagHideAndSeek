@@ -68,7 +68,7 @@ export function ZoneTools({
     radiusMiles,
     fullMiles,
     blocked,
-    pendingSeq,
+    moveBlocked,
     running,
     onMove,
     onResize,
@@ -76,7 +76,7 @@ export function ZoneTools({
     radiusMiles: number;
     fullMiles: number;
     blocked: string | null;
-    pendingSeq: number | null;
+    moveBlocked: string | null;
     running: CommandType | null;
     onMove: (minutes: number) => void;
     onResize: (miles: number) => void;
@@ -126,12 +126,7 @@ export function ZoneTools({
                     label="Play Move"
                     runningLabel="Starting…"
                     running={running === "move"}
-                    blocked={
-                        blocked ??
-                        (pendingSeq === null
-                            ? timeProblem
-                            : `Answer question ${pendingSeq} before you move.`)
-                    }
+                    blocked={blocked ?? moveBlocked ?? timeProblem}
                     onRun={() => onMove(minutes)}
                 />
                 <div className="play-field">
