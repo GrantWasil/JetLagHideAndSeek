@@ -14,9 +14,15 @@ The new game has five kinds of state with different audiences.
 
 Team A hides first. Each team has a separate invite. Switching roles changes the round, so the same invites keep working. Anyone holding a team link can act for that team, and a link cannot be replaced or revoked. Display names help teammates recognize each other. They cannot verify who received the invitation.
 
-The server uses its own clock. Seeking can begin when the hiding period ends and the hiders have locked a stop. An early lock advances the hiders' revision while the seekers' revision stays unchanged. A phone checks the phase as well as the revision because reaching the deadline can change the phase without another command. If a lock comes after the deadline, seeking starts at the lock instead. The timer measures unadjusted seeking time. A catch closes the round, including any unanswered question.
+The server uses its own clock. Seeking can begin when the hiding period ends and the hiders have locked a stop. An early lock advances the hiders' revision while the seekers' revision stays unchanged. A phone checks the phase as well as the revision because reaching the deadline can change the phase without another command. If a lock comes after the deadline, seeking starts at the lock instead. A catch closes the round, including any unanswered question.
 
 Every confirmed action carries a unique ID and the revision the player reviewed. If two teammates confirm at once, one change succeeds and the other sees the updated game. An explicit retry after a lost response uses the same ID and payload. It returns the current view for that team, including after a role swap. A client sends settings and reviewed stop IDs, and the server builds the board from its own copy of the schedule. No client can pick its own role or answer on behalf of the other team.
+
+## Questions and draws
+
+An official question keeps its catalog ID alongside the submitted pins, choices or text. The server checks the board size, question type and eligible targets in the catalog. Players verify the wording of manual questions. Custom questions and entries saved before IDs were added stay outside the official repeat count.
+
+Each phone calculates the draw sequence from the earlier uses of the same ID in that round. A veto uses the question. A Randomize reply saves the selected replacement ID, so a retry returns the original choice. Only that replacement can be asked next. The unused original stays available. The [base power-ups](https://jqchong.github.io/jet-lag/docs/hiding/the_hider_deck/powerups) and [Vol. 1 Gilded Inquiry](https://rules.jetlagthegame.com/expansion/) have distinct effects on availability.
 
 ## Planned dates
 

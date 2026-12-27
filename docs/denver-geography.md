@@ -142,6 +142,10 @@ The [U.S. Census Bureau's TIGERweb](https://www.census.gov/data/developers/data-
 
 A location inside a county and outside every incorporated place gets an unincorporated label for that county, following [the Denver area convention](adr/0002-admin-zones-county-osm-municipality-custom.md). Close to a boundary the lookup returns possible areas. The margin is at least 30 meters and expands to account for an uncertain position. At the edge of the source rectangle, the app may have insufficient coverage.
 
+For Measuring, use the nearest real county line or incorporated city or town limit in play. The app clips each line to the game border before measuring. A line that enters and leaves the map counts between the crossings, even when both endpoints fall outside. Holes and detached parts count. The cut along the game outline adds no new line. Each team can be nearest a different segment.
+
+On the Small starter board, Union Station is about 2.53 mi from the nearest eligible county line. Evans Station is about 3.01 mi away. Its nearer line, about 0.71 mi away, comes into play on Medium. The map retains both answers when the distance difference falls within the combined uncertainty of the two positions. If the board extends beyond the Census data, the app also checks whether a missing line could be nearer.
+
 ## Landmarks
 
 The [landmark data](../public-live/live/denver-landmarks.json) © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) comes from [Geofabrik's Colorado extract](https://download.geofabrik.de/north-america/us/colorado.html) dated December 20, 2026. It is a derivative database under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/), separate from the repository's software license. The deployed download path is `/live/denver-landmarks.json`.
