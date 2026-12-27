@@ -9,7 +9,10 @@ import { answerFor, type Outcome } from "./questions";
 
 export const PHOTO_CAPTION = "Photo attached";
 
-export type Pick = { type: "outcome"; outcome: Outcome } | { type: "unable" };
+export type Pick =
+    | { type: "outcome"; outcome: Outcome }
+    | { type: "unable"; photoUnavailable?: true }
+    | Extract<Answer, { type: "null" | "veto" | "remove" | "randomize" }>;
 
 export interface ReplyDraft {
     seq: number | null;
@@ -29,7 +32,12 @@ export function pickOf(answer: Answer): Pick | null {
     if (answer.type === "choice") {
         return { type: "outcome", outcome: answer.index };
     }
-    return answer.type === "unable" ? { type: "unable" } : null;
+    return answer.type === "unable"
+        ? {
+              type: "unable",
+              ...(answer.photoUnavailable && { photoUnavailable: true }),
+          }
+        : null;
 }
 
 export function suggestedOutcome(
@@ -50,7 +58,7 @@ export function currentPick(
 
 export function samePick(a: Pick | null, b: Pick | null): boolean {
     if (!a || !b) return a === b;
-    if (a.type === "unable" || b.type === "unable") return a.type === b.type;
+    if (a.type !== "outcome" || b.type !== "outcome") return a.type === b.type;
     return a.outcome === b.outcome;
 }
 
@@ -65,7 +73,12 @@ export function buildAnswer(
     const extra = trimmed ? { note: trimmed } : {};
     let answer: Answer;
     if (pick?.type === "unable") {
-        answer = { type: "unable", ...extra };
+        if (pick.photoUnavailable && hasPhoto)
+            return "Remove the photo or send it as your answer.";
+        answer = { ...pick, ...extra };
+    } else if (pick && pick.type !== "outcome") {
+        if (hasPhoto) return "Remove the photo before sending this outcome.";
+        answer = pick;
     } else if (question.kind === "manual") {
         const body = text.trim() || (hasPhoto ? PHOTO_CAPTION : "");
         if (!body) return "Write an answer or add a photo.";

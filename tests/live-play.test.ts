@@ -36,7 +36,6 @@ import {
     describe as describeQuestion,
     divider,
     outcomeLabel,
-    outcomesOf,
     previewAnswers,
     shapesOf,
 } from "@/live/play/questions";
@@ -49,6 +48,7 @@ import {
 import { placeName, searchStops } from "@/live/play/stops";
 import {
     type ExchangeRecord,
+    outcomesOf,
     type Question,
     questionSchema,
     type TeamView,
@@ -75,7 +75,7 @@ function smallBoard(): Board {
 
 const board = smallBoard();
 const analysis = createAnalysis(board, geography);
-const atlas = atlasOf(board, geography.areas);
+const atlas = atlasOf(board, analysis);
 const env: DraftEnv = {
     atlas,
     nearby: (category, center, miles) =>
@@ -250,6 +250,15 @@ describe("question drafts", () => {
         ).toMatchObject({
             subject: { type: "nearest-landmark", category: "park" },
         });
+        for (const topic of ["county-border", "municipality-border"] as const) {
+            expect(
+                question(edit(measuring, { type: "measure", topic })),
+            ).toEqual({
+                kind: "measuring",
+                at: { lat: union.lat, lng: union.lng },
+                subject: { type: topic },
+            });
+        }
         const manual = edit(start, { type: "kind", kind: "manual" });
         expect(
             toQuestion(edit(manual, { type: "text", text: "   " }), env),
@@ -360,6 +369,16 @@ describe("question drafts", () => {
                 kind: "measuring",
                 at: { lat: 39.75, lng: -105 },
                 subject: { type: "nearest-landmark", category: "zoo" },
+            },
+            {
+                kind: "measuring",
+                at: { lat: 39.75, lng: -105 },
+                subject: { type: "county-border" },
+            },
+            {
+                kind: "measuring",
+                at: { lat: 39.75, lng: -105 },
+                subject: { type: "municipality-border" },
             },
             {
                 kind: "tentacles",
@@ -522,6 +541,34 @@ describe("question text", () => {
         expect(describeQuestion(county, atlas).hint).toBe(
             "That pin is in Denver.",
         );
+    });
+
+    it("tells hiders which line to measure and how far the seekers' pin is", () => {
+        for (const [type, line] of [
+            ["county-border", "county line"],
+            ["municipality-border", "city or town limit"],
+        ] as const) {
+            const border: Question = {
+                kind: "measuring",
+                at: { lat: union.lat, lng: union.lng },
+                subject: { type },
+            };
+            const rule = `Use your nearest ${line} inside the game, from either side. The outline alone doesn't count.`;
+            const { text, hint } = describeQuestion(border, atlas);
+            expect(text).toBe(
+                `Are you closer to a ${line} than we are at Union Station?`,
+            );
+            expect(hint).toMatch(
+                / That pin is \d+\.\d+ mi from its nearest one\.$/,
+            );
+            expect(hint?.startsWith(rule)).toBe(true);
+            expect(describeQuestion(border, atlasOf(board)).hint).toBe(rule);
+            expect(
+                outcomesOf(border).map((outcome) =>
+                    outcomeLabel(border, outcome),
+                ),
+            ).toEqual(["Closer", "Farther"]);
+        }
     });
 
     it("labels tentacle choices, unable and text answers", () => {

@@ -1,8 +1,17 @@
 import { MapPin } from "lucide-react";
+import { Fragment, type ReactNode } from "react";
 
-import type { ExchangeRecord, FinishedRound, TeamId } from "@/live/protocol";
+import { rewardText } from "@/live/inquiry";
+import type {
+    ExchangeRecord,
+    FinishedRound,
+    MoveRecord,
+    TeamId,
+} from "@/live/protocol";
+import { type Pause, scoreOf, stoppages } from "@/live/scoring";
 
 import { clockTime, elapsed } from "./clock";
+import { IgnoreToggle, type MapAnswers } from "./EvidenceList";
 import {
     answerNote,
     answerText,
@@ -13,6 +22,13 @@ import {
 import { ReplyPhoto } from "./ReplyPhoto";
 import { teamName } from "./teams";
 
+function roundResult(round: FinishedRound): string {
+    const { raw, final } = scoreOf(round, round.finishedAt);
+    return final === raw
+        ? `found after ${elapsed(raw)}`
+        : `final time ${elapsed(final)}`;
+}
+
 export interface Shown {
     round: number;
     seq: number;
@@ -21,21 +37,27 @@ export interface Shown {
 function Exchange({
     round,
     exchange,
+    reward,
+    finished,
     hidingTeam,
     atlas,
     photoIds,
     loadPhoto,
     shown,
     onShow,
+    answers,
 }: {
     round: number;
     exchange: ExchangeRecord;
+    reward?: string;
+    finished: boolean;
     hidingTeam: TeamId;
     atlas: Atlas;
     photoIds: ReadonlySet<string>;
     loadPhoto: (id: string) => Promise<Blob>;
     shown: boolean;
     onShow: (shown: Shown) => void;
+    answers: MapAnswers | undefined;
 }) {
     const { question, reply } = exchange;
     const text = describe(question, atlas);
@@ -59,9 +81,12 @@ function Exchange({
                 </p>
             ) : (
                 <p className="play-muted">
-                    Waiting for {teamName(hidingTeam)} to answer.
+                    {finished
+                        ? "Round ended before an answer. No draw."
+                        : `Waiting for ${teamName(hidingTeam)} to answer.`}
                 </p>
             )}
+            {reward && <p className="play-hint">{reward}</p>}
             <div className="play-inline">
                 {focusOf(question) ? (
                     <button
@@ -73,6 +98,9 @@ function Exchange({
                         <MapPin aria-hidden size={16} />
                         {shown ? "On the map" : "Show on map"}
                     </button>
+                ) : null}
+                {answers?.list.includes(exchange) ? (
+                    <IgnoreToggle exchange={exchange} answers={answers} />
                 ) : null}
             </div>
             {reply && (
@@ -88,54 +116,109 @@ function Exchange({
     );
 }
 
+function Move({ move, team }: { move: MoveRecord; team: TeamId }) {
+    return (
+        <li className="play-move">
+            <strong>
+                {teamName(team)}{" "}
+                {move.endedAt === undefined
+                    ? "is moving"
+                    : "moved to a new stop"}
+            </strong>
+            <span className="play-muted small num">
+                {clockTime(move.startedAt)} –{" "}
+                {move.endedAt === undefined ? "now" : clockTime(move.endedAt)}
+                {move.lastSeq > 0
+                    ? ". Answers before this don’t apply to the new zone."
+                    : ""}
+            </span>
+        </li>
+    );
+}
+
 export function HistoryTab({
     roundNumber,
     hidingTeam,
     exchanges,
+    moves,
+    answers,
     history,
     atlas,
     photoIds,
     loadPhoto,
     shown,
     onShow,
+    standings,
+    scoreFor,
+    pauses,
+    finished,
 }: {
     roundNumber: number;
     hidingTeam: TeamId;
     exchanges: readonly ExchangeRecord[];
+    moves: readonly MoveRecord[] | undefined;
+    answers: MapAnswers | undefined;
     history: readonly FinishedRound[];
     atlas: Atlas;
     photoIds: ReadonlySet<string>;
     loadPhoto: (id: string) => Promise<Blob>;
     shown: Shown | undefined;
     onShow: (shown: Shown) => void;
+    standings: ReactNode;
+    pauses: readonly Pause[];
+    finished: boolean;
+    scoreFor: (round: FinishedRound) => ReactNode;
 }) {
     const list = (
         round: number,
         team: TeamId,
         items: readonly ExchangeRecord[],
-    ) => (
-        <ol className="play-exchanges" reversed>
-            {[...items].reverse().map((exchange) => (
-                <Exchange
-                    key={exchange.seq}
-                    round={round}
-                    exchange={exchange}
-                    hidingTeam={team}
-                    atlas={atlas}
-                    photoIds={photoIds}
-                    loadPhoto={loadPhoto}
-                    shown={shown?.round === round && shown.seq === exchange.seq}
-                    onShow={onShow}
-                />
-            ))}
-        </ol>
-    );
+        stopped: readonly Pause[],
+        moved: readonly MoveRecord[] = [],
+    ) => {
+        const movesAfter = (seq: number) =>
+            moved
+                .filter((move) => move.lastSeq === seq)
+                .reverse()
+                .map((move) => (
+                    <Move key={move.startedAt} move={move} team={team} />
+                ));
+        return (
+            <ol className="play-exchanges" reversed>
+                {[...items].reverse().map((exchange) => (
+                    <Fragment key={exchange.seq}>
+                        {movesAfter(exchange.seq)}
+                        <Exchange
+                            round={round}
+                            finished={finished || round < roundNumber}
+                            reward={rewardText(exchange, items, stopped)}
+                            exchange={exchange}
+                            hidingTeam={team}
+                            atlas={atlas}
+                            photoIds={photoIds}
+                            loadPhoto={loadPhoto}
+                            shown={
+                                shown?.round === round &&
+                                shown.seq === exchange.seq
+                            }
+                            onShow={onShow}
+                            answers={
+                                round === roundNumber ? answers : undefined
+                            }
+                        />
+                    </Fragment>
+                ))}
+                {movesAfter(0)}
+            </ol>
+        );
+    };
     return (
         <div className="play-scroll">
+            {standings}
             <section className="play-section" aria-labelledby="history-now">
                 <h2 id="history-now">Round {roundNumber}</h2>
-                {exchanges.length > 0 ? (
-                    list(roundNumber, hidingTeam, exchanges)
+                {exchanges.length > 0 || moves ? (
+                    list(roundNumber, hidingTeam, exchanges, pauses, moves)
                 ) : (
                     <p className="play-muted">No questions yet this round.</p>
                 )}
@@ -154,18 +237,17 @@ export function HistoryTab({
                                     {teamName(round.hidingTeam)} hid
                                 </span>
                                 <span className="num">
-                                    found after{" "}
-                                    {elapsed(
-                                        round.finishedAt -
-                                            round.seekingStartedAt,
-                                    )}
+                                    {roundResult(round)}
                                 </span>
                             </summary>
-                            {round.exchanges.length > 0 ? (
+                            {scoreFor(round)}
+                            {round.exchanges.length > 0 || round.moves ? (
                                 list(
                                     round.roundNumber,
                                     round.hidingTeam,
                                     round.exchanges,
+                                    stoppages(round),
+                                    round.moves,
                                 )
                             ) : (
                                 <p className="play-muted">

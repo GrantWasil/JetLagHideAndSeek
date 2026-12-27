@@ -125,6 +125,11 @@ export function formatMiles(miles: number): string {
     return `${milesFormat.format(miles)} mi`;
 }
 
+/** Keeps every digit, because half of a quarter-mile zone is 0.125 mi. */
+export function formatRadius(miles: number): string {
+    return `${Number(miles.toFixed(4))} mi`;
+}
+
 const countFormat = new Intl.NumberFormat("en-US");
 
 export function formatCount(count: number): string {

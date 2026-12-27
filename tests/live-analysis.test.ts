@@ -601,6 +601,111 @@ describe("nearest places", () => {
     });
 });
 
+describe("measuring to a county line or city limit", () => {
+    it.each(["county-border", "municipality-border"] as const)(
+        "only counts stretches of the %s inside the selected board",
+        (type) => {
+            const question: Question = {
+                kind: "measuring",
+                at: at(UNION),
+                subject: { type },
+            };
+            const evans = station(small, "Evans Station");
+            expect(smallAnalysis.suggest(question, evans.id).answer).toEqual(
+                code("farther"),
+            );
+            expect(mediumAnalysis.suggest(question, evans.id).answer).toEqual(
+                code("closer"),
+            );
+            expect(
+                possible(smallAnalysis, question, code("closer")).has(evans.id),
+            ).toBe(false);
+            expect(
+                possible(smallAnalysis, question, code("farther")).has(
+                    evans.id,
+                ),
+            ).toBe(true);
+            const alameda = station(small, "Alameda Station");
+            expect(
+                smallAnalysis.suggest(question, alameda.id).answer,
+            ).toBeNull();
+            expect(
+                possible(smallAnalysis, question, code("closer")).has(
+                    alameda.id,
+                ),
+            ).toBe(true);
+            expect(
+                possible(smallAnalysis, question, code("farther")).has(
+                    alameda.id,
+                ),
+            ).toBe(true);
+        },
+    );
+
+    it("never substitutes the board outline for missing administrative lines", () => {
+        const { lng, lat } = UNION;
+        const tight = makeBoard("small", "2026-12-26", {
+            boundary: [
+                [lng - 0.01, lat - 0.01],
+                [lng + 0.01, lat - 0.01],
+                [lng + 0.01, lat + 0.01],
+                [lng - 0.01, lat + 0.01],
+                [lng - 0.01, lat - 0.01],
+            ],
+        });
+        const analysis = createAnalysis(tight, geography);
+        for (const type of ["county-border", "municipality-border"] as const) {
+            const question: Question = {
+                kind: "measuring",
+                at: at(UNION),
+                subject: { type },
+            };
+            expect(analysis.available(question)).toBe(false);
+            expect(analysis.suggest(question, UNION.id).answer).toBeNull();
+            expect(possible(analysis, question, code("closer")).size).toBe(
+                tight.stops.length,
+            );
+        }
+    });
+
+    it("uses a precise GPS area to resolve an otherwise uncertain comparison", () => {
+        const [lng, lat] = destination([UNION.lng, UNION.lat], 0.12, 0, {
+            units: "miles",
+        }).geometry.coordinates;
+        const q: Question = {
+            kind: "measuring",
+            at: { lat, lng },
+            subject: { type: "county-border" },
+        };
+        expect(smallAnalysis.suggest(q, UNION.id).answer).toBeNull();
+        expect(
+            smallAnalysis.suggest(q, UNION.id, {
+                ...at(UNION),
+                accuracyMiles: 0.02,
+            }).answer,
+        ).toEqual(code("farther"));
+    });
+    it("keeps every zone and makes no suggestion without map coverage", () => {
+        for (const type of ["county-border", "municipality-border"] as const) {
+            for (const [analysis, from] of [
+                [mediumAnalysis, COLORADO_SPRINGS],
+                [coreAnalysis, UNION],
+            ] as const) {
+                const question: Question = {
+                    kind: "measuring",
+                    at: at(from),
+                    subject: { type },
+                };
+                expect(analysis.available(question)).toBe(false);
+                expect(possible(analysis, question, code("closer")).size).toBe(
+                    medium.stops.length,
+                );
+                expect(analysis.suggest(question, UNION.id).answer).toBeNull();
+            }
+        }
+    });
+});
+
 describe("questions about the locked stop", () => {
     const englewood = station(medium, "Englewood Station");
 

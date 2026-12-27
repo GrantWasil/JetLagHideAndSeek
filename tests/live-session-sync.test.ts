@@ -175,6 +175,40 @@ describe("polling", () => {
         expect(b.env.api.pending("snapshot")).toHaveLength(2);
     });
 
+    test("both phones refresh at the Move deadline without exposing a private early lock", async () => {
+        const server = new FakeServer();
+        const a = await hidersLocked(server);
+        server.now += 61_000;
+        expect(
+            await a.session.send(
+                action(a.session, { type: "move", minutes: 1 }),
+            ),
+        ).toEqual({ kind: "done" });
+        const before = server.snapshot("b").view;
+        expect(
+            await a.session.send(
+                action(a.session, {
+                    type: "lock",
+                    stationId: board.stops[1].id,
+                }),
+            ),
+        ).toEqual({ kind: "done" });
+        expect(server.snapshot("b").view).toEqual(before);
+        server.now += 58_000;
+        const phones = await Promise.all([
+            phone(server, "a"),
+            phone(server, "b"),
+        ]);
+        server.now += 2_300;
+        for (const { env, session } of phones) {
+            expect(env.nextTimer()).toBe(2_300);
+            await env.advance(2_300);
+            const view = ready(session).snapshot.view;
+            expect(view.moves?.[0].endedAt).toBe(server.now - 300);
+            if (view.role === "seeker") expect(view).not.toHaveProperty("lock");
+        }
+    });
+
     test("an older poll that lands after the player's own action never rolls the view back", async () => {
         const server = new FakeServer();
         const a = await hidersLocked(server);

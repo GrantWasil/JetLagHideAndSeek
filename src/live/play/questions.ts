@@ -5,14 +5,14 @@ import {
     type Evidence,
 } from "@/live/analysis";
 import type { Board, BoardRoute, BoardStop } from "@/live/board";
-import { type AreaLevel, type AreaSet, findArea } from "@/live/geography";
+import { type AreaLevel, findArea } from "@/live/geography";
 import {
     type Answer,
     type AnswerCode,
-    answerCodes,
     answerFits,
     type ExchangeRecord,
     type LandmarkCategory,
+    outcomesOf,
     type Question,
     type QuestionKind,
 } from "@/live/protocol";
@@ -27,9 +27,11 @@ export interface Atlas {
     readonly routeById: ReadonlyMap<string, BoardRoute>;
     name(point: Coordinate): string;
     area(level: AreaLevel, point: Coordinate): string | undefined;
+    borderMiles(level: AreaLevel, point: Coordinate): number | undefined;
 }
 
-export function atlasOf(board: Board, areas?: AreaSet): Atlas {
+export function atlasOf(board: Board, analysis?: Analysis): Atlas {
+    const areas = analysis?.areas;
     const names = new Map<string, string>();
     return {
         stops: board.stops,
@@ -52,6 +54,9 @@ export function atlasOf(board: Board, areas?: AreaSet): Atlas {
                 return match.candidates.map((area) => area.name).join(" or ");
             }
             return undefined;
+        },
+        borderMiles(level, point) {
+            return analysis?.borders?.(level, point)?.miles;
         },
     };
 }
@@ -157,14 +162,34 @@ function describeMatching(q: Matching, atlas: Atlas): Description {
     }
 }
 
-function measuredThing(q: Measuring): string {
-    const { subject } = q;
-    if (subject.type === "nearest-landmark") {
-        return `a ${CATEGORY_LABEL[subject.category].one}`;
+function describeMeasuring({ at, subject }: Measuring, atlas: Atlas) {
+    const closerTo = (thing: string) =>
+        `Are you closer to ${thing} than we are at ${atlas.name(at)}?`;
+    const border = (level: AreaLevel, line: string): Description => {
+        const miles = atlas.borderMiles(level, at);
+        const theirs =
+            miles === undefined
+                ? ""
+                : ` That pin is ${formatMiles(miles)} from its nearest one.`;
+        return {
+            text: closerTo(`a ${line}`),
+            hint: `Use your nearest ${line} inside the game, from either side. The outline alone doesn't count.${theirs}`,
+        };
+    };
+    switch (subject.type) {
+        case "nearest-landmark":
+            return {
+                text: closerTo(`a ${CATEGORY_LABEL[subject.category].one}`),
+            };
+        case "nearest-rail-station":
+            return { text: closerTo("a rail station") };
+        case "nearest-eligible-stop":
+            return { text: closerTo("a stop in the game") };
+        case "county-border":
+            return border("county", "county line");
+        case "municipality-border":
+            return border("municipality", "city or town limit");
     }
-    return subject.type === "nearest-rail-station"
-        ? "a rail station"
-        : "a stop in the game";
 }
 
 export function describe(question: Question, atlas: Atlas): Description {
@@ -181,9 +206,7 @@ export function describe(question: Question, atlas: Atlas): Description {
         case "matching":
             return describeMatching(question, atlas);
         case "measuring":
-            return {
-                text: `Are you closer to ${measuredThing(question)} than we are at ${atlas.name(question.at)}?`,
-            };
+            return describeMeasuring(question, atlas);
         case "tentacles":
             return {
                 text: `Within ${formatMiles(question.miles)} of ${atlas.name(question.center)}, which of these are you nearest: ${question.choices
@@ -197,13 +220,6 @@ export function describe(question: Question, atlas: Atlas): Description {
                 hint: question.requestPhoto ? "Photo requested." : undefined,
             };
     }
-}
-
-export function outcomesOf(question: Question): Outcome[] {
-    if (question.kind === "tentacles") {
-        return [...question.choices.map((_, index) => index), "outside"];
-    }
-    return [...answerCodes(question)];
 }
 
 export function previewAnswers(
@@ -282,20 +298,30 @@ export function answerText(question: Question, answer: Answer): string {
             return outcomeLabel(question, answer.index);
         case "text":
             return answer.text;
+        case "null":
+            return "Null · no eligible target";
+        case "veto":
+            return "Vetoed";
+        case "remove":
+            return "Vetoed for this round";
+        case "randomize":
+            return "Randomized";
         case "unable":
             return "Unable to answer";
     }
 }
 
 export function answerNote(answer: Answer): string | undefined {
-    return answer.type === "text" ? undefined : answer.note;
+    return "note" in answer ? answer.note : undefined;
 }
 
 export function confirmedEvidence(
     exchanges: readonly ExchangeRecord[],
 ): Evidence[] {
     return exchanges.flatMap(({ question, reply }) =>
-        reply && answerFits(question, reply.answer)
+        reply &&
+        (reply.answer.type === "code" || reply.answer.type === "choice") &&
+        answerFits(question, reply.answer)
             ? [{ question, answer: reply.answer }]
             : [],
     );

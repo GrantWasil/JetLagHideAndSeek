@@ -78,7 +78,15 @@ export const actionSchema = z
     .strict()
     .refine(
         (action) =>
-            action.photo === undefined || action.command.type === "answer",
+            action.photo === undefined ||
+            (action.command.type === "answer" &&
+                !(
+                    action.command.answer.type === "unable" &&
+                    action.command.answer.photoUnavailable
+                ) &&
+                ["text", "choice", "code", "unable"].includes(
+                    action.command.answer.type,
+                )),
         { message: "Only answers can include a photo", path: ["photo"] },
     );
 export type Action = z.infer<typeof actionSchema>;

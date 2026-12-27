@@ -12,7 +12,7 @@ export function HidePicker({
     routes,
     radiusMiles,
     selected,
-    late,
+    overdue,
     locating,
     onLocate,
     onPick,
@@ -21,7 +21,7 @@ export function HidePicker({
     routes: RouteIndex;
     radiusMiles: number;
     selected: BoardStop | undefined;
-    late: boolean;
+    overdue: "hiding" | "move" | undefined;
     locating: Locating;
     onLocate: () => void;
     onPick: (stop: BoardStop) => void;
@@ -34,10 +34,12 @@ export function HidePicker({
     return (
         <section className="play-section" aria-labelledby="hide-title">
             <h2 id="hide-title">Choose your hiding stop</h2>
-            <p className={late ? "play-hint is-warning" : "play-muted"}>
-                {late
-                    ? "Hiding time is up. Lock your stop now. Seeking starts as soon as you do."
-                    : `You can get off elsewhere and run to a listed stop. Tap I'm here when you arrive. Your zone is the ${formatMiles(radiusMiles)} circle around that stop.`}
+            <p className={overdue ? "play-hint is-warning" : "play-muted"}>
+                {overdue === "move"
+                    ? "Move time is up. Seeking and scoring resume when you lock your new stop. Tap I'm here when you arrive."
+                    : overdue === "hiding"
+                      ? "Hiding time is up. Lock your stop now. Seeking starts as soon as you do."
+                      : `You can get off elsewhere and run to a listed stop. Tap I'm here when you arrive. Your zone is the ${formatMiles(radiusMiles)} circle around that stop.`}
             </p>
             {selected ? (
                 <div className="play-picked" aria-live="polite">

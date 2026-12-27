@@ -1,18 +1,12 @@
 import { Camera, LocateFixed, MapPin, X } from "lucide-react";
 
 import type { Suggestion } from "@/live/analysis";
-import type { ExchangeRecord } from "@/live/protocol";
+import { answerFits, type ExchangeRecord, outcomesOf } from "@/live/protocol";
 
 import { clockTime } from "./clock";
 import { formatAccuracy, type Locating, type PhotoDraft } from "./hooks";
 import { PHOTO_ACCEPT } from "./photo";
-import {
-    type Atlas,
-    describe,
-    type Outcome,
-    outcomeLabel,
-    outcomesOf,
-} from "./questions";
+import { type Atlas, describe, type Outcome, outcomeLabel } from "./questions";
 import {
     currentPick,
     type Pick,
@@ -103,6 +97,9 @@ export function PhotoField({
 }
 
 export function AnswerForm({
+    canReplace,
+    overdue,
+    cost,
     exchange,
     atlas,
     reply,
@@ -116,6 +113,9 @@ export function AnswerForm({
     seekers,
 }: {
     exchange: ExchangeRecord;
+    canReplace: boolean;
+    overdue: boolean;
+    cost?: string;
     atlas: Atlas;
     reply: ReplyDraft;
     onReply: (change: Partial<ReplyDraft>) => void;
@@ -133,6 +133,8 @@ export function AnswerForm({
     const suggested = suggestedOutcome(suggestion);
     const pick = currentPick(reply, suggestion);
     const unable = pick?.type === "unable";
+    const allowNull = answerFits(question, { type: "null" });
+    const special = pick && pick.type !== "outcome" && !unable;
     const choose = (next: Pick) => onReply({ pick: next, touched: true });
     const option = (id: string, label: string, value: Pick, hint?: string) => (
         <label key={id} className="play-answer-option">
@@ -179,6 +181,12 @@ export function AnswerForm({
                     )}
                 </p>
             </div>
+            {cost &&
+                !overdue &&
+                (!special || pick.type === "null") &&
+                (!unable || pick.photoUnavailable) && (
+                    <p className="play-muted small">On-time answer · {cost}</p>
+                )}
             {manual ? null : (
                 <div className="play-suggest" aria-live="polite">
                     {suggestion ? (
@@ -234,7 +242,7 @@ export function AnswerForm({
                             rows={3}
                             maxLength={500}
                             value={reply.text}
-                            disabled={unable}
+                            disabled={unable || !!special}
                             onChange={(event) =>
                                 onReply({
                                     text: event.target.value,
@@ -264,6 +272,34 @@ export function AnswerForm({
                         />
                         We can’t answer this
                     </label>
+                    {unable && question.requestPhoto && question.catalogId && (
+                        <>
+                            <label className="play-check">
+                                <input
+                                    type="checkbox"
+                                    checked={!!pick.photoUnavailable}
+                                    onChange={(event) =>
+                                        choose(
+                                            event.target.checked
+                                                ? {
+                                                      type: "unable",
+                                                      photoUnavailable: true,
+                                                  }
+                                                : { type: "unable" },
+                                        )
+                                    }
+                                />
+                                The subject is missing from our zone or endgame
+                                rules prevent this photo.
+                            </label>
+                            {!overdue && !pick.photoUnavailable && (
+                                <p className="play-muted small">
+                                    Check the sheet before drawing if neither
+                                    applies.
+                                </p>
+                            )}
+                        </>
+                    )}
                 </>
             ) : (
                 <fieldset className="play-answer">
@@ -279,7 +315,61 @@ export function AnswerForm({
                     {option("unable", "Unable to answer", { type: "unable" })}
                 </fieldset>
             )}
-            {manual && !unable ? null : (
+            {(!overdue || allowNull || special) && (
+                <details className="play-round" open={special || undefined}>
+                    <summary>Other outcomes and cards</summary>
+                    <fieldset className="play-answer">
+                        <legend className="sr-only">Other outcomes</legend>
+                        {allowNull &&
+                            option(
+                                "null",
+                                "Null answer",
+                                { type: "null" },
+                                overdue
+                                    ? "No eligible target in play. Late replies earn no draw."
+                                    : "No eligible target in play. Earn the usual draw.",
+                            )}
+                        {!overdue &&
+                            option(
+                                "veto",
+                                "Veto",
+                                { type: "veto" },
+                                "No draw. A repeat costs more.",
+                            )}
+                        {!overdue &&
+                            question.catalogId &&
+                            option(
+                                "remove",
+                                "Gilded Inquiry",
+                                { type: "remove" },
+                                "Veto and remove for this round. No draw.",
+                            )}
+                        {!overdue &&
+                            canReplace &&
+                            option(
+                                "randomize",
+                                "Randomize",
+                                { type: "randomize" },
+                                "Replace with an unused question in this family. No draw.",
+                            )}
+                    </fieldset>
+                    {special && (
+                        <button
+                            type="button"
+                            className="play-link"
+                            onClick={() => onReply({ pick: null })}
+                        >
+                            Back to regular answer
+                        </button>
+                    )}
+                </details>
+            )}
+            {special && (
+                <p className="play-hint">
+                    Only this outcome will be sent. The map stays unchanged.
+                </p>
+            )}
+            {special || (manual && !unable) ? null : (
                 <div className="play-field">
                     <label htmlFor="answer-note">Note (optional)</label>
                     <input
@@ -293,7 +383,9 @@ export function AnswerForm({
                     />
                 </div>
             )}
-            <PhotoField draft={photo} seekers={seekers} />
+            {(!special || photo.photo) && (
+                <PhotoField draft={photo} seekers={seekers} />
+            )}
         </section>
     );
 }

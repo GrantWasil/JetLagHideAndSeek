@@ -93,8 +93,15 @@ function jpegFacts(bytes: Buffer) {
 async function open(
     page: Page,
     team: "a" | "b",
-    start?: string,
-    streets = { contentType: "image/png", body: TILE },
+    {
+        start,
+        size = "small",
+        streets = { contentType: "image/png", body: TILE },
+    }: {
+        start?: string;
+        size?: "small" | "medium";
+        streets?: { contentType: string; body: Buffer };
+    } = {},
 ): Promise<string[]> {
     const outside: string[] = [];
     page.on("request", (request) => {
@@ -110,9 +117,12 @@ async function open(
     await page.route("https://tile.openstreetmap.org/**", (route) =>
         route.fulfill(streets),
     );
-    await page.goto(`/?team=${team}${start ? `&start=${start}` : ""}`);
+    const params = new URLSearchParams({ team, size });
+    if (start) params.set("start", start);
+    await page.goto(`/?${params}`);
     await expect(page.locator(".play")).toBeVisible();
-    await expect(page.locator(".play-count strong")).toHaveText("31");
+    if (size === "small")
+        await expect(page.locator(".play-count strong")).toHaveText("31");
     return outside;
 }
 
@@ -216,6 +226,46 @@ test("hiders start the round and lock a stop after one review each", async ({
     expect(seekerView && "lock" in seekerView).toBe(false);
     expect(outside).toEqual([]);
 });
+
+for (const timing of ["early", "overdue"]) {
+    test(`Move tells the locking hider when seeking resumes after an ${timing} arrival`, async ({
+        page,
+    }) => {
+        await open(page, "a");
+        await act(page, "a", { type: "start" });
+        await act(page, "a", { type: "lock", stationId: UNION.id });
+        await advance(page, HIDING_MS + 1_000);
+        await act(page, "a", { type: "move", minutes: 1 });
+        await tab(page, "Play");
+        const banner = page.locator(".play-notices");
+        const warning = page.getByText(/Move time is up/);
+        await expect(warning).toHaveCount(0);
+        if (timing === "overdue") {
+            await advance(page, 61_000);
+            await expect(page.getByRole("timer")).toContainText(
+                "Awaiting new stop",
+            );
+            await expect(warning).toContainText("Seeking and scoring resume");
+        }
+        await page.getByLabel("Find your hiding stop").fill("Evans");
+        await page
+            .getByRole("button", { name: /^Evans Station/ })
+            .first()
+            .click();
+        await page.getByRole("button", { name: "I'm here" }).click();
+        await confirm(page, "Hide at Evans Station?", "I'm here");
+        if (timing === "early") {
+            await expect(
+                page.getByRole("heading", { name: "New stop locked" }),
+            ).toBeVisible();
+            await expect(banner).not.toContainText("Seeking is back on");
+            await advance(page, 61_000);
+        }
+        await expect(page.getByRole("timer")).toContainText("Seeking for");
+        await expect(banner).toContainText("Seeking is back on");
+        await expect(warning).toHaveCount(0);
+    });
+}
 
 test("a short waiting panel leaves the rest of the phone screen for the map", async ({
     page,
@@ -355,6 +405,266 @@ test("every question type fits on a narrow phone and the review includes a photo
         type: "ask",
         question: { kind: "manual", text, requestPhoto: true },
     });
+});
+
+async function pickQuestion(page: Page, group: string, label: RegExp) {
+    await page.getByRole("button", { name: "Official questions" }).click();
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: group, exact: true })
+        .click();
+    await page.getByRole("button", { name: label }).click();
+}
+
+test("the catalog uses Denver's divisions and sends only the reviewed question", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await tab(page, "Plan");
+    await pickQuestion(page, "Matching", /1st.*county/i);
+    await expect(page.locator(".play-question__text")).toContainText(
+        "same county",
+    );
+    const same = page.getByRole("button", { name: /^Same/ });
+    await expect(same).toContainText("20 zones");
+    await same.click();
+    await pickQuestion(page, "Matching", /2nd.*city/i);
+    await expect(page.locator(".play-question__text")).toContainText(
+        "city or unincorporated area",
+    );
+    await expect(same).toHaveAttribute("aria-pressed", "false");
+    await pickQuestion(page, "Measuring", /1st.*border.*Map/);
+    const subject = page.getByRole("combobox", { name: "Closer to" });
+    await expect(subject).toHaveValue("county-border");
+    await expect(page.locator(".play-question__text")).toContainText(/county/i);
+    const closer = page.getByRole("button", { name: /^Closer/ });
+    await closer.click();
+    await pickQuestion(page, "Measuring", /2nd.*border.*Map/);
+    await expect(subject).toHaveValue("municipality-border");
+    await expect(closer).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator(".play-question__text")).toContainText(
+        /city|town|municipal/i,
+    );
+    await closer.click();
+    const remaining = page.locator(".play-count strong");
+    await expect(remaining).not.toHaveText("31");
+    const predicted = await remaining.innerText();
+    await page.getByRole("button", { name: "Send question" }).click();
+    expect(await sent(page)).toEqual([]);
+    await confirm(page, "Send this question to Team A?", "Send question");
+    expect((await sent(page)).at(-1)?.body).toEqual({
+        type: "ask",
+        question: {
+            kind: "measuring",
+            catalogId: "measure-admin-2",
+            subject: { type: "municipality-border" },
+            at: { lat: UNION.lat, lng: UNION.lng },
+        },
+    });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "code", code: "closer" },
+    });
+    await tab(page, "History");
+    await expect(page.locator(".play-count")).toContainText("1 answer");
+    await expect(remaining).toHaveText(predicted);
+});
+
+test("the count and evidence controls recover together when area data is retried", async ({
+    page,
+}) => {
+    const areas = "**/live/denver-areas.json";
+    await page.route(areas, (route) => route.abort());
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            kind: "measuring",
+            catalogId: "measure-admin-2",
+            subject: { type: "municipality-border" },
+            at: { lat: UNION.lat, lng: UNION.lng },
+        },
+    });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "code", code: "closer" },
+    });
+    await tab(page, "History");
+    await expect(page.getByText(/Place data didn.t load/)).toBeVisible();
+    const use = page.getByRole("checkbox", { name: /Use on my map/ });
+    const header = page.locator(".play-count");
+    const count = header.locator("strong");
+    await expect(page.locator(".play-exchange")).toContainText(/closer/i);
+    await expect(use).toHaveCount(0);
+    await expect(header).toContainText("0 answers");
+    await expect(count).toHaveText("31");
+    await page.unroute(areas);
+    await page
+        .locator(".play-places-alert")
+        .getByRole("button", { name: "Try again" })
+        .click();
+    await expect(use).toBeChecked();
+    await expect(header).toContainText("1 answer");
+    await expect(count).not.toHaveText("31");
+    await use.uncheck();
+    await expect(count).toHaveText("31");
+    await expect(header).toContainText("0 answers, 1 ignored");
+});
+
+test("missing area data keeps a border question playable by hand", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.route("**/live/denver-areas.json", (route) => route.abort());
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await tab(page, "Plan");
+    await expect(page.getByText(/Place data didn.t load/)).toBeVisible();
+    await pickQuestion(page, "Measuring", /2nd.*border.*Manual/i);
+    const question = page.getByLabel("Question", { exact: true });
+    await expect(question).toHaveValue(/(municipal|city)/i);
+    await expect(question).toBeInViewport({ ratio: 0.95 });
+    await expect(page.getByLabel("Ask for a photo")).not.toBeChecked();
+    await expect(
+        page.getByRole("group", { name: "Preview an answer" }),
+    ).toHaveCount(0);
+    await expect(
+        page.getByRole("button", { name: "Send question" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    const edited = (await question.inputValue()).replace("___", "0.5");
+    await question.fill(edited);
+    await expect(page.locator(".play-question__text")).toHaveText(edited);
+    const catalog = page.getByRole("button", { name: "Official questions" });
+    await catalog.click();
+    await expect(
+        page.getByRole("button", { name: "Send question" }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(catalog).toBeFocused();
+    await expect(question).toHaveValue(edited);
+    await page.getByRole("button", { name: "Send question" }).click();
+    expect(await sent(page)).toEqual([]);
+    await confirm(page, "Send this question to Team A?", "Send question");
+    expect((await sent(page)).at(-1)?.body).toEqual({
+        type: "ask",
+        question: {
+            kind: "manual",
+            catalogId: "measure-admin-2",
+            text: edited,
+        },
+    });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "text", text: "Closer" },
+    });
+    await tab(page, "History");
+    await expect(page.getByText(edited, { exact: true })).toBeVisible();
+    await expect(page.locator(".play-count strong")).toHaveText("31");
+});
+
+test("Oak Station is farther from a county line and closer to a city limit than Union Station", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: "34239" });
+    await advance(page, HIDING_MS + 1000);
+    for (const [type, answer] of [
+        ["county-border", "Farther"],
+        ["municipality-border", "Closer"],
+    ] as const) {
+        await act(page, "b", {
+            type: "ask",
+            question: {
+                kind: "measuring",
+                at: { lat: UNION.lat, lng: UNION.lng },
+                subject: { type },
+            },
+        });
+        await expect(page.getByText(`Suggested: ${answer}.`)).toBeVisible();
+        await page.getByRole("button", { name: "Send answer" }).click();
+        await confirm(page, /Send your answer to question/, "Send answer");
+        expect((await sent(page)).at(-1)?.body).toMatchObject({
+            type: "answer",
+            answer: { type: "code", code: answer.toLowerCase() },
+        });
+    }
+});
+
+test("Small games explain missing Tentacles and prepare photo requests privately", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, "b", { start: UNION.id });
+    await tab(page, "Game");
+    await page.getByRole("button", { name: "Show on map start" }).click();
+    await tab(page, "Plan");
+    await page.getByRole("button", { name: "Official questions" }).click();
+    const catalog = page.getByRole("dialog", { name: /Official questions/i });
+    await catalog.getByRole("button", { name: /^Tentacles/ }).click();
+    await expect(catalog).toContainText(/Small/i);
+    await expect(catalog.getByRole("button", { name: /museum/i })).toHaveCount(
+        0,
+    );
+    await catalog.getByRole("button", { name: /^Photos/ }).click();
+    await expect(catalog.getByRole("button", { name: /grocery/i })).toHaveCount(
+        0,
+    );
+    await catalog.getByRole("button", { name: /tree\b/i }).click();
+    await expect(catalog).toBeHidden();
+    const question = page.getByLabel("Question", { exact: true });
+    await expect(question).toHaveValue(/tree/i);
+    await expect(question).toBeInViewport({ ratio: 0.95 });
+    await expect(page.getByLabel("Ask for a photo")).toBeChecked();
+    await expect(page.locator(".play-question")).toContainText(
+        "Photo requested",
+    );
+    await page.getByRole("button", { name: "Show more map" }).click();
+    await pickQuestion(page, "Measuring", /1st.*border/i);
+    await expect(
+        page.getByRole("button", { name: "Show more of the panel" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(await sent(page)).toEqual([]);
+});
+
+test("Medium games offer one-mile Tentacles without dropping downtown museums", async ({
+    page,
+}) => {
+    await open(page, "b", { size: "medium" });
+    await tab(page, "Plan");
+    await pickQuestion(page, "Tentacles", /museum/i);
+    await expect(page.locator(".play-question__text")).toContainText(
+        "Within 1 mi of Union Station",
+    );
+    await page.getByRole("button", { name: "Find stop" }).click();
+    await page
+        .getByRole("searchbox", { name: "Find a stop for center" })
+        .fill("15th St & Cleveland");
+    await page
+        .getByRole("button", { name: /15th St & Cleveland Pl/ })
+        .first()
+        .click();
+    await expect(page.locator(".play-question")).toContainText(/12|manual/i);
+    await expect(
+        page.getByRole("group", { name: "Preview an answer" }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Ask manually" }).click();
+    await expect(page.getByLabel("Question", { exact: true })).toHaveValue(
+        /museum within 1 mi/,
+    );
+    expect(await sent(page)).toEqual([]);
 });
 
 test("hiders answer with the suggestion, a note and a photo without camera details", async ({
@@ -509,6 +819,7 @@ test("seekers end the round with a catch time, then swap roles", async ({
     await advance(page, HIDING_MS + 5 * 60_000);
     await expect(page.getByRole("timer")).toContainText(/Seeking for\s*5:0\d/);
 
+    await expect(page.locator(".play-found")).toContainText("within 5 feet");
     await page.getByRole("button", { name: "Found" }).click();
     await expect(page.getByRole("dialog")).toContainText(
         "This ends round 1 for both teams.",
@@ -811,7 +1122,7 @@ test("map labels stay clear of each other, points and controls as players zoom, 
 test("the start star keeps clear of clue points, labels and controls on both teams' maps", async ({
     page,
 }) => {
-    await open(page, "b", UNION.id);
+    await open(page, "b", { start: UNION.id });
     const star = page.getByRole("img", { name: "Start: Union Station" });
     await expect(star).toBeInViewport({ ratio: 1 });
     let labels = await settledLabels(page);
@@ -832,7 +1143,7 @@ test("the start star keeps clear of clue points, labels and controls on both tea
         expect(labels.problems).toEqual([]);
     }
 
-    await open(page, "a", UNION.id);
+    await open(page, "a", { start: UNION.id });
     await act(page, "a", { type: "start" });
     await act(page, "a", { type: "lock", stationId: UNION.id });
     await page.getByRole("tab", { name: "Game" }).click();
@@ -931,7 +1242,7 @@ test("seekers see a whole line with possible, ruled out and left out stops apart
     page,
     hasTouch,
 }) => {
-    const outside = await open(page, "b", "34241");
+    const outside = await open(page, "b", { start: "34241" });
     await findInGame(page, "Lakewood-Wadsworth");
     const card = stopCard(page);
     await expect(card).toContainText("12 of 15 stops in the game");
@@ -1062,9 +1373,9 @@ interface Spot {
 type XY = Pick<Spot, "x" | "y">;
 
 const openWithStreets = (page: Page, team: "a" | "b", start?: string) =>
-    open(page, team, start, {
-        contentType: "image/svg+xml",
-        body: STRIPED_STREETS,
+    open(page, team, {
+        start,
+        streets: { contentType: "image/svg+xml", body: STRIPED_STREETS },
     });
 
 function distanceTo({ x, y }: XY, from: XY, to: XY): number {
@@ -1333,4 +1644,283 @@ test("clues and taps outside the border still work while its streets are hidden"
             );
         })
         .toBeLessThan(3);
+});
+
+test("a legal null pays the repeated draw and leaves every stop possible", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    for (const type of ["veto", "null"] as const) {
+        await act(page, "b", {
+            type: "ask",
+            question: {
+                kind: "manual",
+                catalogId: "measure-coast",
+                text: "Which team is closer to a coastline?",
+            },
+        });
+        await page.getByText("Other outcomes and cards").click();
+        await page
+            .getByRole("radio", {
+                name: type === "null" ? /^Null answer/ : /^Veto /,
+            })
+            .check();
+        if (type === "null") {
+            await expect(
+                page.getByText(
+                    "On-time answer · Draw 3, keep 1 · 2 separate draws",
+                ),
+            ).toBeVisible();
+        } else {
+            await expect(page.getByText(/On-time answer/)).toHaveCount(0);
+        }
+        await page.getByRole("button", { name: "Send answer" }).click();
+        await confirm(page, /Send your answer to question/, "Send answer");
+        expect((await sent(page)).at(-1)?.body).toMatchObject({
+            answer: { type },
+        });
+    }
+    await tab(page, "History");
+    await expect(page.getByText("No draw.", { exact: true })).toBeVisible();
+    await expect(
+        page.getByText("Draw 3, keep 1 · 2 separate draws"),
+    ).toBeVisible();
+    await expect(page.locator(".play-count strong")).toHaveText("31");
+});
+
+test("Move waits until the Randomize replacement is asked and answered", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    const question = {
+        kind: "thermometer" as const,
+        catalogId: "thermometer-0.5",
+        from: { lat: 39.75, lng: -105 },
+        to: { lat: 39.74, lng: -105 },
+    };
+    await act(page, "b", { type: "ask", question });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "randomize" },
+    });
+    await expect(page.locator("#play-title")).toHaveText(
+        "Waiting for the replacement",
+    );
+    await page.getByText("Cards that change your zone").click();
+    await page.getByLabel("Move time on your card").fill("10");
+    const move = page.getByRole("button", { name: "Play Move" });
+    await expect(move).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByText(/Wait for the replacement/)).toBeVisible();
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            ...question,
+            catalogId: "thermometer-3",
+            to: { lat: 39.69, lng: -105 },
+        },
+    });
+    await expect(
+        page.getByText(/Answer question 2 before you move/),
+    ).toBeVisible();
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 2,
+        answer: { type: "code", code: "hotter" },
+    });
+    await expect(move).toBeEnabled();
+    await move.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("an impossible catalog photo earns the normal draw only after the hiders confirm the rule applies", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            kind: "manual",
+            catalogId: "photo-tree",
+            text: "A tree in your zone",
+            requestPhoto: true,
+        },
+    });
+    await page.getByLabel("We can’t answer this").check();
+    await expect(
+        page.getByText(/Check the sheet before drawing/),
+    ).toBeVisible();
+    await expect(page.getByText(/Draw 1, keep 1/)).toHaveCount(0);
+    await page.getByLabel(/The subject is missing/).check();
+    await expect(page.getByText(/Draw 1, keep 1/)).toBeVisible();
+    await page.getByRole("button", { name: "Send answer" }).click();
+    await confirm(page, "Send your answer to question 1?", "Send answer");
+    expect((await sent(page)).at(-1)?.body).toEqual({
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "unable", photoUnavailable: true },
+    });
+    await tab(page, "History");
+    await expect(page.locator(".play-exchange")).toContainText(
+        "Draw 1, keep 1",
+    );
+});
+
+test("a randomized question loads the only unused replacement and releases the original", async ({
+    page,
+}) => {
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    const question = {
+        kind: "thermometer" as const,
+        catalogId: "thermometer-0.5",
+        from: { lat: 39.75, lng: -105 },
+        to: { lat: 39.74, lng: -105 },
+    };
+    await act(page, "b", { type: "ask", question });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "randomize" },
+    });
+    await tab(page, "Plan");
+    await expect(
+        page.getByRole("button", { name: "Send question" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await page.getByRole("button", { name: "Load replacement" }).click();
+    await expect(page.getByText(/Randomize · 3 mi is next/)).toBeVisible();
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            ...question,
+            catalogId: "thermometer-3",
+            to: { lat: 39.69, lng: -105 },
+        },
+    });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 2,
+        answer: { type: "code", code: "hotter" },
+    });
+    await pickQuestion(page, "Thermometer", /^0.5 mi/);
+    await expect(
+        page.getByText("0.5 mi · Draw 2, keep 1", { exact: true }),
+    ).toBeVisible();
+});
+
+for (const team of ["a", "b"] as const) {
+    test(`Team ${team} can check shared Denver rules, settings and optional rules without leaving the game`, async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await open(page, team);
+        if (team === "b") {
+            await act(page, "a", { type: "start" });
+            await act(page, "a", { type: "lock", stationId: UNION.id });
+            await advance(page, HIDING_MS + 1000);
+        }
+        await tab(page, "Game");
+        const trigger = page.getByRole("button", { name: "Read the rules" });
+        await trigger.click();
+        const rules = page.getByRole("dialog", { name: "Rules" });
+        for (const [section, heading] of [
+            ["Official", "Official rules"],
+            ["Denver", "Denver changes"],
+            ["House", "House rules"],
+        ]) {
+            await rules
+                .getByRole("button", { name: section, exact: true })
+                .click();
+            await expect(
+                rules.getByRole("heading", { name: heading, exact: true }),
+            ).toBeInViewport();
+        }
+        await expect(rules).toContainText("0.25 mi");
+        await expect(rules).toContainText("30 min");
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+        expect(await sent(page)).toEqual([]);
+    });
+}
+
+test("a card confirmation crossing the deadline leaves the original question open for an answer", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await act(page, "b", {
+        type: "ask",
+        question: { ...RADIUS_QUESTION, catalogId: "radar-choose" },
+    });
+    await page.getByText("Other outcomes and cards").click();
+    await page.getByRole("radio", { name: /^Veto/ }).check();
+    const send = page.getByRole("button", { name: "Send answer" });
+    await send.click();
+    await advance(page, 5 * 60_000 + 1);
+    await confirm(page, /Send your answer to question/, "Send answer");
+    await expect(
+        page.getByText("The card window closed. Choose an answer."),
+    ).toBeVisible();
+    await expect(send).toHaveAttribute("aria-disabled", "true");
+    const pending = await page.evaluate(
+        () => window.livePlay?.view("b").exchanges[0],
+    );
+    expect(pending?.reply).toBeUndefined();
+    await page.getByRole("radio", { name: /^Inside/ }).check();
+    await send.click();
+    await confirm(page, /Send your answer to question/, "Send answer");
+    await tab(page, "History");
+    await expect(page.locator(".play-exchange")).toContainText(
+        "Late reply · no draw",
+    );
+});
+
+test("an overdue null reply pauses the clock and earns no cards, even after a swap", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            kind: "manual",
+            catalogId: "measure-coast",
+            text: "Which team is nearer a coastline?",
+        },
+    });
+    await advance(page, 6 * 60_000);
+    const clock = page.locator(".play-top__time");
+    await expect(clock).toHaveText(/^5:/);
+    const frozen = await clock.innerText();
+    await advance(page, 2 * 60_000);
+    await expect(clock).toHaveText(frozen);
+    await page.getByText("Other outcomes and cards").click();
+    await expect(page.getByRole("radio", { name: /^Veto/ })).toHaveCount(0);
+    await page.getByRole("radio", { name: /^Null answer/ }).check();
+    await page.getByRole("button", { name: "Send answer" }).click();
+    await confirm(page, /Send your answer to question/, "Send answer");
+    await expect(page.getByText(/Late reply · no draw/).first()).toBeVisible();
+    await act(page, "b", { type: "finish" });
+    await act(page, "a", { type: "swap" });
+    await tab(page, "History");
+    await page.getByText(/Round 1 · Team A hid/).click();
+    await expect(page.locator(".play-exchange")).toContainText(
+        "Late reply · no draw",
+    );
+    await expect(page.locator(".play-exchange")).not.toContainText("Draw 3");
 });

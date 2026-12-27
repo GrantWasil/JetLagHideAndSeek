@@ -17,6 +17,7 @@ import {
 import type { Evidence } from "@/live/analysis";
 import type { BoardStop } from "@/live/board";
 import { GameMap, type LatLng, useMapFocus } from "@/live/GameMap";
+import { drawText, replacements, requiredReplacement } from "@/live/inquiry";
 import { type StopState, useInspection } from "@/live/inspection";
 import { AnswerForm } from "@/live/play/AnswerForm";
 import { BoardTab } from "@/live/play/BoardTab";
@@ -34,6 +35,8 @@ import {
     toQuestion,
     validOutcome,
 } from "@/live/play/draft";
+import { roundEvidence, zoneMiles } from "@/live/play/evidence";
+import type { MapAnswers } from "@/live/play/EvidenceList";
 import { HidePicker } from "@/live/play/HidePicker";
 import { HistoryTab, type Shown } from "@/live/play/HistoryTab";
 import { useAnalysis, useLocate, usePhotoDraft } from "@/live/play/hooks";
@@ -52,7 +55,6 @@ import {
     answerNote,
     answerText,
     atlasOf,
-    confirmedEvidence,
     describe,
     focusOf,
     NO_SHAPES,
@@ -67,10 +69,16 @@ import {
     type ReplyDraft,
 } from "@/live/play/reply";
 import { ReplyPhoto } from "@/live/play/ReplyPhoto";
+import {
+    RoundStatus,
+    type ScoreControls,
+    ScorePanel,
+    Standings,
+} from "@/live/play/Score";
 import { SeekersDay, StartDay } from "@/live/play/StartDay";
 import {
     formatCount,
-    formatMiles,
+    formatRadius,
     nearestStop,
     stopMeta,
 } from "@/live/play/stops";
@@ -82,12 +90,23 @@ import {
 } from "@/live/play/teams";
 import { TopBar } from "@/live/play/TopBar";
 import { useDaySettings } from "@/live/play/useDaySettings";
+import { useIgnored } from "@/live/play/useIgnored";
 import { type Tab, useKept } from "@/live/play/useKept";
+import { MovingNote, SmallZoneNote, ZoneTools } from "@/live/play/ZoneTools";
 import {
     type CommandType,
     MAX_QUESTIONS_PER_ROUND,
+    openMove,
     type Question,
+    usesResponseCard,
 } from "@/live/protocol";
+import {
+    isLate,
+    isPaused,
+    scoredRound,
+    scoreOf,
+    stoppages,
+} from "@/live/scoring";
 import type { CommandBody, Review, RoundScreenProps } from "@/live/screen";
 import { StopCard } from "@/live/StopCard";
 import type { TransitStop } from "@/live/transit";
@@ -126,7 +145,12 @@ export function RoundScreen(props: RoundScreenProps) {
     return (
         <>
             <Round
-                key={view.plan?.current.key}
+                key={JSON.stringify([
+                    props.storageKey,
+                    view.team,
+                    view.roundNumber,
+                    view.plan?.current.key,
+                ])}
                 {...props}
                 blocked={blocked}
                 kept={kept}
@@ -149,21 +173,46 @@ function Round({
     onTeam,
     onGames,
     loadPhoto,
+    storageKey,
 }: RoundScreenProps & {
     blocked: string | null;
     kept: ReturnType<typeof useKept>;
     dayActions: DayActions;
 }) {
-    const { analysis, areas, status: placesStatus, retry } = useAnalysis(board);
-    const atlas = useMemo(() => atlasOf(board, areas), [board, areas]);
+    const { hidingMinutes, radiusMiles: fullMiles } = board.setup;
+    const radiusMiles = zoneMiles(view, fullMiles);
+    const {
+        analysis: fullAnalysis,
+        status: placesStatus,
+        retry,
+    } = useAnalysis(board);
+    const analysis = useMemo(
+        () => fullAnalysis.withZone(radiusMiles),
+        [fullAnalysis, radiusMiles],
+    );
+    const atlas = useMemo(() => atlasOf(board, analysis), [board, analysis]);
     const routes = atlas.routeById;
-    const { radiusMiles, hidingMinutes } = board.setup;
     const hider = view.role === "hider";
     const lock = view.role === "hider" ? view.lock : undefined;
     const hiders = teamName(view.hidingTeam);
     const seekers = teamName(otherTeam(view.hidingTeam));
     const pending = pendingExchange(view);
-    const answered = lastAnswered(view);
+    const move = openMove(view);
+    const leftStationId =
+        view.role === "hider" ? view.leftStationId : undefined;
+    const { ignored, toggle } = useIgnored(storageKey, view.roundNumber);
+    const { applicable, list, confirmed } = useMemo(
+        () =>
+            roundEvidence(
+                view,
+                fullMiles,
+                analysis,
+                hider ? undefined : ignored,
+            ),
+        [view, fullMiles, analysis, hider, ignored],
+    );
+    const recent = lastAnswered(view);
+    const answered = recent && applicable.includes(recent) ? recent : undefined;
     const late =
         view.phase === "hiding" &&
         view.deadline !== undefined &&
@@ -174,8 +223,11 @@ function Round({
     const datedView = dated(view);
     const startDay =
         datedView && dayToStart(datedView.plan, kept.pickedDate, now);
-    const [expanded, setExpanded] = useState(false);
+    const [panelPreference, setPanelPreference] = useState<boolean>();
     const [plan, dispatchPlan] = useReducer(reducePlan, board, initialPlan);
+    const expanded =
+        panelPreference ??
+        (tab === "plan" && plan.draft.rule?.kind === "manual");
     const [candidateId, setCandidateId] = useState<string>();
     const [focusRequest, focusOn] = useMapFocus();
     const [shown, setShown] = useState<Shown>();
@@ -213,9 +265,16 @@ function Round({
             fresh.kind === "answered" &&
             draft.seq === fresh.seq &&
             (draft.touched || hasPhoto);
+        const moved =
+            before.roundNumber === view.roundNumber &&
+            before.moves?.length !== view.moves?.length;
+        if (moved) {
+            dispatchPlan({ type: "moved" });
+            setCandidateId(undefined);
+        }
         const lostTrials =
             trialCount.current > 0 &&
-            before.plan?.current.key !== view.plan?.current.key;
+            (moved || before.plan?.current.key !== view.plan?.current.key);
         setLatest({
             ...fresh,
             cleared: lostAnswer ? "answer" : lostTrials ? "trials" : undefined,
@@ -225,10 +284,11 @@ function Round({
         trialCount.current = plan.trials.length;
     }, [trialCount, plan.trials]);
 
-    const confirmed = useMemo(
-        () => confirmedEvidence(view.exchanges),
-        [view.exchanges],
+    const mapAnswers = useMemo<MapAnswers | undefined>(
+        () => (hider ? undefined : { list, ignored, toggle }),
+        [hider, list, ignored, toggle],
     );
+    const ignoredCount = list.length - confirmed.length;
     const confirmedIds = useMemo(
         () => analysis.possibleIds(confirmed),
         [analysis, confirmed],
@@ -359,7 +419,11 @@ function Round({
             : base;
     }, [mapQuestion, atlas, tab, plan.confirmedOnly, plan.draft, showYou, fix]);
 
-    const picking = hider && view.phase === "hiding" && !lock && tab === "play";
+    const picking =
+        hider &&
+        (view.phase === "hiding" || move !== undefined) &&
+        !lock &&
+        tab === "play";
     const zoneId = hider
         ? (lock?.stationId ?? (picking ? candidateId : undefined))
         : undefined;
@@ -389,7 +453,7 @@ function Round({
 
     const inspect = useStable((stop: TransitStop, zoomIn?: boolean) => {
         inspection.inspect(stop);
-        setExpanded(false);
+        setPanelPreference(undefined);
         focusOn({ ...stop, onlyIfOffscreen: !zoomIn });
     });
     const onStop = useStable((stop: BoardStop) => {
@@ -455,11 +519,15 @@ function Round({
           ? "You can send questions once seeking starts."
           : view.phase === "finished"
             ? "This round is over."
-            : pending
-              ? `Wait for ${hiders} to answer question ${pending.seq}.`
-              : view.exchanges.length >= MAX_QUESTIONS_PER_ROUND
-                ? "You've asked the most questions allowed this round."
-                : blocked;
+            : isPaused(view.pauses)
+              ? "The round is paused. Resume it before you ask."
+              : move
+                ? `${hiders} is moving. Wait for the countdown and a new lock before asking again.`
+                : pending
+                  ? `Wait for ${hiders} to answer question ${pending.seq}.`
+                  : view.exchanges.length >= MAX_QUESTIONS_PER_ROUND
+                    ? "You've asked the most questions allowed this round."
+                    : blocked;
 
     async function ask(sent: Question) {
         const { text, hint } = describe(sent, atlas);
@@ -470,6 +538,9 @@ function Round({
                 detail: [
                     text,
                     hint,
+                    sent.catalogId
+                        ? drawText(sent.catalogId, view.exchanges) + "."
+                        : "Custom question. Agree on the cost before sending.",
                     `${hiders} must answer before you can ask another.`,
                 ]
                     .filter(Boolean)
@@ -484,6 +555,7 @@ function Round({
         }
     }
 
+    const answerMiles = zoneMiles(view, fullMiles, pending?.seq);
     const suggestion = useMemo(() => {
         if (!pending || !lock || pending.question.kind === "manual")
             return null;
@@ -496,8 +568,10 @@ function Round({
                           answerLocating.fix.accuracyMeters / 1609.344,
                   }
                 : undefined;
-        return analysis.suggest(pending.question, lock.stationId, position);
-    }, [analysis, pending, lock, answerLocating]);
+        return analysis
+            .withZone(answerMiles)
+            .suggest(pending.question, lock.stationId, position);
+    }, [analysis, answerMiles, pending, lock, answerLocating]);
 
     const activeReply =
         reply.seq === pendingSeq ? reply : emptyReply(pendingSeq);
@@ -510,11 +584,17 @@ function Round({
               photo.photo !== null,
           )
         : "No question is waiting.";
-    const answerProblem = photo.working
-        ? "Wait for the photo to finish."
-        : typeof built === "string"
-          ? built
-          : null;
+    const overdue = !!pending && isLate(pending, now, stoppages(view));
+    const answerProblem =
+        overdue && typeof built !== "string" && usesResponseCard(built)
+            ? "The card window closed. Choose an answer."
+            : isPaused(view.pauses)
+              ? "The round is paused. Resume it before you answer."
+              : photo.working
+                ? "Wait for the photo to finish."
+                : typeof built === "string"
+                  ? built
+                  : null;
 
     async function sendAnswer() {
         if (!pending || typeof built === "string") return;
@@ -573,7 +653,9 @@ function Round({
                 { type: "lock", stationId: candidate.id },
                 {
                     title: `Hide at ${candidate.name}?`,
-                    detail: `Your zone becomes the ${formatMiles(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). You can't change it this round, and ${seekers} won't see which stop it is. ${late ? "Seeking starts as soon as you lock." : "Seeking starts when the countdown ends."}`,
+                    detail: move
+                        ? `Your new zone is the ${formatRadius(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). ${seekers} won't see which stop it is. ${now < move.deadline ? "Your lock stays private until the countdown ends. Seeking and scoring then resume automatically." : "Seeking and scoring resume as soon as you lock."}`
+                        : `Your zone becomes the ${formatRadius(radiusMiles)} circle around ${candidate.name} (${stopMeta(candidate, routes)}). You can't change it unless you play Move, and ${seekers} won't see which stop it is. ${late ? "Seeking starts as soon as you lock." : "Seeking starts when the countdown ends."}`,
                     confirm: "I'm here",
                 },
                 { own: { kind: "locked" } },
@@ -587,7 +669,7 @@ function Round({
                     title: hider
                         ? `Has ${seekers} found you?`
                         : `Found ${hiders}?`,
-                    detail: `This ends round ${view.roundNumber} for both teams. Seeking time so far: ${elapsed(nowRef.current - (view.seekingStartedAt ?? nowRef.current))}.`,
+                    detail: `This ends round ${view.roundNumber} for both teams. Seeking time so far: ${elapsed(current ? scoreOf(current, nowRef.current).active : 0)}.`,
                     confirm: "Found",
                 },
                 { own: { kind: "found" } },
@@ -606,9 +688,35 @@ function Round({
             const exchange = view.exchanges.find((item) => item.seq === seq);
             const at = exchange ? focusOf(exchange.question) : undefined;
             if (at) focusOn(at);
-            setExpanded(false);
+            setPanelPreference(undefined);
         },
     };
+
+    const current = scoredRound(view);
+    const scoreControls: ScoreControls = { blocked, running, onRun: run };
+    const startMove = (minutes: number) =>
+        void run(
+            { type: "move", minutes },
+            {
+                title: "Play Move?",
+                detail: `The score and questions pause for ${minutes} min or until you lock a different stop, whichever is later. Discard your hand. Earlier answers stop counting on both maps. The app won't show ${seekers} the stop you left (${lockStop?.name ?? "your old stop"}), so tell them yourself. You can't undo this. Don't play Move in the endgame.`,
+                confirm: "Start moving",
+            },
+            { own: { kind: "moving" } },
+        );
+    const resizeZone = (miles: number) =>
+        void run(
+            { type: "resize-zone", radiusMiles: miles },
+            {
+                title: `Make your zone ${formatRadius(miles)}?`,
+                detail:
+                    miles < radiusMiles
+                        ? `Your zone becomes the ${formatRadius(miles)} circle around ${lockStop?.name ?? "your stop"}. For Tiny Home, confirm you’re already within half the original radius of your stop and inside the new zone. ${seekers} will see the new size, but not your stop. Answers to earlier questions keep the size they had.`
+                        : `This takes back the smaller zone. ${seekers} will see the new size, but not your stop.`,
+                confirm: "Change zone",
+            },
+            { own: { kind: "zone" } },
+        );
 
     const openNotice = (notice: RoundNotice) => {
         setLatest(null);
@@ -713,6 +821,9 @@ function Round({
                                         {confirmed.length === 1
                                             ? "answer"
                                             : "answers"}
+                                        {ignoredCount > 0
+                                            ? `, ${ignoredCount} ignored`
+                                            : ""}
                                     </span>
                                 )}
                             </p>
@@ -737,7 +848,7 @@ function Round({
                                     ? "Show more map"
                                     : "Show more of the panel"
                             }
-                            onClick={() => setExpanded(!expanded)}
+                            onClick={() => setPanelPreference(!expanded)}
                         >
                             {expanded ? (
                                 <ChevronDown aria-hidden size={20} />
@@ -872,7 +983,80 @@ function Round({
                                     )
                                 }
                                 answerProblem={answerProblem}
+                                lockProblem={
+                                    candidate && candidate.id === leftStationId
+                                        ? "Move needs a new stop. Choose a different one."
+                                        : null
+                                }
                                 actions={actions}
+                                status={
+                                    <RoundStatus
+                                        {...scoreControls}
+                                        pending={pending}
+                                        view={view}
+                                        now={now}
+                                        hiders={hiders}
+                                    />
+                                }
+                                score={
+                                    current && (
+                                        <ScorePanel
+                                            {...scoreControls}
+                                            round={current}
+                                            roundNumber={view.roundNumber}
+                                            now={now}
+                                        />
+                                    )
+                                }
+                                movingNote={
+                                    move && (
+                                        <MovingNote
+                                            move={move}
+                                            hiders={hiders}
+                                            seekers={seekers}
+                                            hider={hider}
+                                            locked={!!lock}
+                                            leftStop={
+                                                leftStationId
+                                                    ? atlas.stopById.get(
+                                                          leftStationId,
+                                                      )
+                                                    : undefined
+                                            }
+                                        />
+                                    )
+                                }
+                                zoneTools={
+                                    hider ? (
+                                        <ZoneTools
+                                            key={radiusMiles}
+                                            radiusMiles={radiusMiles}
+                                            fullMiles={fullMiles}
+                                            blocked={
+                                                isPaused(view.pauses)
+                                                    ? "Resume the round before changing your zone."
+                                                    : blocked
+                                            }
+                                            moveBlocked={
+                                                pendingSeq !== null
+                                                    ? `Answer question ${pendingSeq} before you move.`
+                                                    : requiredReplacement(
+                                                            view.exchanges,
+                                                        )
+                                                      ? "Wait for the replacement question and answer it before you move."
+                                                      : null
+                                            }
+                                            running={running}
+                                            onMove={startMove}
+                                            onResize={resizeZone}
+                                        />
+                                    ) : radiusMiles < fullMiles ? (
+                                        <SmallZoneNote
+                                            radiusMiles={radiusMiles}
+                                            hiders={hiders}
+                                        />
+                                    ) : null
+                                }
                                 lobbyDay={lobbyDay}
                                 hidePicker={
                                     <HidePicker
@@ -880,7 +1064,13 @@ function Round({
                                         routes={routes}
                                         radiusMiles={radiusMiles}
                                         selected={candidate}
-                                        late={late}
+                                        overdue={
+                                            move && now >= move.deadline
+                                                ? "move"
+                                                : late
+                                                  ? "hiding"
+                                                  : undefined
+                                        }
                                         locating={hideLocating}
                                         onLocate={() => {
                                             void locateHide().then((found) => {
@@ -900,6 +1090,23 @@ function Round({
                                 answerForm={
                                     pending ? (
                                         <AnswerForm
+                                            overdue={overdue}
+                                            canReplace={
+                                                replacements(
+                                                    view.exchanges,
+                                                    board.setup.size,
+                                                ).length > 0
+                                            }
+                                            cost={
+                                                pending.question.catalogId
+                                                    ? drawText(
+                                                          pending.question
+                                                              .catalogId,
+                                                          view.exchanges,
+                                                          pending.seq,
+                                                      )
+                                                    : undefined
+                                            }
                                             exchange={pending}
                                             atlas={atlas}
                                             reply={activeReply}
@@ -929,19 +1136,29 @@ function Round({
                             />
                         ) : tab === "plan" ? (
                             <PlanTab
+                                exchanges={view.exchanges}
                                 plan={plan}
                                 dispatch={dispatchPlan}
-                                parsed={parsed}
+                                parsed={
+                                    draft === plan.draft
+                                        ? parsed
+                                        : {
+                                              ok: false,
+                                              problem: "Updating preview…",
+                                          }
+                                }
                                 preview={preview}
                                 outcome={outcome}
                                 analysis={analysis}
                                 placesStatus={placesStatus}
                                 board={board}
                                 atlas={atlas}
+                                env={env}
                                 locating={planLocating}
                                 seeker={!hider}
                                 sendBlocked={askBlocked}
                                 sending={running === "ask"}
+                                answers={mapAnswers}
                                 onSend={(sent) => void ask(sent)}
                                 onLocate={(target) =>
                                     void locateForPlan(target)
@@ -949,15 +1166,35 @@ function Round({
                             />
                         ) : tab === "history" ? (
                             <HistoryTab
+                                finished={view.phase === "finished"}
+                                pauses={stoppages(view)}
                                 roundNumber={view.roundNumber}
                                 hidingTeam={view.hidingTeam}
                                 exchanges={view.exchanges}
+                                moves={view.moves}
+                                answers={mapAnswers}
                                 history={view.history}
                                 atlas={atlas}
                                 photoIds={photoSet}
                                 loadPhoto={loadPhoto}
                                 shown={shown}
                                 onShow={setShown}
+                                standings={<Standings view={view} />}
+                                scoreFor={(round) => (
+                                    <ScorePanel
+                                        {...scoreControls}
+                                        blocked={
+                                            view.phase === "hiding"
+                                                ? "Change past scores once seeking starts."
+                                                : move
+                                                  ? "Change past scores when Move ends."
+                                                  : blocked
+                                        }
+                                        round={round}
+                                        roundNumber={round.roundNumber}
+                                        now={now}
+                                    />
+                                )}
                             />
                         ) : (
                             <BoardTab
@@ -982,7 +1219,7 @@ function Round({
                                 }
                                 onShowStart={(start) => {
                                     focusOn(start);
-                                    setExpanded(false);
+                                    setPanelPreference(undefined);
                                 }}
                             />
                         )}

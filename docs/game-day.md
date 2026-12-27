@@ -135,11 +135,61 @@ Both teams get the same map, stops, start and timing. You can [change the days](
 
 ## Play a round
 
-- **Hide.** Team A hides first. If you set a start, meet at the star. On **Play**, hiders check the **Play day** and tap **Start hiding**. They can pick any planned day, even outside its hours. At your final stop, check the name and direction, then confirm **I'm here**. Only your team sees the lock. Locking early preserves the full hiding period. If you arrive late, seeking starts when you lock.
+Both teams can open **Game → Read the rules** before and during a round. **Official** summarizes the base game and Expansion Pack Vol. 1 in miles. **Denver** explains local decisions. **House** compares this board with the book and lists options to agree on. Pick the deck, map reference and start convention together. Share the seekers' movement with the hiders in your tracking app and swap sharing when you swap roles.
+
+- **Hide.** Team A hides first. If you set a start, meet at the star. On **Play**, hiders check the **Play day** and tap **Start hiding**. They can pick any planned day, even outside its hours. At your final stop, check the name and direction, then confirm **I'm here**. Only your team sees the lock. Locking early preserves the full hiding period. Arrive by the deadline. A late tap delays seeking until the lock. If you missed the deadline, agree on a ruling.
 - **Plan.** Try answers privately. **Save trial** combines them. **Show confirmed map** hides them. Zones can straddle a dividing line and count toward both answers. After several trials, check overlapping zones carefully. If the hiders start on a different day from the one on your map, the map changes and your trials clear.
-- **Ask.** A seeker confirms one question at a time. For a photo, choose **Photo or text**, enter a question and check **Ask for a photo**. These questions leave the map unchanged.
-- **Answer.** Check or change a suggestion, add a note or attach a photo. Look for revealing signs and reflections. Confirm **Send answer**. Open the latest photo on **Play** and earlier ones in **History**. Use your physical game for costs and bonuses. Keep curses in texts.
-- **Finish.** When the seekers reach the hiders, anyone on either team can tap **Found** and confirm. The time runs from the start of seeking until the server receives the catch. **Swap roles** keeps both links, previous results and the star. Return to the star for the next round, or agree on a closer station. The star won't move. The new hiders can pick any planned day.
+- **Ask.** In **Plan**, [choose a question](#choose-a-question) and check the preview. A seeker confirms one question at a time.
+- **Answer.** Check or change a suggestion, add a note or attach a photo. Look for revealing signs and reflections. Confirm **Send answer**. Open the latest photo on **Play** and earlier ones in **History**. You have five minutes to answer, or ten for a photo. After that the score clock stops until the reply and you skip the draw. Draw from your physical deck. Use your team chat for curse instructions and proofs.
+- **Doubt an answer?** Some cards let hiders mislead you. In **Plan** or **History**, seekers can clear **Use on my map** beside an answer. The zones it ruled out come back on that phone only. Check the box to use the answer again. This choice stays private on your phone.
+- **Move or shrink the zone.** See [cards that change the zone](#cards-that-change-the-zone).
+- **Rest.** During seeking, anyone can tap **Pause for a rest** on **Play**. Both clocks stop, and nobody can ask or answer. Stay where you are, then tap **Resume the round**. The app doesn't pause the hiding countdown.
+- **Score.** Tap **Add a bonus or penalty** under the round's score. Enter minutes or a percentage and say what it's for. Both teams see it, so keep cards still in your hand private. Made a mistake? Tap **Undo** and add the right one. You can fix a past round in **History**. During hiding or Move, wait until seeking resumes to edit any score. **Best single run** in **History** compares each team's longest final time.
+- **Finish.** Once seekers enter the zone off transit, the hiders stay put. When seekers spot them and get within five feet, either team can tap **Found** and confirm. The server timestamps the catch. **Swap roles** keeps both links, previous results and the star. The usual next start is where the hiders were caught. Both teams may agree to return to the star instead. The new hiders can pick any planned day.
+
+### Choose a question
+
+On **Plan**, tap **Official questions**. Choose a family and a question to fill the form. Open **Unavailable** to see which questions your game excludes and why. You can still use the six custom tools directly on **Plan**.
+
+- For a map question, try each answer to see which hiding zones remain possible.
+- For a manual question, replace each `___` with your details. Manual answers appear in **History** and leave the map unchanged.
+- For a photo, pick a prompt or write your own under **Photo or text**. Check **Ask for a photo** before sending.
+
+Denver skips the state level. The **1st division** is the county. The **2nd division** is the city or town. Denver leaves the 3rd and 4th divisions undefined.
+
+Use **Matching** to ask whether you share a division. Golden and Lakewood share Jefferson County but are different cities. The map groups unincorporated land by county.
+
+Use **Measuring** to ask which team is closer to a county line or a city or town limit. Each team measures to its own nearest line inside the game, even from outside a town. The game outline itself doesn't count. Place the seekers' pin and try **Closer** and **Farther**. A hiding zone can fit both answers. If the map can't make the comparison, the catalog offers a manual question instead.
+
+Check the pins and wording before you tap **Send question**. If a one-mile Tentacles question finds more than 12 places, use the manual prompt to include them all. Check your physical question sheet for any extra instructions.
+
+### Settle an answer and draw cards
+
+Use the catalog for official questions. It keeps the same question identity when you change a pin or fill in an answer by hand. Check the draw and keep amounts in the review. A repeat in the same round gives the hiders another full sequence. For example, do the second Measuring question of the same type as two separate draws of three, keeping one from each. A different target type has its own cost. Direct custom questions stay outside this count and need an agreed cost.
+
+Open **Other outcomes and cards** on the answer form when needed. The app accepts Veto, Vol. 1’s Gilded Inquiry and Randomize through the reply deadline. If the window closes while you’re confirming a card, send a regular answer. An overdue reply earns no draw.
+
+- **Null answer** means there is no qualifying target for Matching or Measuring. Verify that on the agreed map. Missing data on one phone is inconclusive. An on-time null earns the normal draw and leaves all zones in play.
+- **Veto** gives no draw. Asking again counts as a repeat. **Gilded Inquiry** removes the question for this round.
+- **Randomize** picks a different unused question from the same family. In **Plan**, tap **Load replacement**, fill in the details and review before sending. The original earns no draw and keeps its previous cost.
+
+Check **History** to settle earlier draws. For a catalog photo you can’t take, select **We can’t answer this**. Check the second box if the subject is missing from the zone or endgame rules prevent you from reaching the required spot. Either one earns the normal draw if you reply on time. The app records that the exception applies without saying which one. For other cases, check your printed sheet before drawing.
+
+### Cards that change the zone
+
+Hiders open **Cards that change your zone** on **Play** during seeking. You handle the physical hand, casting costs and proof of position. Follow the text on your card.
+
+**Move**
+
+1. Before the endgame, answer any waiting question, including the replacement after Randomize. Enter the minutes printed on your [Move card](https://jqchong.github.io/jet-lag/docs/hiding/the_hider_deck/powerups) and confirm **Play Move**. You can't undo this.
+2. Discard your hand and tell the seekers which stop you left. The app never shows it to them. Seekers stay where they are and can't ask questions.
+3. Travel to a different listed stop and tap **I'm here** when you arrive. An early lock stays private and seeking resumes automatically when the countdown ends. If you arrive later, seeking resumes when you lock. The score excludes the whole move.
+
+Every stop is possible again after a move. Earlier questions stay in **History** but no longer change the map, and saved trials clear. In Denver we reset the zone to full size. If your deck carries Tiny Home forward, reapply the radius before the next question.
+
+**Tiny Home**
+
+Enter the radius from your card under **Zone radius** and tap **Change zone**. Half of 0.25 mi is 0.125 mi. The [expansion rules](https://rules.jetlagthegame.com/expansion/) require you to be within half the original radius of your stop already. Seekers see the new size, but not your stop. Earlier answers keep the size they had, so the map won't rule out your stop by mistake. If you typed the wrong size, enter the right one. You can go back up to the full size.
 
 ### Change the days
 

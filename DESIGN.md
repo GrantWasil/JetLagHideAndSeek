@@ -477,6 +477,10 @@ The top bar offers **Freehand**, **Radius**, **Points** and **Pan**. A drag show
 
 The editor replaces the setup tabs with a title, the live stop count and area, a hint, **Snap to**, and the buttons. The hint names the road under a point and the points that the border follows it to. It turns red to explain a refused change. On phones, the buttons drop their icons and share one row, so they also fit beside the map on a phone held sideways.
 
+### Official questions
+
+On **Plan**, **Official questions** opens a sheet. The six family buttons stay above the scrolling question list. A blue **Map** label marks a question that can narrow the zones. **Manual** and **Photo** labels use slate. **Unavailable** lists excluded questions and gives a reason for each. Choosing a question moves focus to the editable form. Closing the sheet without choosing keeps the draft.
+
 ### Trial outcomes and saved trials
 
 Each player can try a question privately before anyone sends it. Under **If they answer**, one dashed button per answer shows the answer and its zone count, as in "Inside" over "9 zones". Pressing one previews that answer on the map and gives the button an ink ring on Hover Wash. A line below states how many zones fit either answer. **Save trial** adds the question to **Saved trials**, a list of dashed ink cards that turn Rule Gray when switched off. The Plan tab states "Trials stay on this phone. Teammates don't see them." The **Show confirmed map** checkbox hides every trial.

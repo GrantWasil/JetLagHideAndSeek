@@ -2,11 +2,13 @@ import { MapPin } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { BoardRoute, BoardStop } from "@/live/board";
+import { requiredReplacement, rewardText } from "@/live/inquiry";
 import type { CommandType, ExchangeRecord, TeamView } from "@/live/protocol";
+import { stoppages } from "@/live/scoring";
 
-import { clockTime, elapsed } from "./clock";
+import { clockTime, roundClock } from "./clock";
 import { answerNote, answerText, type Atlas, describe } from "./questions";
-import { formatMiles } from "./stops";
+import { formatRadius } from "./stops";
 import { Action, StopLine } from "./ui";
 
 export interface PlayActions {
@@ -72,8 +74,8 @@ function FoundButton({ actions }: { actions: PlayActions }) {
     return (
         <div className="play-found">
             <p className="play-muted small">
-                Either team taps Found when the seekers reach the hiders. It
-                ends the round for everyone.
+                Once seekers spot the hiders and get within 5 feet, either team
+                can tap Found to end the round.
             </p>
             <Action
                 tone="secondary"
@@ -102,10 +104,15 @@ export function PlayTab({
     answered,
     answeredPhoto,
     answerProblem,
+    lockProblem,
     actions,
     lobbyDay,
     hidePicker,
     answerForm,
+    status,
+    score,
+    movingNote,
+    zoneTools,
 }: {
     view: TeamView;
     atlas: Atlas;
@@ -121,15 +128,39 @@ export function PlayTab({
     answered: ExchangeRecord | undefined;
     answeredPhoto: ReactNode;
     answerProblem: string | null;
+    lockProblem: string | null;
     actions: PlayActions;
     lobbyDay: ReactNode;
     hidePicker: ReactNode;
     answerForm: ReactNode;
+    status: ReactNode;
+    score: ReactNode;
+    /** Set while the hiders move to a new stop. */
+    movingNote: ReactNode;
+    zoneTools: ReactNode;
 }) {
     const hider = view.role === "hider";
     const lock = view.role === "hider" ? view.lock : undefined;
     let body: ReactNode;
     let foot: ReactNode = null;
+
+    const reward =
+        answered && rewardText(answered, view.exchanges, stoppages(view));
+    const lockAction = (
+        <Action
+            label="I'm here"
+            runningLabel="Locking…"
+            running={actions.running === "lock"}
+            blocked={
+                actions.blocked ??
+                lockProblem ??
+                (candidate
+                    ? null
+                    : "Choose a stop on the map or in the list first.")
+            }
+            onRun={actions.lock}
+        />
+    );
 
     const lockCard = lockStop ? (
         <div className="play-card">
@@ -138,7 +169,7 @@ export function PlayTab({
             <p className="play-muted small">
                 Locked {lock ? clockTime(lock.lockedAt) : ""}
                 {lock?.lockedBy ? ` by ${lock.lockedBy}` : ""}. Your zone is the{" "}
-                {formatMiles(radiusMiles)} circle. {seekers} can’t see it.
+                {formatRadius(radiusMiles)} circle. {seekers} can’t see it.
             </p>
         </div>
     ) : null;
@@ -184,20 +215,7 @@ export function PlayTab({
         case "hiding":
             if (hider && !lock) {
                 body = hidePicker;
-                foot = (
-                    <Action
-                        label="I'm here"
-                        runningLabel="Locking…"
-                        running={actions.running === "lock"}
-                        blocked={
-                            actions.blocked ??
-                            (candidate
-                                ? null
-                                : "Choose a stop on the map or in the list first.")
-                        }
-                        onRun={actions.lock}
-                    />
-                );
+                foot = lockAction;
             } else if (hider) {
                 body = (
                     <section
@@ -237,9 +255,32 @@ export function PlayTab({
             }
             break;
         case "seeking":
-            if (hider) {
+            if (movingNote) {
                 body = (
                     <>
+                        {movingNote}
+                        {hider ? (
+                            lock ? (
+                                lockCard
+                            ) : (
+                                hidePicker
+                            )
+                        ) : (
+                            <button
+                                type="button"
+                                className="secondary tinted"
+                                onClick={actions.plan}
+                            >
+                                Plan questions
+                            </button>
+                        )}
+                    </>
+                );
+                if (hider && !lock) foot = lockAction;
+            } else if (hider) {
+                body = (
+                    <>
+                        {status}
                         {pending ? (
                             answerForm
                         ) : (
@@ -247,7 +288,11 @@ export function PlayTab({
                                 className="play-section"
                                 aria-labelledby="play-title"
                             >
-                                <h2 id="play-title">No question waiting</h2>
+                                <h2 id="play-title">
+                                    {requiredReplacement(view.exchanges)
+                                        ? "Waiting for the replacement"
+                                        : "No question waiting"}
+                                </h2>
                                 <p className="play-muted">
                                     {seekers} has asked {view.exchanges.length}{" "}
                                     {view.exchanges.length === 1
@@ -255,12 +300,17 @@ export function PlayTab({
                                         : "questions"}{" "}
                                     so far. A new one shows up here.
                                 </p>
+                                {reward && (
+                                    <p className="play-hint">{reward}</p>
+                                )}
                             </section>
                         )}
                         <section className="play-section">
                             {lockCard}
+                            {zoneTools}
                             <FoundButton actions={actions} />
                         </section>
+                        {score}
                     </>
                 );
                 if (pending) {
@@ -276,74 +326,92 @@ export function PlayTab({
                 }
             } else {
                 body = (
+                    <>
+                        {status}
+                        <section
+                            className="play-section"
+                            aria-labelledby="play-title"
+                        >
+                            <h2 id="play-title">
+                                {pending
+                                    ? `Waiting for ${hiders}`
+                                    : "Ask a question"}
+                            </h2>
+                            {zoneTools}
+                            {!pending && reward && (
+                                <p className="play-hint">{reward}</p>
+                            )}
+                            {pending ? (
+                                <ExchangeCard
+                                    exchange={pending}
+                                    atlas={atlas}
+                                    title={`Question ${pending.seq} · waiting for an answer`}
+                                    onShow={() => actions.show(pending.seq)}
+                                />
+                            ) : answered ? (
+                                <ExchangeCard
+                                    exchange={answered}
+                                    photo={answeredPhoto}
+                                    atlas={atlas}
+                                    title={`${hiders} answered question ${answered.seq}`}
+                                    onShow={() => actions.show(answered.seq)}
+                                />
+                            ) : (
+                                <p className="play-muted">
+                                    Try questions on the Plan tab, then send
+                                    one.
+                                </p>
+                            )}
+                            <button
+                                type="button"
+                                className="secondary tinted"
+                                onClick={actions.plan}
+                            >
+                                {pending
+                                    ? "Plan the next question"
+                                    : "Plan a question"}
+                            </button>
+                            <FoundButton actions={actions} />
+                        </section>
+                        {score}
+                    </>
+                );
+            }
+            break;
+        case "finished": {
+            const clock = roundClock(view, view.serverNow, hidingMinutes);
+            body = (
+                <>
                     <section
                         className="play-section"
                         aria-labelledby="play-title"
                     >
                         <h2 id="play-title">
-                            {pending
-                                ? `Waiting for ${hiders}`
-                                : "Ask a question"}
+                            {clock.label === "Found after"
+                                ? `${hiders} found after`
+                                : `${hiders} · final time`}{" "}
+                            <span className="num">{clock.value}</span>
                         </h2>
-                        {pending ? (
-                            <ExchangeCard
-                                exchange={pending}
-                                atlas={atlas}
-                                title={`Question ${pending.seq} · waiting for an answer`}
-                                onShow={() => actions.show(pending.seq)}
-                            />
-                        ) : answered ? (
-                            <ExchangeCard
-                                exchange={answered}
-                                photo={answeredPhoto}
-                                atlas={atlas}
-                                title={`${hiders} answered question ${answered.seq}`}
-                                onShow={() => actions.show(answered.seq)}
-                            />
-                        ) : (
-                            <p className="play-muted">
-                                Try questions on the Plan tab, then send one.
-                            </p>
-                        )}
-                        <button
-                            type="button"
-                            className="secondary tinted"
-                            onClick={actions.plan}
-                        >
-                            {pending
-                                ? "Plan the next question"
-                                : "Plan a question"}
-                        </button>
-                        <FoundButton actions={actions} />
+                        <p className="play-muted num">
+                            Seeking started{" "}
+                            {view.seekingStartedAt
+                                ? clockTime(view.seekingStartedAt)
+                                : ""}{" "}
+                            · found{" "}
+                            {view.finishedAt ? clockTime(view.finishedAt) : ""}{" "}
+                            · {view.exchanges.length}{" "}
+                            {view.exchanges.length === 1
+                                ? "question"
+                                : "questions"}
+                        </p>
+                        {lockCard}
+                        <p>
+                            Swap roles to play the next round. {seekers} hides
+                            next. This round stays in History.
+                        </p>
                     </section>
-                );
-            }
-            break;
-        case "finished": {
-            const time = elapsed(
-                (view.finishedAt ?? 0) - (view.seekingStartedAt ?? 0),
-            );
-            body = (
-                <section className="play-section" aria-labelledby="play-title">
-                    <h2 id="play-title">
-                        {hiders} found after <span className="num">{time}</span>
-                    </h2>
-                    <p className="play-muted num">
-                        Seeking started{" "}
-                        {view.seekingStartedAt
-                            ? clockTime(view.seekingStartedAt)
-                            : ""}{" "}
-                        · found{" "}
-                        {view.finishedAt ? clockTime(view.finishedAt) : ""} ·{" "}
-                        {view.exchanges.length}{" "}
-                        {view.exchanges.length === 1 ? "question" : "questions"}
-                    </p>
-                    {lockCard}
-                    <p>
-                        Swap roles to play the next round. {seekers} hides next.
-                        This round stays in History.
-                    </p>
-                </section>
+                    {score}
+                </>
             );
             foot = (
                 <Action

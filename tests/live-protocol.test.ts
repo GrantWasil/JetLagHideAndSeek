@@ -74,6 +74,12 @@ const questions: Record<Question["kind"], Question[]> = {
                 reference: { name: "Federal Center", lat: 39.72, lng: -105.12 },
             },
         },
+        { kind: "measuring", at: UNION, subject: { type: "county-border" } },
+        {
+            kind: "measuring",
+            at: UNION,
+            subject: { type: "municipality-border" },
+        },
     ],
     tentacles: [
         {
@@ -107,6 +113,25 @@ describe("questionSchema", () => {
             expect(questionSchema.parse(question)).toEqual(question);
         }
     });
+
+    it.each(["county-border", "municipality-border"])(
+        "keeps a %s question to the seekers' pin",
+        (type) => {
+            for (const [kind, subject] of [
+                ["matching", { type }],
+                ["measuring", { type, miles: 1.2 }],
+                [
+                    "measuring",
+                    { type, reference: { name: "Sheridan Blvd", ...UNION } },
+                ],
+            ] as const) {
+                expect(
+                    questionSchema.safeParse({ kind, at: UNION, subject })
+                        .success,
+                ).toBe(false);
+            }
+        },
+    );
 
     it.each([
         ["latitude beyond a pole", { ...UNION, lat: 91 }],

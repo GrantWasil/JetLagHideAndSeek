@@ -715,3 +715,148 @@ describe("recovery", () => {
         }
     });
 });
+
+describe("catalog outcomes", () => {
+    const ask = {
+        ...radius,
+        question: { ...radius.question, catalogId: "radar-1" },
+    } as const;
+    const asked = () => run(seeking(), "b", ask, DEADLINE);
+    const resolve = (type: "veto" | "remove" | "randomize") =>
+        run(asked(), "a", { ...inside, answer: { type } }, DEADLINE + 1000);
+    it.each(["veto", "remove", "randomize"] as const)(
+        "checks the %s deadline on the server and excludes rest time",
+        (type) => {
+            const card = { ...inside, answer: { type } };
+            const rest = run(
+                asked(),
+                "a",
+                { type: "pause" },
+                DEADLINE + MINUTE,
+            );
+            const resumed = run(
+                rest,
+                "b",
+                { type: "resume" },
+                DEADLINE + 4 * MINUTE,
+            );
+            const due = DEADLINE + 8 * MINUTE;
+            expect(reason(resumed, "a", card, due)).toBe("accepted");
+            expect(reason(resumed, "a", card, due + 1)).toBe("card-expired");
+            expect(reason(resumed, "a", inside, due + 1)).toBe("accepted");
+        },
+    );
+    it("charges the same catalog question again after veto, but honors removal for the round", () => {
+        const vetoed = resolve("veto");
+        const again = run(vetoed, "b", ask, DEADLINE + 2000);
+        expect(
+            projectView(again, "a", DEADLINE + 2000).exchanges.map(
+                (x) => x.question.catalogId,
+            ),
+        ).toEqual(["radar-1", "radar-1"]);
+        expect(reason(resolve("remove"), "b", ask, DEADLINE + 2000)).toBe(
+            "unavailable-question",
+        );
+    });
+    it("requires a different, unused same-family replacement and persists it for both teams", () => {
+        const state = resolve("randomize");
+        const id = projectView(state, "b", DEADLINE + 2000).exchanges[0].reply
+            ?.replacementId;
+        expect(id).toMatch(/^radar-/);
+        expect(id).not.toBe("radar-1");
+        expect(
+            projectView(gameStateSchema.parse(state), "a", DEADLINE + 2000)
+                .exchanges[0].reply?.replacementId,
+        ).toBe(id);
+        expect(reason(state, "b", ask, DEADLINE + 2000)).toBe(
+            "unavailable-question",
+        );
+        expect(reason(state, "b", radius, DEADLINE + 2000)).toBe(
+            "unavailable-question",
+        );
+        const move = { type: "move", minutes: 10 } as const;
+        expect(reason(state, "a", move, DEADLINE + 2000)).toBe(
+            "replacement-pending",
+        );
+        const replacement = run(
+            state,
+            "b",
+            {
+                type: "ask",
+                question:
+                    id === "radar-100"
+                        ? {
+                              kind: "manual",
+                              catalogId: id,
+                              text: "Are you within 100 mi?",
+                          }
+                        : {
+                              ...radius.question,
+                              catalogId: id,
+                              miles:
+                                  id === "radar-choose"
+                                      ? 2
+                                      : Number(id?.slice("radar-".length)),
+                          },
+            },
+            DEADLINE + 3000,
+        );
+        expect(reason(replacement, "a", move, DEADLINE + 4000)).toBe(
+            "question-pending",
+        );
+        const answered = run(
+            replacement,
+            "a",
+            { ...inside, questionSeq: 2, answer: { type: "veto" } },
+            DEADLINE + 5000,
+        );
+        expect(reason(answered, "a", move, DEADLINE + 6000)).toBe("accepted");
+    });
+    it("rejects invented, mismatched and ineligible identities and illegal nulls", () => {
+        for (const catalogId of [
+            "fake",
+            "radar-3",
+            "photo-sky",
+            "thermometer-10",
+            "match-admin-3",
+        ]) {
+            expect(
+                reason(
+                    seeking(),
+                    "b",
+                    { ...ask, question: { ...ask.question, catalogId } },
+                    DEADLINE,
+                ),
+            ).toBe("unavailable-question");
+        }
+        expect(
+            reason(
+                asked(),
+                "a",
+                { ...inside, answer: { type: "null" } },
+                DEADLINE + 1000,
+            ),
+        ).toBe("incompatible-answer");
+        const empty = run(
+            seeking(),
+            "b",
+            {
+                type: "ask",
+                question: {
+                    kind: "manual",
+                    catalogId: "measure-coast",
+                    text: "Nearest coastline?",
+                },
+            },
+            DEADLINE,
+        );
+        expect(
+            reason(
+                empty,
+                "a",
+                { ...inside, answer: { type: "null" } },
+                DEADLINE + 1000,
+            ),
+        ).toBe("accepted");
+    });
+});

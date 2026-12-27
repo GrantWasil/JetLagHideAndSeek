@@ -23,9 +23,33 @@ const REJECTIONS = {
         status: 409,
         error: "Your team already locked a stop this round.",
     },
+    "same-stop": {
+        status: 409,
+        error: "Choose a different stop from the one you left.",
+    },
+    moving: {
+        status: 409,
+        error: "Wait for the Move countdown to end and the hiders to lock a new stop.",
+    },
+    "zone-size": {
+        status: 409,
+        error: "Choose a different radius, no larger than this game's zones.",
+    },
+    "zone-limit": {
+        status: 409,
+        error: "This round has reached the limit for that type of zone change.",
+    },
     "question-pending": {
         status: 409,
         error: "Wait for the current question to be answered.",
+    },
+    "replacement-pending": {
+        status: 409,
+        error: "Wait for the seekers to ask the replacement question and answer it before you move.",
+    },
+    "unavailable-question": {
+        status: 409,
+        error: "That question is unavailable. Check the catalog for a required replacement or a removed question.",
     },
     "question-limit": {
         status: 409,
@@ -38,6 +62,30 @@ const REJECTIONS = {
     "incompatible-answer": {
         status: 409,
         error: "That answer does not fit the question.",
+    },
+    "card-expired": {
+        status: 409,
+        error: "The card window has closed. Send an answer instead. Late replies earn no draw.",
+    },
+    paused: {
+        status: 409,
+        error: "The round is paused. Resume it first.",
+    },
+    "not-paused": {
+        status: 409,
+        error: "The round is not paused.",
+    },
+    "score-limit": {
+        status: 409,
+        error: "This round has reached its limit for pauses or score changes.",
+    },
+    "unknown-round": {
+        status: 409,
+        error: "That round is not in this game.",
+    },
+    "unknown-adjustment": {
+        status: 409,
+        error: "That score change is no longer active.",
     },
     "no-plan": {
         status: 409,

@@ -1,8 +1,9 @@
 import { z } from "zod";
 
-import { setupSchema } from "./board";
+import { HIDING_MINUTES, MAX_RADIUS_MILES, setupSchema } from "./board";
 import { publicNameSchema } from "./directory";
 import { dayInputSchema, dayKeySchema, gamePlanSchema } from "./plan";
+import { entries } from "./questionBook";
 
 export const GAME_LIFETIME_DAYS = 21;
 export const GAME_LIFETIME_MS = GAME_LIFETIME_DAYS * 24 * 60 * 60 * 1000;
@@ -10,6 +11,10 @@ export const MAX_COMMAND_BYTES = 8192;
 export const MAX_QUESTION_MILES = 50;
 export const MAX_TENTACLE_CHOICES = 12;
 export const MAX_QUESTIONS_PER_ROUND = 100;
+export const MAX_SCORE_ENTRIES = 100;
+export const MAX_ZONE_CHANGES = 100;
+export const MAX_ADJUSTMENT_MINUTES = 600;
+export const MAX_ADJUSTMENT_PERCENT = 100;
 
 const CONTROL_CHARACTER = /\p{Cc}/u;
 const CONTROL_CHARACTER_EXCEPT_NEWLINE = /(?!\n)\p{Cc}/u;
@@ -119,12 +124,16 @@ export const measuringSubjectSchema = z.discriminatedUnion("type", [
     nearestLandmark,
     nearestPlaceSubject("nearest-rail-station"),
     nearestPlaceSubject("nearest-eligible-stop"),
+    z.object({ type: z.literal("county-border") }).strict(),
+    z.object({ type: z.literal("municipality-border") }).strict(),
 ]);
 
+const catalogId = label(64).optional();
 export const questionSchema = z
     .discriminatedUnion("kind", [
         z
             .object({
+                catalogId,
                 kind: z.literal("radius"),
                 center: coordinateSchema,
                 miles: milesSchema,
@@ -132,6 +141,7 @@ export const questionSchema = z
             .strict(),
         z
             .object({
+                catalogId,
                 kind: z.literal("thermometer"),
                 from: coordinateSchema,
                 to: coordinateSchema,
@@ -139,6 +149,7 @@ export const questionSchema = z
             .strict(),
         z
             .object({
+                catalogId,
                 kind: z.literal("matching"),
                 at: coordinateSchema,
                 subject: matchingSubjectSchema,
@@ -146,6 +157,7 @@ export const questionSchema = z
             .strict(),
         z
             .object({
+                catalogId,
                 kind: z.literal("measuring"),
                 at: coordinateSchema,
                 subject: measuringSubjectSchema,
@@ -153,6 +165,7 @@ export const questionSchema = z
             .strict(),
         z
             .object({
+                catalogId,
                 kind: z.literal("tentacles"),
                 center: coordinateSchema,
                 miles: milesSchema,
@@ -170,6 +183,7 @@ export const questionSchema = z
             .strict(),
         z
             .object({
+                catalogId,
                 kind: z.literal("manual"),
                 text: text(500),
                 requestPhoto: z.boolean().optional(),
@@ -221,6 +235,13 @@ export function answerCodes(question: Question): readonly AnswerCode[] {
     return ANSWER_CODES[question.kind];
 }
 
+export function outcomesOf(question: Question): (AnswerCode | number)[] {
+    if (question.kind === "tentacles") {
+        return [...question.choices.map((_, index) => index), "outside"];
+    }
+    return [...answerCodes(question)];
+}
+
 const note = text(280).optional();
 
 export const answerSchema = z.discriminatedUnion("type", [
@@ -239,15 +260,52 @@ export const answerSchema = z.discriminatedUnion("type", [
         })
         .strict(),
     z.object({ type: z.literal("text"), text: text(500) }).strict(),
-    z.object({ type: z.literal("unable"), note }).strict(),
+    z
+        .object({
+            type: z.literal("unable"),
+            note,
+            photoUnavailable: z.literal(true).optional(),
+        })
+        .strict(),
+    z.object({ type: z.literal("null") }).strict(),
+    z.object({ type: z.literal("veto") }).strict(),
+    z.object({ type: z.literal("remove") }).strict(),
+    z.object({ type: z.literal("randomize") }).strict(),
 ]);
 
 export type Answer = z.infer<typeof answerSchema>;
 
+export function usesResponseCard(answer: Answer) {
+    return (
+        answer.type === "veto" ||
+        answer.type === "remove" ||
+        answer.type === "randomize"
+    );
+}
+
 export function answerFits(question: Question, answer: Answer): boolean {
     switch (answer.type) {
-        case "unable":
+        case "null": {
+            if (question.kind === "matching" || question.kind === "measuring")
+                return true;
+            const family = entries.get(question.catalogId ?? "")?.family;
+            return (
+                question.kind === "manual" &&
+                (family === "matching" || family === "measuring")
+            );
+        }
+        case "randomize":
+        case "remove":
+            return !!question.catalogId;
+        case "veto":
             return true;
+        case "unable":
+            return (
+                !answer.photoUnavailable ||
+                (question.kind === "manual" &&
+                    !!question.requestPhoto &&
+                    entries.get(question.catalogId ?? "")?.family === "photos")
+            );
         case "text":
             return question.kind === "manual";
         case "choice":
@@ -259,6 +317,30 @@ export function answerFits(question: Question, answer: Answer): boolean {
             return answerCodes(question).includes(answer.code);
     }
 }
+
+export const amountSchema = z.discriminatedUnion("unit", [
+    z
+        .object({
+            unit: z.literal("minutes"),
+            value: z
+                .number()
+                .int()
+                .min(-MAX_ADJUSTMENT_MINUTES)
+                .max(MAX_ADJUSTMENT_MINUTES)
+                .refine((value) => value !== 0, {
+                    message: "Choose at least one minute",
+                }),
+        })
+        .strict(),
+    z
+        .object({
+            unit: z.literal("percent"),
+            value: z.number().int().min(1).max(MAX_ADJUSTMENT_PERCENT),
+        })
+        .strict(),
+]);
+
+const reasonSchema = label(80);
 
 const envelope = {
     id: z.string().uuid(),
@@ -297,8 +379,45 @@ export const commandSchema = z.discriminatedUnion("type", [
             answer: answerSchema,
         })
         .strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("move"),
+            minutes: z
+                .number()
+                .int()
+                .min(HIDING_MINUTES.min)
+                .max(HIDING_MINUTES.max),
+        })
+        .strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("resize-zone"),
+            radiusMiles: z.number().finite().positive().max(MAX_RADIUS_MILES),
+        })
+        .strict(),
     z.object({ ...envelope, type: z.literal("finish") }).strict(),
     z.object({ ...envelope, type: z.literal("swap") }).strict(),
+    z.object({ ...envelope, type: z.literal("pause") }).strict(),
+    z.object({ ...envelope, type: z.literal("resume") }).strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("adjust"),
+            roundNumber: count.min(1),
+            amount: amountSchema,
+            reason: reasonSchema,
+        })
+        .strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("revoke-adjustment"),
+            roundNumber: count.min(1),
+            seq: count.min(1),
+        })
+        .strict(),
     z
         .object({
             ...envelope,
@@ -338,6 +457,7 @@ export const replyRecordSchema = z
         answer: answerSchema,
         answeredAt: timestampSchema,
         answeredBy: nicknameSchema.optional(),
+        replacementId: catalogId,
     })
     .strict();
 
@@ -351,6 +471,59 @@ export const exchangeRecordSchema = z
     })
     .strict();
 
+export const pauseSchema = z
+    .object({
+        startedAt: timestampSchema,
+        endedAt: timestampSchema.optional(),
+    })
+    .strict();
+
+const signature = {
+    team: teamIdSchema,
+    at: timestampSchema,
+    by: nicknameSchema.optional(),
+};
+
+export const adjustmentSchema = z
+    .object({
+        ...signature,
+        seq: count.min(1),
+        amount: amountSchema,
+        reason: reasonSchema,
+        revoked: z.object(signature).strict().optional(),
+    })
+    .strict();
+
+export const scoreShape = {
+    pauses: z.array(pauseSchema).max(MAX_SCORE_ENTRIES).optional(),
+    adjustments: z.array(adjustmentSchema).max(MAX_SCORE_ENTRIES).optional(),
+};
+
+/** Both teams see a move, so it never names a stop. It is open until `endedAt`. */
+export const moveRecordSchema = z
+    .object({
+        deadline: timestampSchema,
+        startedAt: timestampSchema,
+        endedAt: timestampSchema.optional(),
+        /** Questions up to this one asked about the zone the hiders left. */
+        lastSeq: count,
+    })
+    .strict();
+
+/** Questions after `lastSeq` ask about a zone of this size. */
+export const zoneSizeSchema = z
+    .object({
+        radiusMiles: z.number().finite().positive().max(MAX_RADIUS_MILES),
+        changedAt: timestampSchema,
+        lastSeq: count,
+    })
+    .strict();
+
+export const zoneShape = {
+    moves: z.array(moveRecordSchema).max(MAX_ZONE_CHANGES).optional(),
+    zoneSizes: z.array(zoneSizeSchema).max(MAX_ZONE_CHANGES).optional(),
+};
+
 export const finishedRoundSchema = z
     .object({
         roundNumber: count.min(1),
@@ -360,13 +533,29 @@ export const finishedRoundSchema = z
         seekingStartedAt: timestampSchema,
         finishedAt: timestampSchema,
         exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
+        ...scoreShape,
+        moves: zoneShape.moves,
     })
     .strict();
 
 export type LockRecord = z.infer<typeof lockRecordSchema>;
 export type ReplyRecord = z.infer<typeof replyRecordSchema>;
 export type ExchangeRecord = z.infer<typeof exchangeRecordSchema>;
+export type Pause = z.infer<typeof pauseSchema>;
+export type Amount = z.infer<typeof amountSchema>;
+export type Adjustment = z.infer<typeof adjustmentSchema>;
+export type MoveRecord = z.infer<typeof moveRecordSchema>;
+export type ZoneSize = z.infer<typeof zoneSizeSchema>;
 export type FinishedRound = z.infer<typeof finishedRoundSchema>;
+
+export function openMove({
+    moves,
+}: {
+    moves?: readonly MoveRecord[];
+}): MoveRecord | undefined {
+    const last = moves?.at(-1);
+    return last && last.endedAt === undefined ? last : undefined;
+}
 
 const viewShape = {
     team: teamIdSchema,
@@ -380,6 +569,8 @@ const viewShape = {
     seekingStartedAt: timestampSchema.optional(),
     finishedAt: timestampSchema.optional(),
     exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
+    ...scoreShape,
+    ...zoneShape,
     history: z.array(finishedRoundSchema),
     publicName: publicNameSchema.optional(),
     plan: gamePlanSchema.optional(),
@@ -391,6 +582,7 @@ export const hiderViewSchema = z
         ...viewShape,
         role: z.literal("hider"),
         lock: lockRecordSchema.optional(),
+        leftStationId: stationIdSchema.optional(),
     })
     .strict();
 

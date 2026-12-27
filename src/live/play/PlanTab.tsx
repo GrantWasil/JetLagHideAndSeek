@@ -6,16 +6,25 @@ import {
     Search,
     X,
 } from "lucide-react";
-import { type Dispatch, useMemo, useState } from "react";
+import { type Dispatch, useMemo, useRef, useState } from "react";
 
 import { type Analysis, distanceMiles } from "@/live/analysis";
 import type { Board, BoardStop } from "@/live/board";
-import { MAX_TENTACLE_CHOICES, type Question } from "@/live/protocol";
+import { canAsk, drawText, requiredReplacement } from "@/live/inquiry";
+import {
+    type ExchangeRecord,
+    MAX_TENTACLE_CHOICES,
+    type Question,
+} from "@/live/protocol";
+import { entries } from "@/live/questionBook";
 
+import { manualTentacle, PLACE_DATA_GAP, prepare } from "./catalog";
+import { CatalogPicker } from "./CatalogPicker";
 import {
     CATEGORIES,
     type Draft,
     type DraftAction,
+    type DraftEnv,
     KINDS,
     MATCH_TOPICS,
     MEASURE_TOPICS,
@@ -27,6 +36,7 @@ import {
     type PlanAction,
     type Target,
 } from "./draft";
+import { EvidenceList, type MapAnswers } from "./EvidenceList";
 import { type DataStatus, formatAccuracy, type Locating } from "./hooks";
 import {
     type Atlas,
@@ -246,7 +256,7 @@ function Fields({
     edit: (action: DraftAction) => void;
     analysis: Analysis;
     placesStatus: DataStatus;
-    board: { stops: readonly BoardStop[]; routes: readonly { id: string }[] };
+    board: Board;
     atlas: Atlas;
     locating: Locating;
     onLocate: (target: Target) => void;
@@ -284,6 +294,24 @@ function Fields({
         draft.category,
         draft.point,
     ]);
+    const nearbyCount = useMemo(
+        () =>
+            draft.kind === "tentacles" && draft.source === "nearby"
+                ? analysis.places(
+                      draft.category,
+                      draft.point,
+                      parseMiles(draft.miles) ?? 0,
+                  ).length
+                : 0,
+        [
+            analysis,
+            draft.kind,
+            draft.source,
+            draft.category,
+            draft.point,
+            draft.miles,
+        ],
+    );
     const routes = useMemo(
         () =>
             [...atlas.routeById.values()].sort(
@@ -293,6 +321,8 @@ function Fields({
             ),
         [atlas],
     );
+
+    const pinMiles = distanceMiles(draft.point, draft.end);
 
     switch (draft.kind) {
         case "radius":
@@ -313,8 +343,7 @@ function Fields({
                     {pin("end", "End", draft.end)}
                     <div className="play-inline">
                         <p className="play-muted small num">
-                            {formatMiles(distanceMiles(draft.point, draft.end))}{" "}
-                            between the pins
+                            {formatMiles(pinMiles)} between the pins
                         </p>
                         <button
                             type="button"
@@ -325,6 +354,13 @@ function Fields({
                             Swap start and end
                         </button>
                     </div>
+                    {draft.rule?.kind === "thermometer" && (
+                        <p className="play-hint">
+                            Minimum travel distance{" "}
+                            {formatMiles(draft.rule.minMiles)}. Tell the hiders
+                            before you start.
+                        </p>
+                    )}
                 </>
             );
         case "matching": {
@@ -450,6 +486,12 @@ function Fields({
         case "tentacles":
             return (
                 <>
+                    {board.setup.size === "small" && (
+                        <p className="play-hint">
+                            Custom question. Official Tentacles start in Medium
+                            games.
+                        </p>
+                    )}
                     {pin("point", "Center", draft.point)}
                     <MilesField
                         value={draft.miles}
@@ -496,6 +538,23 @@ function Fields({
                                 edit({ type: "category", category })
                             }
                         />
+                    ) : null}
+                    {draft.source === "nearby" ? (
+                        nearbyCount > MAX_TENTACLE_CHOICES &&
+                        draft.rule?.kind !== "tentacles" ? (
+                            <p className="play-hint is-warning" role="status">
+                                Lists only the {MAX_TENTACLE_CHOICES} nearest of{" "}
+                                {nearbyCount}{" "}
+                                {CATEGORY_LABEL[draft.category].many}. To cover
+                                them all, shorten the distance or ask in{" "}
+                                {KIND_LABEL.manual}.
+                            </p>
+                        ) : nearbyCount > 0 ? (
+                            <p className="play-hint">
+                                From OpenStreetMap, which can miss places. Check
+                                the list before you send it.
+                            </p>
+                        ) : null
                     ) : (
                         <div className="play-places">
                             {draft.custom.length > 0 ? (
@@ -649,6 +708,7 @@ function OutcomeButtons({
 }
 
 export function PlanTab({
+    exchanges,
     plan,
     dispatch,
     parsed,
@@ -658,14 +718,17 @@ export function PlanTab({
     placesStatus,
     board,
     atlas,
+    env,
     locating,
     seeker,
     sendBlocked,
     sending,
+    answers,
     onSend,
     onLocate,
 }: {
     plan: Plan;
+    exchanges: readonly ExchangeRecord[];
     dispatch: Dispatch<PlanAction>;
     parsed: Parsed;
     preview: PlanPreview;
@@ -674,23 +737,37 @@ export function PlanTab({
     placesStatus: DataStatus;
     board: Board;
     atlas: Atlas;
+    env: DraftEnv;
     locating: Locating;
     seeker: boolean;
     sendBlocked: string | null;
     sending: boolean;
+    answers: MapAnswers | undefined;
     onSend: (question: Question) => void;
     onLocate: (target: Target) => void;
 }) {
     const { draft } = plan;
+    const required = requiredReplacement(exchanges);
+    const official = entries.get(draft.catalogId ?? "");
+    const context = { board, draft, env, analysis, placesStatus };
+    const editor = useRef<HTMLDivElement>(null);
     const edit = (action: DraftAction) => dispatch({ type: "edit", action });
     const question = parsed.ok ? parsed.question : null;
     const text = question ? describe(question, atlas) : null;
+    const problem = parsed.ok
+        ? null
+        : placesStatus !== "ready" &&
+            draft.kind === "tentacles" &&
+            draft.source === "nearby" &&
+            parseMiles(draft.miles) !== null
+          ? `${PLACE_DATA_GAP[placesStatus]} You can name your own places.`
+          : parsed.problem;
     const missingData =
         question && !preview.available
-            ? placesStatus === "loading"
-                ? "Place data is still loading, so this phone can't preview this answer yet."
-                : question.kind === "manual"
-                  ? "Photo and text questions don't change the map."
+            ? question.kind === "manual"
+                ? "Photo and text questions don't change the map."
+                : placesStatus === "loading"
+                  ? "Place data is still loading, so this phone can't preview this answer yet."
                   : "This phone has no map data for this question, so it can't preview the answer."
             : null;
 
@@ -698,11 +775,21 @@ export function PlanTab({
         <>
             <div className="play-scroll">
                 <section className="play-section" aria-labelledby="plan-title">
+                    <h2 id="plan-title" className="sr-only">
+                        Try a question
+                    </h2>
                     <div className="play-row">
-                        <h2 id="plan-title">Try a question</h2>
+                        <CatalogPicker
+                            editor={editor}
+                            exchanges={exchanges}
+                            context={context}
+                            onPick={(fill, catalogId) =>
+                                dispatch({ type: "fill", fill, catalogId })
+                            }
+                        />
                         <button
                             type="button"
-                            className="secondary compact"
+                            className="play-link"
                             onClick={() => dispatch({ type: "fresh", board })}
                         >
                             Try another
@@ -713,6 +800,28 @@ export function PlanTab({
                             ? "Trials stay on this phone. Teammates don't see them."
                             : "Trials stay on this phone. Only the seeking team sends questions."}
                     </p>
+                    {required && (
+                        <div className="play-question">
+                            <strong>
+                                Randomize · {required.label} is next
+                            </strong>
+                            <button
+                                type="button"
+                                className="secondary compact"
+                                onClick={() => {
+                                    const choice = prepare(required, context);
+                                    if ("fill" in choice)
+                                        dispatch({
+                                            type: "fill",
+                                            fill: choice.fill,
+                                            catalogId: required.id,
+                                        });
+                                }}
+                            >
+                                Load replacement
+                            </button>
+                        </div>
+                    )}
                     <div
                         className="play-kinds"
                         role="radiogroup"
@@ -731,16 +840,30 @@ export function PlanTab({
                             </button>
                         ))}
                     </div>
-                    <Fields
-                        draft={draft}
-                        edit={edit}
-                        analysis={analysis}
-                        placesStatus={placesStatus}
-                        board={board}
-                        atlas={atlas}
-                        locating={locating}
-                        onLocate={onLocate}
-                    />
+                    <div
+                        ref={editor}
+                        className="play-draft"
+                        role="group"
+                        aria-label="Edit question"
+                        tabIndex={-1}
+                    >
+                        <Fields
+                            draft={draft}
+                            edit={edit}
+                            analysis={analysis}
+                            placesStatus={placesStatus}
+                            board={board}
+                            atlas={atlas}
+                            locating={locating}
+                            onLocate={onLocate}
+                        />
+                    </div>
+                    {official && (
+                        <p className="play-muted small">
+                            {official.label} ·{" "}
+                            {drawText(official.id, exchanges)}
+                        </p>
+                    )}
                     <div className="play-question" aria-live="polite">
                         {text ? (
                             <>
@@ -754,9 +877,48 @@ export function PlanTab({
                                 ) : null}
                             </>
                         ) : (
-                            <p className="play-hint is-warning">
-                                {parsed.ok ? null : parsed.problem}
-                            </p>
+                            <>
+                                <p className="play-hint is-warning">
+                                    {problem}
+                                </p>
+                                {draft.kind === "manual" &&
+                                    (official?.family === "matching" ||
+                                        official?.family === "measuring") &&
+                                    draft.text.includes("___") && (
+                                        <button
+                                            type="button"
+                                            className="secondary compact"
+                                            onClick={() =>
+                                                edit({
+                                                    type: "text",
+                                                    text: `${official.label} · Can you confirm there is no qualifying target inside this game?`,
+                                                })
+                                            }
+                                        >
+                                            Ask about a missing target
+                                        </button>
+                                    )}
+                                {draft.kind === "tentacles" &&
+                                    draft.source === "nearby" &&
+                                    parseMiles(draft.miles) !== null && (
+                                        <button
+                                            type="button"
+                                            className="secondary compact"
+                                            onClick={() =>
+                                                dispatch({
+                                                    type: "fill",
+                                                    catalogId: draft.catalogId,
+                                                    fill: manualTentacle(
+                                                        draft.category,
+                                                        draft.miles,
+                                                    ),
+                                                })
+                                            }
+                                        >
+                                            Ask manually
+                                        </button>
+                                    )}
+                            </>
                         )}
                         {missingData ? (
                             <p className="play-hint">{missingData}</p>
@@ -865,7 +1027,13 @@ export function PlanTab({
                                             >
                                                 Edit
                                             </button>
-                                            {seeker && !sendBlocked ? (
+                                            {seeker &&
+                                            !sendBlocked &&
+                                            canAsk(
+                                                trial.question,
+                                                exchanges,
+                                                board.setup.size,
+                                            ) ? (
                                                 <button
                                                     type="button"
                                                     className="secondary compact"
@@ -908,6 +1076,9 @@ export function PlanTab({
                         </ul>
                     )}
                 </section>
+                {answers ? (
+                    <EvidenceList answers={answers} atlas={atlas} />
+                ) : null}
             </div>
             {seeker ? (
                 <footer className="play-foot">
@@ -916,7 +1087,14 @@ export function PlanTab({
                         runningLabel="Sending…"
                         running={sending}
                         blocked={
-                            sendBlocked ?? (parsed.ok ? null : parsed.problem)
+                            sendBlocked ??
+                            problem ??
+                            (question &&
+                            !canAsk(question, exchanges, board.setup.size)
+                                ? required
+                                    ? "Load the replacement question first."
+                                    : "Choose an available question from the catalog."
+                                : null)
                         }
                         onRun={() => {
                             if (question) onSend(question);

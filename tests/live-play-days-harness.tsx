@@ -30,7 +30,6 @@ import {
     phaseAt,
     projectView,
     type Rejection,
-    visibleRevision,
 } from "@/live/round";
 import { RoundScreen } from "@/live/RoundScreen";
 import type { CommandBody, Review } from "@/live/screen";
@@ -111,7 +110,8 @@ class LocalGame {
 
     poll(team: TeamId, poll?: Poll): PollResult {
         const same =
-            poll?.since === visibleRevision(this.state, team) &&
+            poll?.since ===
+                projectView(this.state, team, this.now()).revision &&
             poll.phase === phaseAt(this.state, this.now()) &&
             poll.plan === this.plan.version;
         return same
@@ -137,7 +137,9 @@ class LocalGame {
         const board = this.boards.get(this.plan.current.key);
         const result = decide({
             rules: {
+                size: template.size,
                 hidingMinutes: template.hidingMinutes,
+                radiusMiles: template.radiusMiles,
                 eligibleStopIds: new Set(board?.stops.map((stop) => stop.id)),
                 dayBoard,
             },

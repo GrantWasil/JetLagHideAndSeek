@@ -12,7 +12,6 @@ import {
     type GameState,
     phaseAt,
     projectView,
-    visibleRevision,
 } from "@/live/round";
 import { GameSession } from "@/live/session";
 import { parseCatalog } from "@/live/transit";
@@ -62,7 +61,7 @@ export class FakeServer {
     poll(team: TeamId, poll?: Poll): PollResult {
         if (
             poll &&
-            poll.since === visibleRevision(this.state, team) &&
+            poll.since === projectView(this.state, team, this.now).revision &&
             poll.phase === phaseAt(this.state, this.now)
         ) {
             return { unchanged: true, serverNow: this.now };

@@ -2,6 +2,8 @@ import { type Board, type BoardStop, ringContains } from "@/live/board";
 import {
     type AreaLevel,
     type AreaSet,
+    type BorderLookup,
+    bordersInPlay,
     filterLandmarks,
     findArea,
     type GeoPoint,
@@ -9,6 +11,7 @@ import {
     type LandmarkSet,
     matchArea,
     matchNearestLandmark,
+    measureBorder,
     measureNearestLandmark,
     nearestLandmark,
 } from "@/live/geography";
@@ -46,6 +49,7 @@ export interface Context {
     readonly stops: PointIndex<BoardStop>;
     readonly rail: PointIndex<BoardStop>;
     readonly areas?: AreaSet;
+    readonly borders?: BorderLookup;
     readonly landmarks: ReadonlyMap<LandmarkCategory, Places>;
 }
 
@@ -77,6 +81,8 @@ export function context(board: Board, geography?: Geography): Context {
         stops: pointIndex(board.stops),
         rail: pointIndex(board.stops.filter((stop) => stop.mode === "rail")),
         areas: geography?.areas,
+        borders:
+            geography && bordersInPlay(geography.areas, board.setup.boundary),
         landmarks,
     };
 }
@@ -161,6 +167,23 @@ function areaJudge(
     );
 }
 
+function borderJudge(
+    question: Measuring,
+    level: AreaLevel,
+    borders: BorderLookup | undefined,
+): Judge | undefined {
+    if (!borders) return undefined;
+    const seeker = borders(level, question.at);
+    if (!seeker) return undefined;
+    return atSpot((spot) => {
+        const hider = borders(level, geoPoint(spot));
+        return decided(
+            question,
+            hider ? measureBorder(seeker, hider) : undefined,
+        );
+    });
+}
+
 function railMatchJudge(question: Matching, rail: PointIndex<BoardStop>) {
     const seeker = rail.nearestMiles(question.at);
     if (!Number.isFinite(seeker)) return undefined;
@@ -224,11 +247,24 @@ function matchingJudge(question: Matching, ctx: Context): Judge | undefined {
 
 function measuringJudge(question: Measuring, ctx: Context): Judge | undefined {
     const { subject } = question;
-    if (subject.type === "nearest-landmark") {
-        return landmarkJudge(question, subject.category, ctx);
+    switch (subject.type) {
+        case "nearest-landmark":
+            return landmarkJudge(question, subject.category, ctx);
+        case "county-border":
+            return borderJudge(question, "county", ctx.borders);
+        case "municipality-border":
+            return borderJudge(question, "municipality", ctx.borders);
+        case "nearest-rail-station":
+            return stopMeasureJudge(question, ctx.rail);
+        case "nearest-eligible-stop":
+            return stopMeasureJudge(question, ctx.stops);
     }
-    const index =
-        subject.type === "nearest-rail-station" ? ctx.rail : ctx.stops;
+}
+
+function stopMeasureJudge(
+    question: Measuring,
+    index: PointIndex<BoardStop>,
+): Judge | undefined {
     const seeker = index.nearestMiles(question.at);
     if (!Number.isFinite(seeker)) return undefined;
     return atSpot((spot) => compare(index.nearestMiles(spot), spot, seeker));

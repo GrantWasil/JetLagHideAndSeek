@@ -11,8 +11,18 @@ type Measuring = Extract<Question, { kind: "measuring" }>;
 const label = (category: LandmarkCategory) => category.replace("_", " ");
 
 function measured({ subject }: Measuring): string {
-    if (subject.type === "nearest-landmark") return label(subject.category);
-    return subject.type === "nearest-rail-station" ? "rail station" : "stop";
+    switch (subject.type) {
+        case "nearest-landmark":
+            return label(subject.category);
+        case "nearest-rail-station":
+            return "rail station";
+        case "nearest-eligible-stop":
+            return "stop";
+        case "county-border":
+            return "county line";
+        case "municipality-border":
+            return "city or town limit";
+    }
 }
 
 function matching(
@@ -73,6 +83,13 @@ export function unsure(question: Question, basis: Basis): string {
         question.subject.type === "nearest-rail-station"
     ) {
         return "More than one station could be nearest for you or the seekers. Check the map and choose an answer.";
+    }
+    if (
+        question.kind === "measuring" &&
+        (question.subject.type === "county-border" ||
+            question.subject.type === "municipality-border")
+    ) {
+        return `The map can't tell whether your whole ${basis} is closer to or farther from a ${measured(question)} than they are. Compare the distances and choose an answer.`;
     }
     return question.kind === "matching" || question.kind === "measuring"
         ? `Your ${basis} is near a border or a tie. Choose an answer.`

@@ -724,6 +724,111 @@
     box-shadow: var(--raised);
 }
 
+.play-draft {
+    display: grid;
+    gap: 12px;
+    scroll-margin-top: 8px;
+}
+
+.play-catalog {
+    height: min(42rem, 88dvh);
+}
+
+.play-catalog__groups {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+}
+
+.play-catalog__groups .play-chip {
+    padding: 0 3px;
+    font-size: 0.875rem;
+    border-radius: var(--radius);
+}
+
+.play-catalog__body {
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    padding: 0 16px 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.play-catalog__list,
+.play-catalog__out {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.play-catalog__out li {
+    display: grid;
+    padding: 10px 12px;
+}
+
+.play-catalog__list li,
+.play-catalog__out li:not(:last-child) {
+    border-bottom: 1px solid var(--line);
+}
+
+.play-catalog__item {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 2px 8px;
+    width: 100%;
+    min-height: 48px;
+    padding: 9px 4px;
+    border: 0;
+    background: none;
+    text-align: left;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.play-catalog__item:hover {
+    background: var(--paper);
+}
+
+.play-catalog__item:focus-visible {
+    outline-offset: -3px;
+}
+
+.play-catalog__mode {
+    color: var(--muted);
+    background: var(--paper);
+    border-radius: 6px;
+    padding: 3px 7px;
+    font-size: 0.8125rem;
+}
+
+.play-catalog__mode[data-mode="Map"] {
+    color: var(--primary-hover);
+    background: var(--primary-wash);
+}
+
+.play-catalog__note {
+    grid-column: 1 / -1;
+    color: var(--muted);
+    font-weight: 400;
+    font-size: 0.875rem;
+}
+
+@media (max-width: 350px) {
+    .play-catalog__groups {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-height: 450px) {
+    .play-catalog__body {
+        overflow-y: visible;
+    }
+}
+
 .play-pin {
     display: grid;
     gap: 8px;
@@ -1041,6 +1146,20 @@
     box-shadow: 0 0 0 1px var(--ink);
 }
 
+.play-move {
+    display: grid;
+    gap: 2px;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    background: var(--paper);
+}
+
+.play-zone-tools {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+}
+
 .play-round {
     border: 1px solid var(--line);
     border-radius: var(--radius);
@@ -1098,6 +1217,103 @@
     gap: 6px;
     margin: 0;
     padding-left: 20px;
+}
+
+.rules-sheet {
+    height: min(46rem, 88dvh);
+}
+
+.rules-nav {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+}
+
+.rules-nav .play-chip {
+    padding: 0 3px;
+    font-size: 0.875rem;
+    border-radius: var(--radius);
+}
+
+.rules-body {
+    display: grid;
+    align-content: start;
+    gap: 28px;
+    min-height: 0;
+    padding: 16px 20px 24px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.rules-section {
+    display: grid;
+    gap: 10px;
+}
+
+.rules-section h3 {
+    font-size: 1.125rem;
+    line-height: 1.3;
+    scroll-margin-top: 12px;
+}
+
+.rules-section h3:focus {
+    outline: none;
+}
+
+.rules-section h4 {
+    margin: 8px 0 0;
+    font-size: 1rem;
+    line-height: 1.3;
+}
+
+.rules-settings {
+    display: grid;
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+.rules-settings div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+}
+
+.rules-settings div + div {
+    border-top: 1px solid var(--line);
+}
+
+.rules-settings dt {
+    flex: none;
+}
+
+.rules-settings dd {
+    display: grid;
+    margin: 0;
+    text-align: right;
+}
+
+.rules-settings span {
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.rules-settings [data-changed] {
+    color: var(--warning);
+}
+
+@media (max-height: 450px) {
+    .rules-body {
+        overflow-y: visible;
+    }
+
+    .rules-section h3 {
+        scroll-margin-top: 88px;
+    }
 }
 
 .play-routes {

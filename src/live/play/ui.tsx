@@ -1,4 +1,4 @@
-import { LoaderCircle, Search } from "lucide-react";
+import { ExternalLink, LoaderCircle, Search } from "lucide-react";
 import {
     type ReactNode,
     useDeferredValue,
@@ -11,6 +11,19 @@ import type { BoardStop } from "@/live/board";
 import { StopGlyph } from "@/live/StopGlyph";
 
 import { type RouteIndex, searchStops, stopMeta } from "./stops";
+
+export function Out({ href, children }: { href: string; children: ReactNode }) {
+    const external = href.startsWith("http");
+    return (
+        <a
+            href={href}
+            {...(external && { target: "_blank", rel: "noopener noreferrer" })}
+        >
+            {children}
+            {external ? <ExternalLink aria-hidden size={13} /> : null}
+        </a>
+    );
+}
 
 export function Action({
     label,

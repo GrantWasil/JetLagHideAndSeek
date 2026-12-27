@@ -26,7 +26,7 @@ The Python tests use small example files. To also check that the published files
 
 The setup and play suites use test pages with map tiles replaced. The play suite can advance the clock and simulate the other team. The API checks run the Worker with a temporary database and include a real minute of hiding time. They also cover simultaneous games, the public directory, planned dates, restarts and expiry.
 
-The game suite builds the live app and runs WebKit and Chromium against a disposable local Worker. Each browser runs a four-player round with a real countdown, private map trials, a stale confirmation, an edited answer, a photo and a role swap. Other cases cover lost responses, clipboard denial, disabled storage, bad invites and rejoining. The local development command builds the live bundle, then runs Wrangler in local mode.
+The game suite builds the live app and runs WebKit and Chromium against a disposable local Worker. Each browser runs a four-player round with a real countdown, private map trials, a stale confirmation, an edited answer, a photo and a role swap. A separate two-phone check uses a real minute for hiding and another for Move. It checks that ignoring an answer stays private after a reload, Tiny Home preserves the radius of earlier answers, Move clears old evidence and the seeker never gets a locked stop. Other cases cover lost responses, clipboard denial, disabled storage, bad invites and rejoining. The local development command builds the live bundle, then runs Wrangler in local mode.
 
 Open the local address printed by Wrangler. Use separate browser profiles for the two teams. Create a one-minute practice game, then join twice per side. Confirm one lock, try two different private map previews, send one question and send a reply from the other team. Confirm the catch and swap. Refresh each phone and check the role and first-round time. Disable the connection for one player and check that returning to the page updates the game. Include one photo reply sent from each kind of phone.
 
@@ -116,4 +116,4 @@ See the [data guide](denver-geography.md) for coverage, limitations, source attr
 
 Allow up to 100 questions per round and one JPEG per answer (480 KiB and 1,280 pixels on the longer side). The most recent 20 alert subscriptions per team receive pushes. These limits apply to the test app.
 
-Players handle card rules, bonuses and curses separately. Timings in the app are the unadjusted elapsed time. [Suggested stops](adr/0015-suggest-hiding-stops.md) use scheduled trips and approximate walks. Players need to check accessibility, pedestrian routes and live service disruptions.
+Players handle card rules and curses separately, and enter bonuses and penalties themselves. The app takes rests and overdue answers out of the score. [Suggested stops](adr/0015-suggest-hiding-stops.md) use scheduled trips and approximate walks. Players need to check accessibility, pedestrian routes and live service disruptions.
