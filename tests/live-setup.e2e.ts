@@ -2862,8 +2862,10 @@ test("a final run changes Reach for this minute without changing the hiding list
 
 test("keeps proposed rail and bus stops over the lines and heatmap", async ({
     page,
+    hasTouch,
 }) => {
     await open(page);
+    await page.getByLabel("Game date").fill("2026-12-26");
     await page.getByRole("radio", { name: "Small" }).check();
     await page.getByRole("button", { name: "Suggest stops" }).click();
     await findStops(page);
@@ -2881,6 +2883,10 @@ test("keeps proposed rail and bus stops over the lines and heatmap", async ({
     await panel.getByRole("tab", { name: "Heatmap" }).click();
     await expect(heatCanvas(page)).toBeVisible();
     await expect.poll(() => serviceMarkers(page)).toEqual(proposed);
+    await tapHeatmap(page, hasTouch, W.lakewood);
+    await expect(panel.locator(".service-located")).toContainText(
+        "Lakewood-Wadsworth Station. W Line",
+    );
 });
 
 test("checks service from setup, a preview and a day's review without losing anything", async ({
