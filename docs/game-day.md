@@ -149,9 +149,11 @@ On **Plan**, tap **Official questions**. Choose a family and a question to fill 
 - For a manual question, replace each `___` with your details. Manual answers appear in **History** and leave the map unchanged.
 - For a photo, pick a prompt or write your own under **Photo or text**. Check **Ask for a photo** before sending.
 
-Denver skips the state level. The **1st division** is the county. The **2nd division** is the city or town. Outside city and town limits, the map groups unincorporated land by county.
+Denver skips the state level. The **1st division** is the county. The **2nd division** is the city or town. Denver leaves the 3rd and 4th divisions undefined.
 
-Use **Matching** to ask whether you share a division. Golden and Lakewood share Jefferson County but are different cities. Use **Measuring** to compare distances to the nearest county line or municipal boundary. Both border questions are manual. Denver leaves the 3rd and 4th divisions undefined.
+Use **Matching** to ask whether you share a division. Golden and Lakewood share Jefferson County but are different cities. The map groups unincorporated land by county.
+
+Use **Measuring** to ask which team is closer to a county line or a city or town limit. Each team measures to its own nearest line inside the game, even from outside a town. The game outline itself doesn't count. Place the seekers' pin and try **Closer** and **Farther**. A hiding zone can fit both answers. If the map can't make the comparison, the catalog offers a manual question instead.
 
 Check the pins and wording before you tap **Send question**. If a one-mile Tentacles question finds more than 12 places, use the manual prompt to include them all. Check your physical question sheet for any extra instructions.
 

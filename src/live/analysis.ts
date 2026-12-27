@@ -1,4 +1,5 @@
 import {
+    type Context,
     context,
     type Geography,
     type Hider,
@@ -29,7 +30,7 @@ export interface Suggestion {
     reason: string;
 }
 
-export interface Analysis {
+export interface Analysis extends Pick<Context, "areas" | "borders"> {
     possibleIds(evidence: readonly Evidence[]): ReadonlySet<string>;
     suggest(
         question: Question,
@@ -92,6 +93,8 @@ export function createAnalysis(board: Board, geography?: Geography): Analysis {
     };
 
     return {
+        areas: ctx.areas,
+        borders: ctx.borders,
         possibleIds(evidence) {
             const asked = evidence.flatMap(({ question, answer }) => {
                 const outcome = outcomeOf(question, answer);

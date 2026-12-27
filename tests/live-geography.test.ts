@@ -1,16 +1,23 @@
 import { readFileSync } from "node:fs";
 
-import { booleanPointInPolygon, point } from "@turf/turf";
+import {
+    booleanPointInPolygon,
+    lineString,
+    point,
+    pointToLineDistance,
+} from "@turf/turf";
 import { describe, expect, it } from "vitest";
 
 import {
     type Area,
     areaGeometry,
+    bordersInPlay,
     filterLandmarks,
     findArea,
     type GeoPoint,
     matchArea,
     matchNearestLandmark,
+    measureBorder,
     measureNearestLandmark,
     nearestLandmark,
     parseAreas,
@@ -216,6 +223,167 @@ describe("matchArea", () => {
         expect(matchArea(areas, "county", AURORA_COUNTY_LINE, GOLDEN)).toBe(
             "different",
         );
+    });
+});
+
+describe("bordersInPlay", () => {
+    const broad: [number, number][] = [
+        [-106, 39],
+        [-104, 39],
+        [-104, 41],
+        [-106, 41],
+        [-106, 39],
+    ];
+    const nearest = bordersInPlay(areas, broad);
+    const milesTo = (
+        level: "county" | "municipality",
+        at: GeoPoint,
+        set = areas,
+    ) =>
+        (set === areas ? nearest : bordersInPlay(set, broad))(level, at)?.miles;
+
+    it("agrees with turf on every published ring, on either side of a limit", () => {
+        const { features } = areasFile as {
+            features: {
+                properties: { level: "county" | "place" };
+                geometry: { coordinates: [number, number][][][] };
+            }[];
+        };
+        for (const [level, source] of [
+            ["county", "county"],
+            ["municipality", "place"],
+        ] as const) {
+            const rings = features
+                .filter(({ properties }) => properties.level === source)
+                .flatMap(({ geometry }) => geometry.coordinates.flat())
+                .map((ring) => lineString(ring));
+            for (const at of [
+                UNION_STATION,
+                GOLDEN,
+                HIGHLANDS_RANCH,
+                AURORA_COUNTY_LINE,
+            ]) {
+                const truth = Math.min(
+                    ...rings.map((ring) =>
+                        pointToLineDistance(point([at.lng, at.lat]), ring, {
+                            units: "miles",
+                        }),
+                    ),
+                );
+                expect(milesTo(level, at)).toBeCloseTo(truth, 2);
+            }
+        }
+    });
+
+    it("does not count a county line inside a city as that city's limit", () => {
+        expect(milesTo("county", AURORA_COUNTY_LINE)).toBeLessThan(0.02);
+        expect(milesTo("municipality", AURORA_COUNTY_LINE)).toBeGreaterThan(
+            0.02,
+        );
+    });
+
+    const box = (
+        west: number,
+        south: number,
+        east: number,
+        north: number,
+    ): [number, number][] => [
+        [west, south],
+        [east, south],
+        [east, north],
+        [west, north],
+        [west, south],
+    ];
+    const town = parseAreas({
+        type: "FeatureCollection",
+        metadata: {
+            attribution: "Test",
+            retrieved: "2026-12-26",
+            coverage: [-105.5, 39.5, -104.5, 40.5],
+        },
+        features: [
+            {
+                type: "Feature",
+                id: "0800001",
+                bbox: [-105.2, 39.9, -104.7, 40.1],
+                properties: { level: "place", name: "Town" },
+                geometry: {
+                    type: "MultiPolygon",
+                    coordinates: [
+                        [
+                            box(-105.2, 39.9, -105, 40.1),
+                            box(-105.11, 39.99, -105.09, 40.01),
+                        ],
+                        [box(-104.72, 39.99, -104.7, 40.01)],
+                    ],
+                },
+            },
+        ],
+    });
+    const LAT_MILE = 1 / 69.0934;
+
+    it("measures to holes and detached parts from inside and outside", () => {
+        for (const lat of [40.01 + LAT_MILE, 40.01 - LAT_MILE / 4]) {
+            expect(
+                milesTo("municipality", { lat, lng: -105.1 }, town),
+            ).toBeCloseTo(Math.abs(lat - 40.01) / LAT_MILE, 3);
+        }
+        expect(
+            milesTo(
+                "municipality",
+                { lat: 40.01 + LAT_MILE, lng: -104.71 },
+                town,
+            ),
+        ).toBeCloseTo(1, 3);
+    });
+
+    it("counts a line crossing the board, including a stretch on the edge", () => {
+        const at = { lat: 40.4, lng: -105.1 };
+        for (const edge of [40.09, 40.1]) {
+            const inside = bordersInPlay(
+                town,
+                box(-105.13, edge, -105.07, 40.41),
+            );
+            expect(inside("municipality", at)?.miles).toBeCloseTo(
+                0.3 / LAT_MILE,
+                2,
+            );
+        }
+    });
+    it("refuses a distance that a line outside the data could beat", () => {
+        expect(milesTo("municipality", { lat: 40.4, lng: -105.1 }, town)).toBe(
+            undefined,
+        );
+        expect(milesTo("county", { lat: 40, lng: -105 }, town)).toBe(undefined);
+        const inset = { lat: 39.72, lng: -105.1 };
+        expect(milesTo("municipality", inset, town)).toBeGreaterThan(12);
+        expect(
+            milesTo("municipality", { ...inset, accuracyMeters: 2500 }, town),
+        ).toBe(undefined);
+        for (const at of [
+            COLORADO_SPRINGS,
+            { lat: Number.NaN, lng: -105 },
+            { ...UNION_STATION, accuracyMeters: Number.NaN },
+        ]) {
+            expect(milesTo("county", at)).toBe(undefined);
+        }
+    });
+
+    it("separates distances only beyond both positions' uncertainty", () => {
+        const border = (north: number, accuracyMeters?: number) => {
+            const found = bordersInPlay(town, broad)("municipality", {
+                lat: 40.1 + north * LAT_MILE,
+                lng: -105.1,
+                accuracyMeters,
+            });
+            if (!found) throw new Error("Expected a border");
+            return found;
+        };
+        expect(measureBorder(border(1), border(0.5))).toBe("closer");
+        expect(measureBorder(border(1), border(1.5))).toBe("farther");
+        expect(measureBorder(border(1), border(-1))).toBe(undefined);
+        expect(measureBorder(border(1), border(1.03))).toBe(undefined);
+        expect(measureBorder(border(1), border(1.5, 900))).toBe(undefined);
     });
 });
 

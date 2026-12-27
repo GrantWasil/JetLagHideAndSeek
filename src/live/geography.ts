@@ -2,6 +2,8 @@ import { difference, featureCollection, multiPolygon } from "@turf/turf";
 import type { MultiPolygon, Position } from "geojson";
 import { z } from "zod";
 
+import type { Point, Ring as Boundary } from "./board";
+import { clipPath } from "./clip";
 import {
     type ANSWER_CODES,
     type LandmarkCategory,
@@ -39,6 +41,7 @@ export type AreaMatch =
     | { status: "inside"; area: Area }
     | { status: "border"; candidates: readonly Area[] }
     | { status: "uncovered" };
+export type BorderDistance = { miles: number; uncertaintyMiles: number };
 
 type Chunk = { box: Bounds; points: Position[] };
 type Ring = { box: Bounds; chunks: Chunk[] };
@@ -47,7 +50,7 @@ type Region = {
     area: Area;
     box: Bounds;
     shapes: Shape[];
-    coordinates: Position[][][];
+    coordinates: Point[][][];
 };
 export type AreaSet = {
     readonly attribution: string;
@@ -236,7 +239,15 @@ function nearBox(box: Bounds, { point, latSlack, lngSlack }: Frame): boolean {
     );
 }
 
-function pathNear(points: Position[], { point, meters, lngMeters }: Frame) {
+function metersToBox(box: Bounds, { point, lngMeters }: Frame): number {
+    return Math.hypot(
+        Math.max(box[0] - point.lng, 0, point.lng - box[2]) * lngMeters,
+        Math.max(box[1] - point.lat, 0, point.lat - box[3]) * METERS_PER_DEGREE,
+    );
+}
+
+function metersToPath(points: Position[], { point, lngMeters }: Frame): number {
+    let nearest = Infinity;
     let ax = (points[0][0] - point.lng) * lngMeters;
     let ay = (points[0][1] - point.lat) * METERS_PER_DEGREE;
     for (let i = 1; i < points.length; i++) {
@@ -249,16 +260,18 @@ function pathNear(points: Position[], { point, meters, lngMeters }: Frame) {
             length === 0
                 ? 0
                 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length));
-        if (Math.hypot(ax + t * dx, ay + t * dy) <= meters) return true;
+        nearest = Math.min(nearest, Math.hypot(ax + t * dx, ay + t * dy));
         ax = bx;
         ay = by;
     }
-    return false;
+    return nearest;
 }
 
 function nearRing(ring: Ring, frame: Frame): boolean {
     return ring.chunks.some(
-        (chunk) => nearBox(chunk.box, frame) && pathNear(chunk.points, frame),
+        (chunk) =>
+            nearBox(chunk.box, frame) &&
+            metersToPath(chunk.points, frame) <= frame.meters,
     );
 }
 
@@ -390,6 +403,66 @@ export function matchArea(
     }
     const ids = new Set(areaIds(a));
     return areaIds(b).some((id) => ids.has(id)) ? undefined : "different";
+}
+
+export type BorderLookup = (
+    level: AreaLevel,
+    point: GeoPoint,
+) => BorderDistance | undefined;
+
+export function bordersInPlay(set: AreaSet, boundary: Boundary): BorderLookup {
+    const [west, south, east, north] = set.coverage;
+    const covered = boundary.every(
+        ([lng, lat]) =>
+            lng >= west && lng <= east && lat >= south && lat <= north,
+    );
+    const paths: Partial<Record<AreaLevel, Ring[]>> = {};
+    return (level, point) => {
+        const frame = frameAt(point);
+        const edge = metersToEdge(set.coverage, frame);
+        if (!(edge >= frame.meters)) return undefined;
+        const regions = level === "county" ? set.counties : set.places;
+        const lines = (paths[level] ??= regions.flatMap(({ coordinates }) =>
+            coordinates
+                .flat()
+                .flatMap((ring) => clipPath(ring, boundary).map(ringOf)),
+        ));
+        let nearest = Infinity;
+        for (const line of lines) {
+            if (metersToBox(line.box, frame) >= nearest) continue;
+            for (const chunk of line.chunks) {
+                if (metersToBox(chunk.box, frame) >= nearest) continue;
+                nearest = Math.min(nearest, metersToPath(chunk.points, frame));
+            }
+        }
+        if (
+            !Number.isFinite(nearest) ||
+            (!covered && nearest + 2 * frame.meters > edge)
+        )
+            return undefined;
+        return {
+            miles: nearest / METERS_PER_MILE,
+            uncertaintyMiles: frame.meters / METERS_PER_MILE,
+        };
+    };
+}
+
+export function measureBorder(
+    seeker: BorderDistance,
+    hider: BorderDistance,
+): MeasureCode | undefined {
+    return compareDistances(
+        hider.miles - seeker.miles,
+        seeker.uncertaintyMiles + hider.uncertaintyMiles,
+    );
+}
+
+function compareDistances(
+    gap: number,
+    uncertainty: number,
+): MeasureCode | undefined {
+    if (!(Math.abs(gap) > uncertainty)) return undefined;
+    return gap < 0 ? "closer" : "farther";
 }
 
 export function areaGeometry(
@@ -551,11 +624,10 @@ export function measureNearestLandmark(
     const a = nearestWithin(set, category, seekerFrame);
     const b = nearestWithin(set, category, hiderFrame);
     if (!a || !b) return undefined;
-    const gap = b.meters - a.meters;
-    if (!(Math.abs(gap) > seekerFrame.meters + hiderFrame.meters)) {
-        return undefined;
-    }
-    return gap < 0 ? "closer" : "farther";
+    return compareDistances(
+        b.meters - a.meters,
+        seekerFrame.meters + hiderFrame.meters,
+    );
 }
 
 function uniqueName(name: string, taken: Set<string>): string {

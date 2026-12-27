@@ -41,7 +41,7 @@ function game(size: Size, placesStatus: DataStatus = "ready") {
     const ready = placesStatus === "ready";
     const analysis = createAnalysis(board, ready ? geography : undefined);
     const env: DraftEnv = {
-        atlas: atlasOf(board, ready ? geography.areas : undefined),
+        atlas: atlasOf(board, analysis),
         nearby: (category, center, miles) =>
             analysis.places(category, center, miles),
         railNear: railNear(board.stops),
@@ -136,24 +136,21 @@ describe("Denver question catalog", () => {
         },
     );
 
-    it("uses Denver county and city levels for matching and manual border distances", () => {
-        for (const [level, type, unit] of [
-            [1, "county", "county"],
-            [2, "municipality", "city"],
+    it("uses Denver county and city levels for matching and border distances", () => {
+        for (const [level, type] of [
+            [1, "county"],
+            [2, "municipality"],
         ] as const) {
             expect(pick("match-admin-" + level).parsed).toMatchObject({
                 ok: true,
                 question: { kind: "matching", subject: { type } },
             });
-            const { plan, parsed } = pick("measure-admin-" + level);
-            expect(plan.draft).toMatchObject({
-                kind: "manual",
-                requestPhoto: false,
-                text: expect.stringContaining(unit),
-            });
-            expect(parsed).toMatchObject({
-                ok: false,
-                problem: expect.stringContaining("blank"),
+            expect(pick("measure-admin-" + level).parsed).toMatchObject({
+                ok: true,
+                question: {
+                    kind: "measuring",
+                    subject: { type: `${type}-border` },
+                },
             });
         }
         for (const id of ["match-admin-3", "match-admin-4"]) {
@@ -162,6 +159,52 @@ describe("Denver question catalog", () => {
             });
         }
     });
+
+    it.each([
+        ["1", "county border"],
+        ["2", "city or town limit"],
+    ])(
+        "asks for the division %s border distance by hand when the map can't compare it",
+        (level, line) => {
+            const id = `measure-admin-${level}`;
+            const { context, plan } = medium;
+            const outside = {
+                lat: 38.8339,
+                lng: -104.8214,
+                label: "Colorado Springs",
+            };
+            const cases = [
+                { ...context, draft: { ...plan.draft, point: outside } },
+                game("medium", "loading").context,
+                game("medium", "failed").context,
+            ];
+            const notes = [
+                "No map comparison for this pin.",
+                "Place data is still loading.",
+                "Place data didn't load.",
+            ];
+            for (const [i, setup] of cases.entries()) {
+                const choice = prepare(entry(id), setup);
+                expect(choice).toEqual({
+                    fill: {
+                        kind: "manual",
+                        text: `Are you closer to a ${line} than we are? We're ___ mi from the nearest one inside the game.`,
+                        requestPhoto: false,
+                    },
+                    note: notes[i],
+                });
+                if ("reason" in choice) return;
+                const filled = reducePlan(plan, {
+                    type: "fill",
+                    fill: choice.fill,
+                });
+                expect(toQuestion(filled.draft, setup.env)).toMatchObject({
+                    ok: false,
+                    problem: expect.stringContaining("blank"),
+                });
+            }
+        },
+    );
 
     it("only offers the airport when the board includes DEN", () => {
         const { context, board } = medium;

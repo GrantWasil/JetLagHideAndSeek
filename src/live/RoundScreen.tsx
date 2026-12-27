@@ -154,8 +154,8 @@ function Round({
     kept: ReturnType<typeof useKept>;
     dayActions: DayActions;
 }) {
-    const { analysis, areas, status: placesStatus, retry } = useAnalysis(board);
-    const atlas = useMemo(() => atlasOf(board, areas), [board, areas]);
+    const { analysis, status: placesStatus, retry } = useAnalysis(board);
+    const atlas = useMemo(() => atlasOf(board, analysis), [board, analysis]);
     const routes = atlas.routeById;
     const { radiusMiles, hidingMinutes } = board.setup;
     const hider = view.role === "hider";

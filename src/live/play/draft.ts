@@ -40,6 +40,8 @@ export type MatchTopic =
 export type MeasureTopic =
     | "nearest-rail-station"
     | "nearest-eligible-stop"
+    | "county-border"
+    | "municipality-border"
     | "nearest-landmark";
 
 export type Target = "point" | "end" | "choice";
@@ -80,7 +82,13 @@ export type DraftFill =
           match: "nearest-landmark";
           category: LandmarkCategory;
       }
-    | { kind: "measuring"; measure: "nearest-rail-station" }
+    | {
+          kind: "measuring";
+          measure:
+              | "nearest-rail-station"
+              | "county-border"
+              | "municipality-border";
+      }
     | {
           kind: "measuring";
           measure: "nearest-landmark";
@@ -108,6 +116,11 @@ export const DENVER_DIVISIONS = {
     municipality: "2nd division · City",
 };
 
+export const DENVER_BORDERS = {
+    county: "1st division border · County line",
+    municipality: "2nd division border · City limit",
+};
+
 export const MATCH_TOPICS: { id: MatchTopic; label: string }[] = [
     { id: "route", label: "Route at their stop" },
     { id: "shared-route", label: "Shares a route with a stop" },
@@ -121,6 +134,8 @@ export const MATCH_TOPICS: { id: MatchTopic; label: string }[] = [
 export const MEASURE_TOPICS: { id: MeasureTopic; label: string }[] = [
     { id: "nearest-rail-station", label: "Rail station" },
     { id: "nearest-eligible-stop", label: "Stop in the game" },
+    { id: "county-border", label: DENVER_BORDERS.county },
+    { id: "municipality-border", label: DENVER_BORDERS.municipality },
     { id: "nearest-landmark", label: "Place" },
 ];
 

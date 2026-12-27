@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { type Analysis, createAnalysis, loadAnalysis } from "@/live/analysis";
 import type { Board } from "@/live/board";
-import { type AreaSet, loadAreas } from "@/live/geography";
 
 import {
     PHOTO_PROBLEM_TEXT,
@@ -15,14 +14,13 @@ export type DataStatus = "loading" | "ready" | "failed";
 
 export function useAnalysis(board: Board): {
     analysis: Analysis;
-    areas: AreaSet | undefined;
     status: DataStatus;
     retry: () => void;
 } {
     const core = useMemo(() => createAnalysis(board), [board]);
     const [loaded, setLoaded] = useState<{
+        board: Board;
         analysis: Analysis;
-        areas: AreaSet;
     }>();
     const [status, setStatus] = useState<DataStatus>("loading");
     const [attempt, setAttempt] = useState(0);
@@ -30,10 +28,10 @@ export function useAnalysis(board: Board): {
     useEffect(() => {
         let live = true;
         setStatus("loading");
-        Promise.all([loadAnalysis(board), loadAreas()]).then(
-            ([analysis, areas]) => {
+        loadAnalysis(board).then(
+            (analysis) => {
                 if (!live) return;
-                setLoaded({ analysis, areas });
+                setLoaded({ board, analysis });
                 setStatus("ready");
             },
             () => {
@@ -47,8 +45,7 @@ export function useAnalysis(board: Board): {
 
     const retry = useCallback(() => setAttempt((n) => n + 1), []);
     return {
-        analysis: loaded?.analysis ?? core,
-        areas: loaded?.areas,
+        analysis: loaded?.board === board ? loaded.analysis : core,
         status,
         retry,
     };

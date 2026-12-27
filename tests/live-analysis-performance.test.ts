@@ -155,6 +155,16 @@ it("evaluates every question kind on the all-routes, all-stops board", () => {
             },
             code("closer"),
         ],
+        [
+            "measuring county-border",
+            { kind: "measuring", at, subject: { type: "county-border" } },
+            code("closer"),
+        ],
+        [
+            "measuring municipality-border",
+            { kind: "measuring", at, subject: { type: "municipality-border" } },
+            code("farther"),
+        ],
     ];
 
     const rows: string[] = [`createAnalysis ${createMs.toFixed(1)} ms`];

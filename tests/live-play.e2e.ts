@@ -397,7 +397,55 @@ test("the catalog uses Denver's divisions and sends only the reviewed question",
         "city or unincorporated area",
     );
     await expect(same).toHaveAttribute("aria-pressed", "false");
-    await pickQuestion(page, "Measuring", /2nd.*border/i);
+    await pickQuestion(page, "Measuring", /1st.*border.*Map/);
+    const subject = page.getByRole("combobox", { name: "Closer to" });
+    await expect(subject).toHaveValue("county-border");
+    await expect(page.locator(".play-question__text")).toContainText(/county/i);
+    const closer = page.getByRole("button", { name: /^Closer/ });
+    await closer.click();
+    await pickQuestion(page, "Measuring", /2nd.*border.*Map/);
+    await expect(subject).toHaveValue("municipality-border");
+    await expect(closer).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator(".play-question__text")).toContainText(
+        /city|town|municipal/i,
+    );
+    await closer.click();
+    const remaining = page.locator(".play-count strong");
+    await expect(remaining).not.toHaveText("31");
+    const predicted = await remaining.innerText();
+    await page.getByRole("button", { name: "Send question" }).click();
+    expect(await sent(page)).toEqual([]);
+    await confirm(page, "Send this question to Team A?", "Send question");
+    expect((await sent(page)).at(-1)?.body).toEqual({
+        type: "ask",
+        question: {
+            kind: "measuring",
+            subject: { type: "municipality-border" },
+            at: { lat: UNION.lat, lng: UNION.lng },
+        },
+    });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "code", code: "closer" },
+    });
+    await tab(page, "History");
+    await expect(page.locator(".play-count")).toContainText("1 answer");
+    await expect(remaining).toHaveText(predicted);
+});
+
+test("missing area data keeps a border question playable by hand", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.route("**/live/denver-areas.json", (route) => route.abort());
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await tab(page, "Plan");
+    await expect(page.getByText(/Place data didn.t load/)).toBeVisible();
+    await pickQuestion(page, "Measuring", /2nd.*border.*Manual/i);
     const question = page.getByLabel("Question", { exact: true });
     await expect(question).toHaveValue(/(municipal|city)/i);
     await expect(question).toBeInViewport({ ratio: 0.95 });
@@ -434,6 +482,35 @@ test("the catalog uses Denver's divisions and sends only the reviewed question",
     await tab(page, "History");
     await expect(page.getByText(edited, { exact: true })).toBeVisible();
     await expect(page.locator(".play-count strong")).toHaveText("31");
+});
+
+test("Oak Station is farther from a county line and closer to a city limit than Union Station", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: "34239" });
+    await advance(page, HIDING_MS + 1000);
+    for (const [type, answer] of [
+        ["county-border", "Farther"],
+        ["municipality-border", "Closer"],
+    ] as const) {
+        await act(page, "b", {
+            type: "ask",
+            question: {
+                kind: "measuring",
+                at: { lat: UNION.lat, lng: UNION.lng },
+                subject: { type },
+            },
+        });
+        await expect(page.getByText(`Suggested: ${answer}.`)).toBeVisible();
+        await page.getByRole("button", { name: "Send answer" }).click();
+        await confirm(page, /Send your answer to question/, "Send answer");
+        expect((await sent(page)).at(-1)?.body).toMatchObject({
+            type: "answer",
+            answer: { type: "code", code: answer.toLowerCase() },
+        });
+    }
 });
 
 test("Small games explain missing Tentacles and prepare photo requests privately", async ({

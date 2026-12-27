@@ -3,6 +3,7 @@ import { type Board, ringContains, type Size } from "@/live/board";
 import { type LandmarkCategory, MAX_TENTACLE_CHOICES } from "@/live/protocol";
 
 import {
+    DENVER_BORDERS,
     DENVER_DIVISIONS,
     type Draft,
     type DraftEnv,
@@ -173,17 +174,17 @@ const measuring: CatalogEntry[] = [
         { kind: "measuring", measure: "nearest-rail-station" },
         "The map counts only rail stations in this game.",
     ),
-    manual(
+    map(
         "measure-admin-1",
-        "1st division border · County line",
-        "Are you closer to a county border than we are? We're ___ mi from the nearest one.",
-        "Measure it in your map app.",
+        DENVER_BORDERS.county,
+        { kind: "measuring", measure: "county-border" },
+        "Each team uses its nearest county line inside the game.",
     ),
-    manual(
+    map(
         "measure-admin-2",
-        "2nd division border · City limit",
-        "Are you closer to a city or town limit than we are? We're ___ mi from the nearest one.",
-        "Measure it in your map app.",
+        DENVER_BORDERS.municipality,
+        { kind: "measuring", measure: "municipality-border" },
+        "Use your nearest city or town limit inside the game, even from unincorporated land.",
     ),
     manual(
         "measure-elevation",
@@ -406,6 +407,21 @@ export const PLACE_DATA_GAP: Record<Exclude<DataStatus, "ready">, string> = {
     failed: "Place data didn't load.",
 };
 
+function manualMeasure(fill: Extract<MapFill, { kind: "measuring" }>): string {
+    const nearest = (thing: string) =>
+        `Are you closer to your nearest ${thing} than we are to ours? Our distance is ___ mi.`;
+    switch (fill.measure) {
+        case "nearest-rail-station":
+            return nearest("rail station");
+        case "nearest-landmark":
+            return nearest(CATEGORY_LABEL[fill.category].one);
+        case "county-border":
+            return "Are you closer to a county border than we are? We're ___ mi from the nearest one inside the game.";
+        case "municipality-border":
+            return "Are you closer to a city or town limit than we are? We're ___ mi from the nearest one inside the game.";
+    }
+}
+
 type Prepared = { fill: DraftFill; note?: string } | { reason: string };
 
 const DEN: [number, number] = [-104.6737, 39.8561];
@@ -464,11 +480,7 @@ export function prepare(
         fill.kind === "measuring" && fill.measure === "nearest-rail-station";
     let text: string;
     if (fill.kind === "measuring") {
-        const target =
-            fill.measure === "nearest-rail-station"
-                ? "rail station"
-                : CATEGORY_LABEL[fill.category].one;
-        text = `Are you closer to your nearest ${target} than we are to ours? Our distance is ___ mi.`;
+        text = manualMeasure(fill);
     } else if (fill.match === "nearest-landmark") {
         text = `Is your nearest ${CATEGORY_LABEL[fill.category].one} the same as ours, ___?`;
     } else {

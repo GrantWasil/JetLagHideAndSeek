@@ -119,6 +119,8 @@ export const measuringSubjectSchema = z.discriminatedUnion("type", [
     nearestLandmark,
     nearestPlaceSubject("nearest-rail-station"),
     nearestPlaceSubject("nearest-eligible-stop"),
+    z.object({ type: z.literal("county-border") }).strict(),
+    z.object({ type: z.literal("municipality-border") }).strict(),
 ]);
 
 export const questionSchema = z
