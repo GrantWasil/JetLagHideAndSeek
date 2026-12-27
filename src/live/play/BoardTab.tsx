@@ -1,4 +1,4 @@
-import { ExternalLink, RotateCw } from "lucide-react";
+import { RotateCw } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 
 import type { Board, BoardStop, StartStop } from "@/live/board";
@@ -6,6 +6,7 @@ import { formatDate } from "@/live/setup/draft";
 import { StartStar } from "@/live/StartStar";
 
 import type { DataStatus } from "./hooks";
+import { RulesSheet } from "./RulesSheet";
 import {
     formatCount,
     formatMiles,
@@ -13,7 +14,7 @@ import {
     routeLabel,
     stopMeta,
 } from "./stops";
-import { StopSearch } from "./ui";
+import { Out, StopSearch } from "./ui";
 
 const LINKS = {
     gtfs: "https://www.rtd-denver.com/open-records/open-spatial-information/gtfs",
@@ -24,19 +25,6 @@ const LINKS = {
     places: "/live/denver-landmarks.json",
     areas: "/live/denver-areas.json",
 };
-
-function Out({ href, children }: { href: string; children: ReactNode }) {
-    const external = href.startsWith("http");
-    return (
-        <a
-            href={href}
-            {...(external && { target: "_blank", rel: "noopener noreferrer" })}
-        >
-            {children}
-            {external ? <ExternalLink aria-hidden size={13} /> : null}
-        </a>
-    );
-}
 
 export function BoardTab({
     board,
@@ -76,6 +64,13 @@ export function BoardTab({
 
     return (
         <div className="play-scroll">
+            <section className="play-section" aria-labelledby="rules-title">
+                <h2 id="rules-title">Rules</h2>
+                <p className="play-muted small">
+                    Official rules, Denver changes and this game’s house rules.
+                </p>
+                <RulesSheet board={board} />
+            </section>
             {days}
             {startStop ? (
                 <section className="play-section" aria-labelledby="start-title">
@@ -142,29 +137,6 @@ export function BoardTab({
                         </dd>
                     </div>
                 </dl>
-            </section>
-            <section className="play-section" aria-labelledby="rules-title">
-                <h2 id="rules-title">Rules in this app</h2>
-                <ul className="play-rules">
-                    <li>
-                        The hiding team starts the countdown, then locks one
-                        stop with I’m here. Their zone is the{" "}
-                        {formatMiles(setup.radiusMiles)} circle around it.
-                    </li>
-                    <li>
-                        Seeking starts when the countdown ends and a stop is
-                        locked.
-                    </li>
-                    <li>
-                        Seekers ask one question at a time. The hiders answer
-                        from anywhere in their zone.
-                    </li>
-                    <li>
-                        Either team taps Found when the seekers reach the
-                        hiders. The time runs from the start of seeking.
-                    </li>
-                    <li>Handle curses by text.</li>
-                </ul>
             </section>
             <section className="play-section" aria-labelledby="stops-title">
                 <h2 id="stops-title">Stops and routes</h2>
