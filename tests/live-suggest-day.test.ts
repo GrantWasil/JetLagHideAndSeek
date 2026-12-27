@@ -65,6 +65,7 @@ function dayRequest(
 ): SuggestRequest {
     const plan = planDaySuggestion(catalog, setup, day, settings);
     if (!plan.ok) throw new Error(plan.text);
+    if (plan.method !== "travel") throw new Error("expected a trip search");
     return plan.request;
 }
 
@@ -213,10 +214,11 @@ describe("planSuggestion with hours", () => {
         const plan = planSuggestion(
             catalog,
             state,
-            { ...suggestForm("medium"), ...form },
+            { ...suggestForm("medium"), start: "varied", ...form },
             hours,
         );
         if (!plan.ok) throw new Error(plan.text);
+        if (plan.method !== "travel") throw new Error("expected a trip search");
         return plan;
     }
 
@@ -269,11 +271,14 @@ describe("planSuggestion with hours", () => {
         expect(planned(state, { chosenRoutesOnly: true }).routeIds).toEqual([]);
 
         const january = insideOn(NEW_SCHEDULE);
-        const stopsWith = (hours?: typeof HOURS) => {
+        const stopsWith = (
+            start: "spaced" | "varied",
+            hours?: typeof HOURS,
+        ) => {
             const plan = planSuggestion(
                 catalog,
                 state,
-                suggestForm("medium"),
+                { ...suggestForm("medium"), start },
                 hours,
             );
             if (!plan.ok) throw new Error(plan.text);
@@ -289,8 +294,10 @@ describe("planSuggestion with hours", () => {
             if (!result.ok) throw new Error("expected a playable board");
             return result.board.stops.length;
         };
-        expect(stopsWith(HOURS)).toBe(january.length);
-        expect(stopsWith()).toBeLessThan(january.length);
+        expect(stopsWith("varied", HOURS)).toBe(january.length);
+        expect(stopsWith("varied")).toBeLessThan(january.length);
+        expect(stopsWith("spaced", HOURS)).toBe(january.length);
+        expect(stopsWith("spaced")).toBe(january.length);
     });
 });
 

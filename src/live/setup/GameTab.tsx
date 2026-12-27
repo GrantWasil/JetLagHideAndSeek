@@ -263,9 +263,8 @@ export function GameTab({
                     </p>
                 )}
                 <p className="help">
-                    Use RTD schedules to suggest up to{" "}
-                    {SIZE_GUIDANCE[draft.size].stops[1]} hiding stops, or check
-                    how often lines run.
+                    Spread up to {SIZE_GUIDANCE[draft.size].stops[1]} hiding
+                    stops across your border, or check how often lines run.
                 </p>
             </div>
 

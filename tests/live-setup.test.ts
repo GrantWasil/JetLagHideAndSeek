@@ -361,11 +361,14 @@ describe("suggested stops", () => {
     const plan = (state: SetupState, form: Partial<SuggestForm> = {}) =>
         planSuggestion(catalog, state, {
             ...suggestForm(state.draft.size),
+            start: "varied",
             ...form,
         });
     function planned(state: SetupState, form?: Partial<SuggestForm>) {
         const result = plan(state, form);
         if (!result.ok) throw new Error(result.text);
+        if (result.method !== "travel")
+            throw new Error("expected a trip search");
         return { ...result, input: result.request.input };
     }
 
@@ -637,7 +640,7 @@ describe("suggested stops", () => {
         ).toBeUndefined();
     });
 
-    test("the planner opens on the game's start and drops an old search", () => {
+    test("the planner reopens with its method and the game's start", () => {
         const typed: SuggestForm = {
             ...suggestForm("medium"),
             start: "fixed",
@@ -650,19 +653,18 @@ describe("suggested stops", () => {
             ...typed,
             startId: UNION,
         });
-        expect(reopenForm({ ...typed, start: "varied" }, chosen).start).toBe(
-            "fixed",
-        );
+        for (const start of ["spaced", "varied"] as const)
+            expect(reopenForm({ ...typed, start }, chosen)).toMatchObject({
+                start,
+                startId: UNION,
+            });
         const cleared = then(chosen, { type: "start", id: null });
-        expect(reopenForm(typed, cleared)).toEqual({
-            ...typed,
-            start: "varied",
-            startId: null,
-        });
+        expect(reopenForm(typed, cleared)).toEqual({ ...typed, startId: null });
         const small = then(chosen, { type: "size", size: "small" });
         expect(reopenForm(typed, small)).toMatchObject({
             size: "small",
             limit: "100",
+            start: "spaced",
             startId: UNION,
         });
     });

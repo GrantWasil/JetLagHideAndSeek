@@ -1787,6 +1787,39 @@ async function openDatedGames(call) {
     });
 
     await check(
+        "both teams can open a spaced list without a start",
+        async () => {
+            const game = (start) =>
+                newGame({
+                    setup: { ...template, startStopId: undefined },
+                    plan: {
+                        days: [pickedDay(SAT)],
+                        suggestion: { ...suggestion, start },
+                    },
+                });
+            for (const start of ["fixed", "nearest"]) {
+                const response = await call("POST", "/api/games", {
+                    body: game(start),
+                });
+                assertError(response, 400);
+            }
+            const body = game("spaced");
+            const created = await call("POST", "/api/games", { body });
+            assert.equal(created.status, 201, created.text);
+            for (const team of ["a", "b"]) {
+                const { plan } = await view(body, team);
+                assert.equal(plan.suggestion.start, "spaced");
+                const saved = await board(body, team, plan.days[0].key);
+                assert.equal(saved.status, 200, saved.text);
+                assert.deepEqual(
+                    new Set(idsOf(saved.json)),
+                    new Set(picks[SAT]),
+                );
+            }
+        },
+    );
+
+    await check(
         "only one of several simultaneous date edits wins",
         async () => {
             const before = await view(manual, "a");
@@ -2290,6 +2323,13 @@ async function changeSchedule(call) {
     const playing = await open({ days }, template);
     const manual = await open({ days }, template);
     const suggested = await open({ days: pick(stopsOn), suggestion }, template);
+    const spaced = await open(
+        {
+            days: pick(stopsOn),
+            suggestion: { ...suggestion, start: "spaced" },
+        },
+        template,
+    );
     const unaffected = await open(
         { days: pick(otherStops), suggestion },
         template,
@@ -2317,7 +2357,7 @@ async function changeSchedule(call) {
         "a start needs a review once its day loses a stop",
         async () => {
             await serve({ text: WITHOUT_LAKEWOOD });
-            for (const { game, plan } of [manual, suggested]) {
+            for (const { game, plan } of [manual, suggested, spaced]) {
                 assertNeedsReview(await startDay(game, plan, SUN));
                 const after = await view(game, "a");
                 assert.equal(after.phase, "lobby");
@@ -2332,6 +2372,7 @@ async function changeSchedule(call) {
         for (const [{ game, plan }, value] of [
             [manual, day(SUN)],
             [suggested, reviewed],
+            [spaced, reviewed],
         ]) {
             const fields = saveDay(plan, value, SUN);
             const edit = await act(game, "b", "save-day", 0, fields);

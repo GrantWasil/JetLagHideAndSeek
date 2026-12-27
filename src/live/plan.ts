@@ -35,11 +35,14 @@ export const playDaySchema = z
     .refine(endsLater, END_FIRST);
 export type PlayDay = z.infer<typeof playDaySchema>;
 
+const suggestionMethod = z.enum(["spaced", "varied", "fixed"]);
+export type SuggestionMethod = z.infer<typeof suggestionMethod>;
+
 export const suggestionSettingsSchema = z
     .object({
         limit: z.number().int().min(1).max(SIZE_GUIDANCE.medium.stops[1]),
         chosenRoutesOnly: z.boolean(),
-        start: z.enum(["varied", "fixed"]),
+        start: suggestionMethod,
     })
     .strict();
 export type SuggestionSettings = z.infer<typeof suggestionSettingsSchema>;

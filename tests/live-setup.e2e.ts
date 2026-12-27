@@ -128,8 +128,13 @@ async function findStops(page: Page) {
 const railStation = (page: Page) =>
     page.locator(".stop-row__main", { hasText: "Rail" }).first();
 
-async function applySuggestion(page: Page) {
+const SPACED = "Spaced Rail + Bus";
+type Method = typeof SPACED | "Different starts" | "One start";
+const method = (page: Page, name: Method) => page.getByRole("radio", { name });
+
+async function applySuggestion(page: Page, name: Method = SPACED) {
     await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, name).check();
     await findStops(page);
     await page.getByRole("button", { name: "Use these stops" }).click();
     await expect(
@@ -635,6 +640,7 @@ async function previewSmall(page: Page) {
     await page.getByLabel("Game date").fill("2026-12-26");
     await page.getByRole("radio", { name: "Small" }).check();
     await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, "Different starts").check();
     await findStops(page);
 }
 
@@ -1662,24 +1668,32 @@ test("previews suggested stops, uses them and can undo", async ({ page }) => {
     const badge = page.locator(".map-badge");
     await page.getByRole("button", { name: "Suggest stops" }).click();
     await expect(page.getByLabel("Stop limit")).toHaveValue("100");
-    await expect(
-        page.getByRole("radio", { name: "Different starts" }),
-    ).toBeChecked();
-    expect(page.workers()).toHaveLength(0);
+    await expect(method(page, SPACED)).toBeChecked();
+    await expect(page.getByLabel("Leaving at")).toHaveCount(0);
+    await expect(page.getByLabel("Search starting stops")).toHaveCount(0);
+    await shot(page, "suggest-form");
+    const loaded: string[] = [];
+    page.on("request", (request) => loaded.push(request.url()));
+    page.on("worker", (worker) => loaded.push(worker.url()));
 
     await findStops(page);
+    expect(loaded.filter((url) => /service-|suggest-worker/.test(url))).toEqual(
+        [],
+    );
     const total = await stopCount(page);
-    expect(total).toBeGreaterThan(0);
-    expect(total).toBeLessThanOrEqual(100);
+    expect(total).toBe(100);
     await expect(badge).toHaveText("Preview");
     await expect(create).toHaveCount(0);
-    await expect(
-        page.getByRole("region", { name: "Suggested stops" }),
-    ).toContainText("in 30 min");
+    const listed = page.getByRole("region", { name: "Suggested stops" });
+    await expect(listed).toContainText(
+        "Reach a listed stop before hiding time ends.",
+    );
+    await expect(listed).toContainText("Take any RTD route, walk or run.");
+    await expect(listed).not.toContainText(/could reach|in reach|\d+ min/);
+    expect(await sideScroll(page)).toEqual([0, 0]);
     const detail = await page.locator(".summary__detail").textContent();
     const [rail, bus] = (detail?.match(/\d+/g) ?? []).map(Number);
     expect(rail + bus).toBe(total);
-    await expect.poll(() => page.workers().length).toBe(0);
     await shot(page, "suggest-preview");
 
     await page.getByRole("button", { name: "Cancel" }).click();
@@ -1714,6 +1728,7 @@ test("lists the trips behind different starts, weakest first", async ({
     await page.getByRole("radio", { name: "Small" }).check();
     await page.getByLabel("Hiding time").fill("10");
     await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, "Different starts").check();
     await findStops(page);
 
     const reach = page.getByRole("region", { name: "Suggested stops" });
@@ -1798,7 +1813,7 @@ test("keeps hand edits when suggesting again", async ({ page }) => {
     await findStops(page);
     await expect(
         page.getByRole("region", { name: "Suggested stops" }),
-    ).toContainText("The map also keeps 1 extra stop you added.");
+    ).toContainText("The total includes 1 stop you added.");
     expect(await stopCount(page)).toBeLessThanOrEqual(500);
     await page.getByRole("button", { name: "Use these stops" }).click();
     await page
@@ -1895,7 +1910,11 @@ test("plans from the game's start and publishes a new one only when it is used",
 
     await chooseStart(page, union, "Rail");
     await page.getByRole("button", { name: "Suggest stops" }).click();
-    await expect(page.getByRole("radio", { name: "One start" })).toBeChecked();
+    await expect(method(page, SPACED)).toBeChecked();
+    await expect(
+        page.getByText(`${union} stays the start both teams see.`),
+    ).toBeVisible();
+    await method(page, "One start").check();
     await expect(
         page.getByText(`${union} is the start both teams see.`),
     ).toBeVisible();
@@ -1907,6 +1926,7 @@ test("plans from the game's start and publishes a new one only when it is used",
     expect((await created(page))[0].startStopId).toBe("33727");
 
     await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, "One start").check();
     await expect(
         page.getByText(`${union} is the start both teams see.`),
     ).toBeVisible();
@@ -1923,6 +1943,8 @@ test("plans from the game's start and publishes a new one only when it is used",
     expect((await created(page))[1].startStopId).toBe("33727");
 
     await again.click();
+    await expect(method(page, "Different starts")).toBeChecked();
+    await method(page, "One start").check();
     await pickOther();
     await findStops(page);
     await expect(
@@ -2087,8 +2109,8 @@ test("keeps a planned border that was edited when suggesting again", async ({
     const edited = await area();
 
     await page.getByRole("button", { name: "Suggest again" }).click();
-    await expect(page.getByRole("radio", { name: "One start" })).toBeChecked();
-    await expect(page.getByLabel("Stop limit")).toHaveValue("45");
+    await expect(method(page, SPACED)).toBeChecked();
+    await expect(page.getByLabel("Stop limit")).toHaveValue("100");
     await findStops(page);
     await expect(plannedBorder(page)).toHaveCount(0);
     expect(await area()).toBe(edited);
@@ -2190,6 +2212,7 @@ test("a start tapped while stops are being found replaces the search", async ({
     await card.getByRole("button", { name: "Close stop details" }).click();
     await page.waitForTimeout(700);
     await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, "Different starts").check();
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     await page.route(
@@ -2223,12 +2246,92 @@ test("a start tapped while stops are being found replaces the search", async ({
     expect((await created(page))[0].startStopId).toBeUndefined();
 });
 
+test("canceling or undoing a spaced preview restores the original meeting star", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await chooseStart(page, "Union Station", "Rail");
+    const initial = await stopCount(page);
+    for (const apply of [false, true]) {
+        await page.getByRole("button", { name: "Suggest stops" }).click();
+        await findStops(page);
+        await tapPlace(page, hasTouch, W.lakewood);
+        await stopCard(page)
+            .getByRole("button", { name: "Use as start" })
+            .click();
+        await expect(
+            star(page, "Lakewood-Wadsworth Station", "Trial start"),
+        ).toHaveCount(1);
+        if (apply) {
+            await page.getByRole("button", { name: "Use these stops" }).click();
+            await expect(star(page, "Lakewood-Wadsworth Station")).toHaveCount(
+                1,
+            );
+            await page
+                .getByRole("button", { name: "Undo suggested stops" })
+                .click();
+        } else {
+            await page.getByRole("button", { name: "Cancel" }).click();
+        }
+        await expect(star(page, "Union Station")).toHaveCount(1);
+        expect(await stopCount(page)).toBe(initial);
+    }
+});
+
+test("a spaced list keeps its method and stops when the start or times change", async ({
+    page,
+    hasTouch,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+    await findStops(page);
+    await tapPlace(page, hasTouch, W.lakewood);
+    await stopCard(page).getByRole("button", { name: "Use as start" }).click();
+    await expect(
+        page.getByRole("heading", { name: "Suggest stops" }),
+    ).toBeFocused();
+    await expect(
+        star(page, "Lakewood-Wadsworth Station", "Trial start"),
+    ).toHaveCount(1);
+    await expect(method(page, SPACED)).toBeChecked();
+    await expect(page.locator(".map-badge")).toHaveText("Preview");
+    await expect(
+        page.getByText(
+            "If you use these stops, Lakewood-Wadsworth Station becomes the start both teams see.",
+        ),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Use these stops" }).click();
+
+    await chooseStart(page, "Union Station", "Rail");
+    await page.getByRole("tab", { name: "Game" }).click();
+    await page.getByLabel("Hiding time").fill("45");
+    await page.getByLabel("Start time").fill("08:00");
+    await page.getByLabel("End time").fill("20:00");
+    const stale = page.getByText("Suggested stops are out of date.");
+    await expect(stale).toHaveCount(0);
+    expect(await stopCount(page)).toBe(100);
+    await createGame(page).click();
+    const [{ setup, plan }] = await requests(page);
+    expect(setup.startStopId).toBe("33727");
+    expect(plan.days[0]).toMatchObject({ startMinute: 480, endMinute: 1200 });
+    expect(plan.days[0].stopIds).toHaveLength(100);
+
+    await page.getByLabel("Zone radius").fill("0.5");
+    await expect(stale).toBeVisible();
+    await page.getByRole("button", { name: "Review" }).click();
+    await page.getByRole("button", { name: "Suggest again" }).click();
+    await expect(method(page, SPACED)).toBeChecked();
+});
+
 test("marks suggested stops out of date after a setup change", async ({
     page,
 }) => {
     await open(page);
     const starter = await stopCount(page);
-    await applySuggestion(page);
+    await applySuggestion(page, "Different starts");
     const total = await stopCount(page);
     await page.getByRole("tab", { name: "Game" }).click();
     const minutes = page.getByLabel("Hiding time");
@@ -2433,7 +2536,7 @@ test("creates a one-day game at once, with exact stops only when suggested", asy
     expect(stopIds).toHaveLength(total);
     expect(suggested.plan.suggestion).toEqual({
         limit: 500,
-        start: "varied",
+        start: "spaced",
         chosenRoutesOnly: false,
     });
     expect(suggested.setup.routeIds).toHaveLength(catalog.routes.length);
@@ -2577,7 +2680,7 @@ test("won't create a game from stops found for other hours", async ({
 }) => {
     await open(page);
     const starter = await stopCount(page);
-    await applySuggestion(page);
+    await applySuggestion(page, "Different starts");
     await page.getByRole("tab", { name: "Game" }).click();
     await page.getByLabel("End time").fill("20:00");
     await createGame(page).click();
@@ -2617,6 +2720,7 @@ test("moves the day's start only when stops for a new leaving time are used", as
         await page
             .getByRole("button", { name: /Suggest (stops|again)/ })
             .click();
+        await method(page, "One start").check();
         await leaving.fill(time);
     };
 
@@ -2656,6 +2760,7 @@ test("Reach opens with the same final run estimate as a fixed-start list", async
     await page.getByLabel("End time").fill("10:27");
     await chooseStart(page, "Union Station", "Rail");
     await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, "One start").check();
     await page.getByLabel("Leaving at").fill("10:26");
     await findStops(page);
     const panel = servicePanel(page);
@@ -2871,6 +2976,7 @@ test("cancels a slow suggestion and retries a failed one", async ({ page }) => {
         await route.abort();
     });
     await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, "Different starts").check();
     await page.getByRole("button", { name: "Find stops" }).click();
     await expect(
         page.getByRole("button", { name: "Finding stops…" }),
@@ -2885,6 +2991,7 @@ test("cancels a slow suggestion and retries a failed one", async ({ page }) => {
     expect(await stopCount(page)).toBe(total);
 
     await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, "Different starts").check();
     await page.getByRole("button", { name: "Find stops" }).click();
     await expect(page.getByRole("alert")).toContainText(
         "Couldn't work out stops from the RTD schedule.",
@@ -3097,6 +3204,7 @@ async function suggestFromStation(page: Page) {
     await stopCard(page).getByRole("button", { name: "Use as start" }).click();
     await page.getByRole("tab", { name: "Game" }).click();
     await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, "One start").check();
 }
 
 test("new suggestions show the whole board, then the map stays where the player leaves it", async ({
@@ -3161,6 +3269,7 @@ test("suggestions that arrive during a pinch show the whole board once the finge
 }) => {
     await open(page);
     await page.getByRole("button", { name: "Suggest stops" }).click();
+    await method(page, "Different starts").check();
     const whole = await streetView(page);
     const { x, y } = await center(page.locator(".game-map"));
     const pinch = (type: string, reaches: number[]) =>

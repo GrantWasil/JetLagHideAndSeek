@@ -55,7 +55,6 @@ import {
     reduceSetup,
     SIZE_LABEL,
     stopsInside,
-    type SuggestAction,
 } from "@/live/setup/draft";
 import { DrawStroke } from "@/live/setup/DrawStroke";
 import {
@@ -134,7 +133,8 @@ function issueText(issues: Issue[]): string | null {
 }
 
 function reachedIn(run: SuggestRun | null): ReadonlySet<string> | undefined {
-    if (run?.status !== "ready" || run.view !== "reach") return undefined;
+    if (run?.status !== "ready" || run.method !== "travel") return undefined;
+    if (run.view !== "reach") return undefined;
     const { reach } = run.suggestion;
     return reach && new Set([...reach.rideIds, ...reach.runOnlyIds]);
 }
@@ -207,13 +207,16 @@ export function SetupScreen({
     const { setup: state } = game;
     const [form, setForm] = useState(() => openForm(game));
     const [suggesting, setSuggesting] = useState<SuggestRun | null>(null);
-    const previewing = suggesting?.status === "ready";
+    const trialId = suggesting && form.start !== "varied" ? form.startId : null;
+    const proposal = useMemo(() => {
+        if (suggesting?.status !== "ready") return null;
+        const { action } = suggesting;
+        return trialId ? { ...action, startStopId: trialId } : action;
+    }, [suggesting, trialId]);
+    const previewing = proposal !== null;
     const shown = useMemo(
-        () =>
-            suggesting?.status === "ready"
-                ? reduceSetup(catalog, state, suggesting.action)
-                : state,
-        [catalog, state, suggesting],
+        () => (proposal ? reduceSetup(catalog, state, proposal) : state),
+        [catalog, state, proposal],
     );
     const { draft } = shown;
     const reachedIds = useMemo(() => reachedIn(suggesting), [suggesting]);
@@ -298,7 +301,6 @@ export function SetupScreen({
         const stop = catalog.stops.find((stop) => stop.id === gameStartId);
         return stop && (stopById.get(stop.id) ?? { ...stop, routeIds: [] });
     }, [catalog, gameStartId, stopById]);
-    const trialId = suggesting && form.start === "fixed" ? form.startId : null;
     const mapStart = useMemo(() => {
         const stop = stopById.get(trialId ?? gameStartId ?? "");
         return (
@@ -425,10 +427,11 @@ export function SetupScreen({
         );
     }
 
-    function applySuggest(suggest: SuggestAction) {
+    function applySuggest() {
+        if (!proposal) return;
         dispatch({
             type: "useSuggestion",
-            suggest,
+            suggest: proposal,
             settings: {
                 limit: Number(form.limit),
                 chosenRoutesOnly: form.chosenRoutesOnly,
@@ -436,7 +439,7 @@ export function SetupScreen({
             },
             start: form.start === "fixed" ? form.time : start,
         });
-        if (!suggest.border) return closeSuggest();
+        if (!proposal.border) return closeSuggest();
         setSuggesting(null);
         setTab("border");
         focusControl("setup-edit");
@@ -465,9 +468,16 @@ export function SetupScreen({
     }
 
     function chooseStart(stop: TransitStop) {
-        if (suggesting) editForm({ ...form, start: "fixed", startId: stop.id });
-        else dispatch({ type: "start", id: stop.id });
-        focusControl(suggesting ? "suggest-start" : `setup-tab-${tab}`);
+        if (!suggesting) {
+            dispatch({ type: "start", id: stop.id });
+            focusControl(`setup-tab-${tab}`);
+        } else if (form.start === "spaced") {
+            setForm({ ...form, startId: stop.id });
+            focusControl("suggest-title");
+        } else {
+            editForm({ ...form, start: "fixed", startId: stop.id });
+            focusControl("suggest-start");
+        }
         focusOn({ ...stop, onlyIfOffscreen: true });
     }
 

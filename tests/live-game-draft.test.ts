@@ -80,6 +80,7 @@ const useStops = (
     start,
 });
 const FIXED: SuggestionSettings = { ...VARIED, start: "fixed" };
+const SPACED: SuggestionSettings = { ...VARIED, start: "spaced" };
 
 describe("the name", () => {
     test("starts with one anyone may see", () => {
@@ -272,10 +273,42 @@ describe("suggested stops", () => {
             [],
         ],
         ["another day", useStops(), { type: "addDay" }, []],
+        [
+            "the date of a spaced list",
+            useStops(SPACED),
+            { type: "firstDay", day: on(SUNDAY) },
+            ["game date"],
+        ],
+        [
+            "the zone radius of a spaced list",
+            useStops(SPACED),
+            { type: "radiusMiles", value: "0.5" },
+            ["zone radius"],
+        ],
+        [
+            "the routes of a spaced list",
+            useStops(SPACED),
+            { type: "routes", ids: [allRouteIds[0]], on: false },
+            ["routes"],
+        ],
     ])("notice a change to %s", (_, use, change, reasons) => {
         const used = setUp(use);
         expect(staleReasons(used)).toEqual([]);
         expect(staleReasons(then(used, change))).toEqual(reasons);
+    });
+
+    test("a spaced list outlasts a new start, hiding time and hours", () => {
+        const game = setUp(
+            useStops(SPACED),
+            { type: "start", id: UNION },
+            { type: "hidingMinutes", value: "45" },
+            { type: "firstDay", day: on(SATURDAY, "06:00", "23:00") },
+        );
+        expect(staleReasons(game)).toEqual([]);
+        expect(game.setup.draft.suggested?.stopIds).toEqual(new Set(stopIds));
+        const undone = then(game, { type: "undoSuggestion" });
+        expect(undone.setup.draft.startStopId).toBe(UNION);
+        expect(gameDays(undone)).toEqual([on(SATURDAY, "06:00", "23:00")]);
     });
 
     test("are current again once the hours go back", () => {
@@ -331,10 +364,59 @@ describe("suggested stops", () => {
         });
     });
 
+    test("a planned border keeps the star and route filter when spacing stops inside it", () => {
+        const game = setUp();
+        const use = useStops(
+            { ...FIXED, limit: 150, chosenRoutesOnly: true },
+            "10:00",
+            UNION,
+        );
+        if (use.type !== "useSuggestion") throw new Error("expected stops");
+        const planned = then(game, {
+            ...use,
+            suggest: { ...use.suggest, border: game.setup.draft.border },
+        });
+        expect(openForm(planned)).toMatchObject({
+            mode: "inside",
+            start: "spaced",
+            limit: "500",
+            chosenRoutesOnly: true,
+            startId: UNION,
+        });
+        expect(openForm(planned, "fromStart")).toMatchObject({
+            start: "fixed",
+            startId: UNION,
+            limit: "150",
+        });
+    });
+
+    test("a new trial never changes the method because of the star", () => {
+        const star: GameAction = { type: "start", id: UNION };
+        expect(openForm(setUp(star))).toMatchObject({
+            start: "spaced",
+            startId: UNION,
+            limit: "500",
+        });
+        for (const settings of [SPACED, VARIED])
+            expect(openForm(setUp(useStops(settings), star))).toMatchObject({
+                start: settings.start,
+                limit: "300",
+            });
+        const cleared = setUp(useStops(FIXED, "10:00", UNION), {
+            type: "start",
+            id: null,
+        });
+        expect(openForm(cleared)).toMatchObject({
+            start: "fixed",
+            startId: null,
+        });
+    });
+
     test("a trial's leaving time only moves a fixed start", () => {
         const day = { date: SATURDAY, startMinute: 600, endMinute: 1020 };
         const form = { ...suggestForm("medium"), time: "13:30" };
         expect(trialDay(day, form)).toEqual(day);
+        expect(trialDay(day, { ...form, start: "varied" })).toEqual(day);
         const fixed = { ...form, start: "fixed" as const };
         expect(trialDay(day, fixed)).toEqual({ ...day, startMinute: 810 });
         expect(trialDay(day, { ...fixed, time: "" })).toBeNull();
