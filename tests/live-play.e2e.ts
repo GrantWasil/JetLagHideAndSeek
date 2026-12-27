@@ -93,8 +93,15 @@ function jpegFacts(bytes: Buffer) {
 async function open(
     page: Page,
     team: "a" | "b",
-    start?: string,
-    streets = { contentType: "image/png", body: TILE },
+    {
+        start,
+        size = "small",
+        streets = { contentType: "image/png", body: TILE },
+    }: {
+        start?: string;
+        size?: "small" | "medium";
+        streets?: { contentType: string; body: Buffer };
+    } = {},
 ): Promise<string[]> {
     const outside: string[] = [];
     page.on("request", (request) => {
@@ -110,9 +117,12 @@ async function open(
     await page.route("https://tile.openstreetmap.org/**", (route) =>
         route.fulfill(streets),
     );
-    await page.goto(`/?team=${team}${start ? `&start=${start}` : ""}`);
+    const params = new URLSearchParams({ team, size });
+    if (start) params.set("start", start);
+    await page.goto(`/?${params}`);
     await expect(page.locator(".play")).toBeVisible();
-    await expect(page.locator(".play-count strong")).toHaveText("31");
+    if (size === "small")
+        await expect(page.locator(".play-count strong")).toHaveText("31");
     return outside;
 }
 
@@ -355,6 +365,139 @@ test("every question type fits on a narrow phone and the review includes a photo
         type: "ask",
         question: { kind: "manual", text, requestPhoto: true },
     });
+});
+
+async function pickQuestion(page: Page, group: string, label: RegExp) {
+    await page.getByRole("button", { name: "Official questions" }).click();
+    await page
+        .getByRole("dialog")
+        .getByRole("button", { name: group, exact: true })
+        .click();
+    await page.getByRole("button", { name: label }).click();
+}
+
+test("the catalog uses Denver's divisions and sends only the reviewed question", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await tab(page, "Plan");
+    await pickQuestion(page, "Matching", /1st.*county/i);
+    await expect(page.locator(".play-question__text")).toContainText(
+        "same county",
+    );
+    const same = page.getByRole("button", { name: /^Same/ });
+    await expect(same).toContainText("20 zones");
+    await same.click();
+    await pickQuestion(page, "Matching", /2nd.*city/i);
+    await expect(page.locator(".play-question__text")).toContainText(
+        "city or unincorporated area",
+    );
+    await expect(same).toHaveAttribute("aria-pressed", "false");
+    await pickQuestion(page, "Measuring", /2nd.*border/i);
+    const question = page.getByLabel("Question", { exact: true });
+    await expect(question).toHaveValue(/(municipal|city)/i);
+    await expect(question).toBeInViewport({ ratio: 0.95 });
+    await expect(page.getByLabel("Ask for a photo")).not.toBeChecked();
+    await expect(
+        page.getByRole("group", { name: "Preview an answer" }),
+    ).toHaveCount(0);
+    await expect(
+        page.getByRole("button", { name: "Send question" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    const edited = (await question.inputValue()).replace("___", "0.5");
+    await question.fill(edited);
+    await expect(page.locator(".play-question__text")).toHaveText(edited);
+    const catalog = page.getByRole("button", { name: "Official questions" });
+    await catalog.click();
+    await expect(
+        page.getByRole("button", { name: "Send question" }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(catalog).toBeFocused();
+    await expect(question).toHaveValue(edited);
+    await page.getByRole("button", { name: "Send question" }).click();
+    expect(await sent(page)).toEqual([]);
+    await confirm(page, "Send this question to Team A?", "Send question");
+    expect((await sent(page)).at(-1)?.body).toEqual({
+        type: "ask",
+        question: { kind: "manual", text: edited },
+    });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "text", text: "Closer" },
+    });
+    await tab(page, "History");
+    await expect(page.getByText(edited, { exact: true })).toBeVisible();
+    await expect(page.locator(".play-count strong")).toHaveText("31");
+});
+
+test("Small games explain missing Tentacles and prepare photo requests privately", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, "b", { start: UNION.id });
+    await tab(page, "Game");
+    await page.getByRole("button", { name: "Show on map start" }).click();
+    await tab(page, "Plan");
+    await page.getByRole("button", { name: "Official questions" }).click();
+    const catalog = page.getByRole("dialog", { name: /Official questions/i });
+    await catalog.getByRole("button", { name: /^Tentacles/ }).click();
+    await expect(catalog).toContainText(/Small/i);
+    await expect(catalog.getByRole("button", { name: /museum/i })).toHaveCount(
+        0,
+    );
+    await catalog.getByRole("button", { name: /^Photos/ }).click();
+    await expect(catalog.getByRole("button", { name: /grocery/i })).toHaveCount(
+        0,
+    );
+    await catalog.getByRole("button", { name: /tree\b/i }).click();
+    await expect(catalog).toBeHidden();
+    const question = page.getByLabel("Question", { exact: true });
+    await expect(question).toHaveValue(/tree/i);
+    await expect(question).toBeInViewport({ ratio: 0.95 });
+    await expect(page.getByLabel("Ask for a photo")).toBeChecked();
+    await expect(page.locator(".play-question")).toContainText(
+        "Photo requested",
+    );
+    await page.getByRole("button", { name: "Show more map" }).click();
+    await pickQuestion(page, "Measuring", /1st.*border/i);
+    await expect(
+        page.getByRole("button", { name: "Show more of the panel" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(await sent(page)).toEqual([]);
+});
+
+test("Medium games offer one-mile Tentacles without dropping downtown museums", async ({
+    page,
+}) => {
+    await open(page, "b", { size: "medium" });
+    await tab(page, "Plan");
+    await pickQuestion(page, "Tentacles", /museum/i);
+    await expect(page.locator(".play-question__text")).toContainText(
+        "Within 1 mi of Union Station",
+    );
+    await page.getByRole("button", { name: "Find stop" }).click();
+    await page
+        .getByRole("searchbox", { name: "Find a stop for center" })
+        .fill("15th St & Cleveland");
+    await page
+        .getByRole("button", { name: /15th St & Cleveland Pl/ })
+        .first()
+        .click();
+    await expect(page.locator(".play-question")).toContainText(/12|manual/i);
+    await expect(
+        page.getByRole("group", { name: "Preview an answer" }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Ask manually" }).click();
+    await expect(page.getByLabel("Question", { exact: true })).toHaveValue(
+        /museum within 1 mi/,
+    );
+    expect(await sent(page)).toEqual([]);
 });
 
 test("hiders answer with the suggestion, a note and a photo without camera details", async ({
@@ -811,7 +954,7 @@ test("map labels stay clear of each other, points and controls as players zoom, 
 test("the start star keeps clear of clue points, labels and controls on both teams' maps", async ({
     page,
 }) => {
-    await open(page, "b", UNION.id);
+    await open(page, "b", { start: UNION.id });
     const star = page.getByRole("img", { name: "Start: Union Station" });
     await expect(star).toBeInViewport({ ratio: 1 });
     let labels = await settledLabels(page);
@@ -832,7 +975,7 @@ test("the start star keeps clear of clue points, labels and controls on both tea
         expect(labels.problems).toEqual([]);
     }
 
-    await open(page, "a", UNION.id);
+    await open(page, "a", { start: UNION.id });
     await act(page, "a", { type: "start" });
     await act(page, "a", { type: "lock", stationId: UNION.id });
     await page.getByRole("tab", { name: "Game" }).click();
@@ -931,7 +1074,7 @@ test("seekers see a whole line with possible, ruled out and left out stops apart
     page,
     hasTouch,
 }) => {
-    const outside = await open(page, "b", "34241");
+    const outside = await open(page, "b", { start: "34241" });
     await findInGame(page, "Lakewood-Wadsworth");
     const card = stopCard(page);
     await expect(card).toContainText("12 of 15 stops in the game");
@@ -1062,9 +1205,9 @@ interface Spot {
 type XY = Pick<Spot, "x" | "y">;
 
 const openWithStreets = (page: Page, team: "a" | "b", start?: string) =>
-    open(page, team, start, {
-        contentType: "image/svg+xml",
-        body: STRIPED_STREETS,
+    open(page, team, {
+        start,
+        streets: { contentType: "image/svg+xml", body: STRIPED_STREETS },
     });
 
 function distanceTo({ x, y }: XY, from: XY, to: XY): number {

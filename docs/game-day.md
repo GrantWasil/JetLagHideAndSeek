@@ -137,9 +137,23 @@ Both teams get the same map, stops, start and timing. You can [change the days](
 
 - **Hide.** Team A hides first. If you set a start, meet at the star. On **Play**, hiders check the **Play day** and tap **Start hiding**. They can pick any planned day, even outside its hours. At your final stop, check the name and direction, then confirm **I'm here**. Only your team sees the lock. Locking early preserves the full hiding period. If you arrive late, seeking starts when you lock.
 - **Plan.** Try answers privately. **Save trial** combines them. **Show confirmed map** hides them. Zones can straddle a dividing line and count toward both answers. After several trials, check overlapping zones carefully. If the hiders start on a different day from the one on your map, the map changes and your trials clear.
-- **Ask.** A seeker confirms one question at a time. For a photo, choose **Photo or text**, enter a question and check **Ask for a photo**. These questions leave the map unchanged.
+- **Ask.** In **Plan**, [choose a question](#choose-a-question) and check the preview. A seeker confirms one question at a time.
 - **Answer.** Check or change a suggestion, add a note or attach a photo. Look for revealing signs and reflections. Confirm **Send answer**. Open the latest photo on **Play** and earlier ones in **History**. Use your physical game for costs and bonuses. Keep curses in texts.
 - **Finish.** When the seekers reach the hiders, anyone on either team can tap **Found** and confirm. The time runs from the start of seeking until the server receives the catch. **Swap roles** keeps both links, previous results and the star. Return to the star for the next round, or agree on a closer station. The star won't move. The new hiders can pick any planned day.
+
+### Choose a question
+
+On **Plan**, tap **Official questions**. Choose a family and a question to fill the form. Open **Unavailable** to see which questions your game excludes and why. You can still use the six custom tools directly on **Plan**.
+
+- For a map question, try each answer to see which hiding zones remain possible.
+- For a manual question, replace each `___` with your details. Manual answers appear in **History** and leave the map unchanged.
+- For a photo, pick a prompt or write your own under **Photo or text**. Check **Ask for a photo** before sending.
+
+Denver skips the state level. The **1st division** is the county. The **2nd division** is the city or town. Outside city and town limits, the map groups unincorporated land by county.
+
+Use **Matching** to ask whether you share a division. Golden and Lakewood share Jefferson County but are different cities. Use **Measuring** to compare distances to the nearest county line or municipal boundary. Both border questions are manual. Denver leaves the 3rd and 4th divisions undefined.
+
+Check the pins and wording before you tap **Send question**. If a one-mile Tentacles question finds more than 12 places, use the manual prompt to include them all. Check your physical question sheet for any extra instructions.
 
 ### Change the days
 

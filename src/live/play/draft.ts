@@ -1,4 +1,8 @@
-import type { Coordinate, NamedPoint } from "@/live/analysis";
+import {
+    type Coordinate,
+    distanceMiles,
+    type NamedPoint,
+} from "@/live/analysis";
 import type { Board, BoardStop } from "@/live/board";
 import {
     type LandmarkCategory,
@@ -62,7 +66,33 @@ export interface Draft {
     requestPhoto: boolean;
     target: Target;
     nextPlace: number;
+    rule?:
+        | { kind: "manual" | "tentacles" }
+        | { kind: "thermometer"; minMiles: number };
 }
+
+export type DraftFill =
+    | { kind: "radius"; miles: string }
+    | { kind: "thermometer"; minMiles: number }
+    | { kind: "matching"; match: "county" | "municipality" }
+    | {
+          kind: "matching";
+          match: "nearest-landmark";
+          category: LandmarkCategory;
+      }
+    | { kind: "measuring"; measure: "nearest-rail-station" }
+    | {
+          kind: "measuring";
+          measure: "nearest-landmark";
+          category: LandmarkCategory;
+      }
+    | {
+          kind: "tentacles";
+          category: LandmarkCategory;
+          miles: string;
+          source: "nearby";
+      }
+    | { kind: "manual"; text: string; requestPhoto: boolean };
 
 export const KINDS: QuestionKind[] = [
     "radius",
@@ -73,13 +103,18 @@ export const KINDS: QuestionKind[] = [
     "manual",
 ];
 
+export const DENVER_DIVISIONS = {
+    county: "1st division · County",
+    municipality: "2nd division · City",
+};
+
 export const MATCH_TOPICS: { id: MatchTopic; label: string }[] = [
     { id: "route", label: "Route at their stop" },
     { id: "shared-route", label: "Shares a route with a stop" },
     { id: "station-name-length", label: "Stop name length" },
     { id: "nearest-rail-station", label: "Nearest rail station" },
-    { id: "county", label: "County" },
-    { id: "municipality", label: "City" },
+    { id: "county", label: DENVER_DIVISIONS.county },
+    { id: "municipality", label: DENVER_DIVISIONS.municipality },
     { id: "nearest-landmark", label: "Nearest place" },
 ];
 
@@ -200,7 +235,12 @@ function placePin(draft: Draft, pin: Pin): Draft {
 export function reduceDraft(draft: Draft, action: DraftAction): Draft {
     switch (action.type) {
         case "kind":
-            return { ...draft, kind: action.kind, target: "point" };
+            return {
+                ...draft,
+                kind: action.kind,
+                target: "point",
+                rule: undefined,
+            };
         case "pin":
             return placePin(draft, action.pin);
         case "target":
@@ -248,6 +288,19 @@ export function reduceDraft(draft: Draft, action: DraftAction): Draft {
     }
 }
 
+export function fillDraft(draft: Draft, fill: DraftFill): Draft {
+    const base = { ...draft, target: "point" as const, rule: undefined };
+    switch (fill.kind) {
+        case "thermometer":
+            return { ...base, kind: fill.kind, rule: fill };
+        case "manual":
+        case "tentacles":
+            return { ...base, ...fill, rule: { kind: fill.kind } };
+        default:
+            return { ...base, ...fill };
+    }
+}
+
 export interface DraftEnv {
     nearby(
         category: LandmarkCategory,
@@ -283,11 +336,15 @@ function tentacleChoices(
     env: DraftEnv,
 ): NamedPoint[] | string {
     if (draft.source === "nearby") {
-        const found = env
-            .nearby(draft.category, draft.point, miles)
-            .slice(0, MAX_TENTACLE_CHOICES);
+        const found = env.nearby(draft.category, draft.point, miles);
+        if (
+            draft.rule?.kind === "tentacles" &&
+            found.length > MAX_TENTACLE_CHOICES
+        ) {
+            return `Found ${found.length} ${CATEGORY_LABEL[draft.category].many}. The map can list only ${MAX_TENTACLE_CHOICES}. Move the center or ask manually.`;
+        }
         return found.length > 0
-            ? found
+            ? found.slice(0, MAX_TENTACLE_CHOICES)
             : `No ${CATEGORY_LABEL[draft.category].many} within ${formatMiles(miles)} here. Try a longer distance or name your own places.`;
     }
     if (draft.custom.length === 0) {
@@ -379,6 +436,12 @@ function build(draft: Draft, env: DraftEnv): Question | string {
         }
         case "thermometer":
             if (
+                draft.rule?.kind === "thermometer" &&
+                distanceMiles(draft.point, draft.end) < draft.rule.minMiles
+            ) {
+                return `Move the end pin at least ${formatMiles(draft.rule.minMiles)} from the start.`;
+            }
+            if (
                 draft.point.lat === draft.end.lat &&
                 draft.point.lng === draft.end.lng
             ) {
@@ -410,6 +473,8 @@ function build(draft: Draft, env: DraftEnv): Question | string {
         case "manual": {
             const text = draft.text.trim();
             if (!text) return "Write your question.";
+            if (draft.rule?.kind === "manual" && text.includes("___"))
+                return "Fill in each blank (___) before sending.";
             return {
                 kind: "manual",
                 text,
@@ -437,7 +502,12 @@ export function fromQuestion(
     base: Draft,
     atlas: Atlas,
 ): Draft {
-    const draft = { ...base, kind: question.kind, target: "point" as const };
+    const draft = {
+        ...base,
+        kind: question.kind,
+        target: "point" as const,
+        rule: undefined,
+    };
     switch (question.kind) {
         case "radius":
             return {
@@ -531,6 +601,7 @@ export interface Plan {
 
 export type PlanAction =
     | { type: "edit"; action: DraftAction }
+    | { type: "fill"; fill: DraftFill }
     | { type: "outcome"; outcome: Outcome | null }
     | { type: "save"; question: Question; outcome: Outcome }
     | { type: "toggle"; id: number }
@@ -560,6 +631,13 @@ export function reducePlan(plan: Plan, action: PlanAction): Plan {
             return {
                 ...plan,
                 draft: reduceDraft(plan.draft, action.action),
+                confirmedOnly: false,
+            };
+        case "fill":
+            return {
+                ...plan,
+                draft: fillDraft(plan.draft, action.fill),
+                outcome: null,
                 confirmedOnly: false,
             };
         case "outcome":

@@ -174,8 +174,11 @@ function Round({
     const datedView = dated(view);
     const startDay =
         datedView && dayToStart(datedView.plan, kept.pickedDate, now);
-    const [expanded, setExpanded] = useState(false);
+    const [panelPreference, setPanelPreference] = useState<boolean>();
     const [plan, dispatchPlan] = useReducer(reducePlan, board, initialPlan);
+    const expanded =
+        panelPreference ??
+        (tab === "plan" && plan.draft.rule?.kind === "manual");
     const [candidateId, setCandidateId] = useState<string>();
     const [focusRequest, focusOn] = useMapFocus();
     const [shown, setShown] = useState<Shown>();
@@ -389,7 +392,7 @@ function Round({
 
     const inspect = useStable((stop: TransitStop, zoomIn?: boolean) => {
         inspection.inspect(stop);
-        setExpanded(false);
+        setPanelPreference(undefined);
         focusOn({ ...stop, onlyIfOffscreen: !zoomIn });
     });
     const onStop = useStable((stop: BoardStop) => {
@@ -606,7 +609,7 @@ function Round({
             const exchange = view.exchanges.find((item) => item.seq === seq);
             const at = exchange ? focusOf(exchange.question) : undefined;
             if (at) focusOn(at);
-            setExpanded(false);
+            setPanelPreference(undefined);
         },
     };
 
@@ -737,7 +740,7 @@ function Round({
                                     ? "Show more map"
                                     : "Show more of the panel"
                             }
-                            onClick={() => setExpanded(!expanded)}
+                            onClick={() => setPanelPreference(!expanded)}
                         >
                             {expanded ? (
                                 <ChevronDown aria-hidden size={20} />
@@ -931,13 +934,21 @@ function Round({
                             <PlanTab
                                 plan={plan}
                                 dispatch={dispatchPlan}
-                                parsed={parsed}
+                                parsed={
+                                    draft === plan.draft
+                                        ? parsed
+                                        : {
+                                              ok: false,
+                                              problem: "Updating preview…",
+                                          }
+                                }
                                 preview={preview}
                                 outcome={outcome}
                                 analysis={analysis}
                                 placesStatus={placesStatus}
                                 board={board}
                                 atlas={atlas}
+                                env={env}
                                 locating={planLocating}
                                 seeker={!hider}
                                 sendBlocked={askBlocked}
@@ -982,7 +993,7 @@ function Round({
                                 }
                                 onShowStart={(start) => {
                                     focusOn(start);
-                                    setExpanded(false);
+                                    setPanelPreference(undefined);
                                 }}
                             />
                         )}

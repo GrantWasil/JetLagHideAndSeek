@@ -724,6 +724,111 @@
     box-shadow: var(--raised);
 }
 
+.play-draft {
+    display: grid;
+    gap: 12px;
+    scroll-margin-top: 8px;
+}
+
+.play-catalog {
+    height: min(42rem, 88dvh);
+}
+
+.play-catalog__groups {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+}
+
+.play-catalog__groups .play-chip {
+    padding: 0 3px;
+    font-size: 0.875rem;
+    border-radius: var(--radius);
+}
+
+.play-catalog__body {
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    padding: 0 16px 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.play-catalog__list,
+.play-catalog__out {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.play-catalog__out li {
+    display: grid;
+    padding: 10px 12px;
+}
+
+.play-catalog__list li,
+.play-catalog__out li:not(:last-child) {
+    border-bottom: 1px solid var(--line);
+}
+
+.play-catalog__item {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 2px 8px;
+    width: 100%;
+    min-height: 48px;
+    padding: 9px 4px;
+    border: 0;
+    background: none;
+    text-align: left;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.play-catalog__item:hover {
+    background: var(--paper);
+}
+
+.play-catalog__item:focus-visible {
+    outline-offset: -3px;
+}
+
+.play-catalog__mode {
+    color: var(--muted);
+    background: var(--paper);
+    border-radius: 6px;
+    padding: 3px 7px;
+    font-size: 0.8125rem;
+}
+
+.play-catalog__mode[data-mode="Map"] {
+    color: var(--primary-hover);
+    background: var(--primary-wash);
+}
+
+.play-catalog__note {
+    grid-column: 1 / -1;
+    color: var(--muted);
+    font-weight: 400;
+    font-size: 0.875rem;
+}
+
+@media (max-width: 350px) {
+    .play-catalog__groups {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-height: 450px) {
+    .play-catalog__body {
+        overflow-y: visible;
+    }
+}
+
 .play-pin {
     display: grid;
     gap: 8px;

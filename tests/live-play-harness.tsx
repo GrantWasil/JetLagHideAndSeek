@@ -307,6 +307,7 @@ function OneDateHarness({ params }: { params: URLSearchParams }) {
     const [game, setGame] = useState<{ game: Game; board: Board } | null>(null);
     const team = (params.get("team") === "b" ? "b" : "a") as TeamId;
     const startStopId = params.get("start") ?? undefined;
+    const size = params.get("size") === "medium" ? "medium" : "small";
 
     useEffect(() => {
         void fetch(CATALOG_PATH)
@@ -314,7 +315,7 @@ function OneDateHarness({ params }: { params: URLSearchParams }) {
             .then((raw: unknown) => {
                 const catalog = parseCatalog(raw);
                 const result = createBoard(catalog, {
-                    ...starterSetup(catalog, "small", "2026-12-26"),
+                    ...starterSetup(catalog, size, "2026-12-26"),
                     startStopId,
                 });
                 if (!result.ok) throw new Error("board");
@@ -338,7 +339,7 @@ function OneDateHarness({ params }: { params: URLSearchParams }) {
                 };
                 setGame({ game: created, board: result.board });
             });
-    }, [startStopId]);
+    }, [size, startStopId]);
 
     if (!game) return <p>Loading board…</p>;
     return (
