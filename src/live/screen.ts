@@ -29,4 +29,6 @@ export interface RoundScreenProps {
     onTeam: () => void;
     onGames?: () => void;
     loadPhoto: (id: string) => Promise<Blob>;
+    /** Names this team's game in private storage on this phone. */
+    storageKey?: string;
 }

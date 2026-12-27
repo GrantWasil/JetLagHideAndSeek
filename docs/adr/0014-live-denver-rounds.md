@@ -10,7 +10,7 @@ The new game has five kinds of state with different audiences.
 | Border, enabled routes, excluded stops, timer, radius, meeting stop and suggestion settings | Frozen by the server at creation              | Both teams                                                                   |
 | Planned dates, their hours and their stops                                                  | One Durable Object per game                   | Both teams. Either team can edit them                                        |
 | Round, questions, replies, catch time and swaps                                             | One Durable Object per game                   | Both teams see confirmed events. Only current hiders receive the locked stop |
-| Trial questions, assumed answers and a local position used to suggest a reply               | Each phone                                    | Nobody else unless a player sends a question or reply                        |
+| Trial questions, assumed answers, ignored answers and a position used to suggest a reply    | Each phone                                    | Nobody else unless a player sends a question or reply                        |
 
 Team A hides first. Each team has a separate invite. Switching roles changes the round, so the same invites keep working. Anyone holding a team link can act for that team, and a link cannot be replaced or revoked. Display names help teammates recognize each other. They cannot verify who received the invitation.
 
@@ -19,7 +19,7 @@ The server uses its own clock. Seeking can begin when the hiding period ends and
 Phones derive every score from server timestamps with the functions in `src/live/scoring.ts`. The server stores the original events so teams can check the total.
 
 - **Raw time** runs from the start of seeking to the catch.
-- **Active time** leaves out rests and the overdue part of each answer. Where they overlap, the time comes out once. An answer is due in five minutes, or ten if the question asks for a photo. A rest also holds the reply window open.
+- **Active time** leaves out rests, moves and the overdue part of each answer. Where they overlap, the time comes out once. An answer is due in five minutes, or ten if the question asks for a photo. A rest also holds the reply window open.
 - **Final time** adds minutes and percentages to active time, and never goes below zero. Each percentage applies to active time alone, so percentages don't compound.
 
 Either team can start or end a rest while seeking. During a rest nobody can ask or answer, but a catch still ends the round and the rest. Either team can add a bonus or penalty, and undo one. An undone entry stays on the record with the team and time. These changes also work on past rounds, except while a team is hiding. A shared change at that point would show the seekers a gap in the revision left by an early lock.
@@ -33,6 +33,14 @@ Every confirmed action carries a unique ID and the revision the player reviewed.
 An official question keeps its catalog ID alongside the submitted pins, choices or text. The server checks the board size, question type and eligible targets in the catalog. Players verify the wording of manual questions. Custom questions and entries saved before IDs were added stay outside the official repeat count.
 
 Each phone calculates the draw sequence from the earlier uses of the same ID in that round. A veto uses the question. A Randomize reply saves the selected replacement ID, so a retry returns the original choice. Only that replacement can be asked next. The unused original stays available. The [base power-ups](https://jqchong.github.io/jet-lag/docs/hiding/the_hider_deck/powerups) and [Vol. 1 Gilded Inquiry](https://rules.jetlagthegame.com/expansion/) have distinct effects on availability.
+
+## Moves, zone size and doubted answers
+
+A Move card gives the hiders a new zone in the middle of a round. A `move` command removes the lock and opens an entry in the round's public `moves` list. The next `lock` closes it. Each entry has a start time, a deadline from the card, an end time and the last question asked before the move. It never names a stop. The stop being left goes only to the hiders, and only until they lock a different one. The server refuses early locks and blocks questions, new rests and catches until the new lock. The phase stays `seeking` and `seekingStartedAt` keeps its first value, so the score subtracts the entire move once. Hiders enter the minutes printed on their card and tell seekers their old stop themselves.
+
+Tiny Home shrinks the zone. Both teams see `zoneSizes`, which gives each radius and the last question asked before it. A phone tests every answer against the radius from when its question was asked. Using the smaller radius for an earlier answer could rule out the real stop. Entering a larger radius takes back the smaller ones, up to the game's own radius. A move also returns the zone to that radius. That is the safe choice if the teams disagree about whether the card carries over.
+
+Seekers can leave an answer off their own map, because some cards let hiders mislead them. That choice stays in the phone's storage for the round. The server and teammates never receive it.
 
 ## Planned dates
 

@@ -7,6 +7,7 @@ import {
     stoppages,
 } from "@/live/scoring";
 
+import { openMove } from "./evidence";
 import { pendingExchange } from "./teams";
 
 const SECOND = 1000;
@@ -56,6 +57,15 @@ export function roundClock(
                 : { label: "Hiding time is up", value: "0:00", late: true };
         }
         case "seeking": {
+            const move = openMove(view);
+            if (move) {
+                const left = move.deadline - now;
+                return {
+                    label: left > 0 ? "Move ends in" : "Awaiting new stop",
+                    value: remaining(left),
+                    late: left <= 0,
+                };
+            }
             const round = scoredRound(view);
             const pending = pendingExchange(view);
             const paused = isPaused(view.pauses);

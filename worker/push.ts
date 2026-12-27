@@ -11,6 +11,8 @@ export const PUSH_NOTICES = {
     question: "New question",
     answer: "Answer received",
     "hiding-over": "Hiding time is up",
+    move: "The hiders are moving",
+    "move-over": "Seeking is back on",
 } as const;
 
 export type PushNotice = keyof typeof PUSH_NOTICES;

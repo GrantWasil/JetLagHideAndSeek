@@ -139,6 +139,7 @@ class LocalGame {
             rules: {
                 size: template.size,
                 hidingMinutes: template.hidingMinutes,
+                radiusMiles: template.radiusMiles,
                 eligibleStopIds: new Set(board?.stops.map((stop) => stop.id)),
                 dayBoard,
             },

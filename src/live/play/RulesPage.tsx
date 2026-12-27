@@ -406,6 +406,34 @@ export function RulesPage({ board }: { board: Board }) {
                             physical deck. Use History to review the draws.
                         </li>
                         <li>
+                            For a null, Veto, Gilded Inquiry or Randomize, open{" "}
+                            <strong>Other outcomes and cards</strong>. Card
+                            options close at the reply deadline. For Randomize,
+                            load the chosen replacement in Plan before you ask
+                            again.
+                        </li>
+                        <li>
+                            Suspect a misleading answer? Clear{" "}
+                            <strong>Use on my map</strong> in Plan or History.
+                            Only this phone changes. Check it again to restore
+                            the answer.
+                        </li>
+                        <li>
+                            Hiders can open{" "}
+                            <strong>Cards that change your zone</strong> on
+                            Play. For Move, enter the minutes on the card,
+                            discard your hand and tell seekers your old stop.
+                            The score pauses until the countdown ends and you
+                            lock a different stop. Earlier answers stay in
+                            History and stop narrowing the map. Denver starts
+                            the new zone at full size.
+                        </li>
+                        <li>
+                            For Tiny Home, you must already be within half the
+                            radius of the stop. Enter the new radius in miles.
+                            Earlier answers keep their original radius.
+                        </li>
+                        <li>
                             Either team can pause for a rest during seeking.
                             Resume from the same positions. Overdue time and
                             rests come out of the score once.

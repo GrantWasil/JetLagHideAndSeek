@@ -17,7 +17,7 @@ const PHOTO_REPLY_MS = 10 * MINUTE_MS;
 
 export type ScoredRound = Pick<
     FinishedRound,
-    "seekingStartedAt" | "exchanges" | "pauses" | "adjustments"
+    "seekingStartedAt" | "exchanges" | "pauses" | "adjustments" | "moves"
 > & { finishedAt?: number };
 
 export interface Score {
@@ -58,8 +58,9 @@ const pauseSpans = (pauses: readonly Pause[]): Span[] =>
 
 export function stoppages({
     pauses = [],
-}: Pick<ScoredRound, "pauses">): readonly Pause[] {
-    return pauses;
+    moves,
+}: Pick<ScoredRound, "pauses" | "moves">): readonly Pause[] {
+    return moves ? [...pauses, ...moves] : pauses;
 }
 
 export function isPaused(pauses: readonly Pause[] = []): boolean {

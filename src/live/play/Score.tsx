@@ -162,16 +162,24 @@ function AdjustmentForm({
 }
 
 function StoppedTimes({ round, now }: { round: ScoredRound; now: number }) {
-    const { pauses = [] } = round;
+    const { pauses = [], moves = [] } = round;
     const late = round.exchanges.filter((exchange) =>
         isLate(exchange, round.finishedAt ?? now, stoppages(round)),
     );
-    if (pauses.length + late.length === 0) return null;
+    if (pauses.length + moves.length + late.length === 0) return null;
     return (
         <ul className="play-score__log play-muted small num">
             {pauses.map(({ startedAt, endedAt }) => (
                 <li key={`pause-${startedAt}`}>
                     Rest from {clockTime(startedAt)}{" "}
+                    {endedAt === undefined
+                        ? "until now"
+                        : `to ${clockTime(endedAt)}`}
+                </li>
+            ))}
+            {moves.map(({ startedAt, endedAt }) => (
+                <li key={`move-${startedAt}`}>
+                    Move from {clockTime(startedAt)}{" "}
                     {endedAt === undefined
                         ? "until now"
                         : `to ${clockTime(endedAt)}`}
@@ -219,7 +227,9 @@ export function ScorePanel({
                 </div>
                 {score.rest > 0 ? (
                     <div>
-                        <dt>Rest</dt>
+                        <dt>
+                            {round.moves?.length ? "Rests and moves" : "Rest"}
+                        </dt>
                         <dd>{signed(-score.rest)}</dd>
                     </div>
                 ) : null}
@@ -420,9 +430,9 @@ export function Standings({ view }: { view: TeamView }) {
                 })}
             </dl>
             <p className="play-muted small">
-                Final times after rest, late answers, bonuses and penalties.
-                Compare them once both teams have hidden the same number of
-                times.
+                Final times after rests, moves, late answers, bonuses and
+                penalties. Compare them once both teams have hidden the same
+                number of times.
             </p>
         </section>
     );

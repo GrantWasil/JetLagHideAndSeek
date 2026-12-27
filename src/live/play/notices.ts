@@ -3,11 +3,20 @@ import { dayHours } from "@/live/setup/DayFields";
 
 import { dayName } from "./days";
 import { answerText } from "./questions";
+import { formatRadius } from "./stops";
 import { otherTeam, teamName } from "./teams";
 
 export type Notice =
     | {
-          kind: "day" | "started" | "locked" | "seeking" | "found";
+          kind:
+              | "day"
+              | "started"
+              | "locked"
+              | "seeking"
+              | "moving"
+              | "moved"
+              | "zone"
+              | "found";
           seq?: never;
       }
     | { kind: "asked" | "answered"; seq: number };
@@ -28,6 +37,11 @@ function latest(view: TeamView): Notice | null {
                 : { kind: "started" };
         case "seeking": {
             const item = view.exchanges.at(-1);
+            const move = view.moves?.at(-1);
+            if (move && move.endedAt === undefined) return { kind: "moving" };
+            if (move && (item?.seq ?? 0) <= move.lastSeq) {
+                return { kind: "moved" };
+            }
             if (!item) return { kind: "seeking" };
             return {
                 kind: item.reply ? "answered" : "asked",
@@ -39,6 +53,9 @@ function latest(view: TeamView): Notice | null {
     }
 }
 
+const movesIn = (view: TeamView) => view.moves?.length ?? 0;
+const zoneRadius = (view: TeamView) => view.zoneSizes?.at(-1)?.radiusMiles;
+
 export function noticeBetween(
     before: TeamView,
     after: TeamView,
@@ -46,6 +63,8 @@ export function noticeBetween(
     if (before.roundNumber !== after.roundNumber) return null;
     const next = latest(after);
     if (!sameNotice(latest(before), next)) return next;
+    if (movesIn(before) !== movesIn(after)) return next;
+    if (zoneRadius(before) !== zoneRadius(after)) return { kind: "zone" };
     const movedDay = before.plan?.current.key !== after.plan?.current.key;
     return after.phase === "lobby" && movedDay ? { kind: "day" } : null;
 }
@@ -83,6 +102,20 @@ export function noticeText(notice: RoundNotice, view: TeamView): string {
             return "Your team locked its hiding stop.";
         case "seeking":
             return "Seeking has started.";
+        case "moving":
+            return hider
+                ? "Your team is moving to a new stop."
+                : `${hiders} is moving to a new stop. Stay where you are.${trialsCleared}`;
+        case "moved":
+            return hider
+                ? "Your team locked its new hiding stop."
+                : `${hiders} locked a new stop. Seeking is back on.${trialsCleared}`;
+        case "zone": {
+            const size = zoneRadius(view);
+            return size === undefined
+                ? "The hiding zone is back to full size."
+                : `The hiding zone is now ${formatRadius(size)}.`;
+        }
         case "found":
             return `Round ${view.roundNumber} is over.`;
     }

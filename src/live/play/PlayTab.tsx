@@ -8,7 +8,7 @@ import { stoppages } from "@/live/scoring";
 
 import { clockTime, roundClock } from "./clock";
 import { answerNote, answerText, type Atlas, describe } from "./questions";
-import { formatMiles } from "./stops";
+import { formatRadius } from "./stops";
 import { Action, StopLine } from "./ui";
 
 export interface PlayActions {
@@ -104,12 +104,15 @@ export function PlayTab({
     answered,
     answeredPhoto,
     answerProblem,
+    lockProblem,
     actions,
     lobbyDay,
     hidePicker,
     answerForm,
     status,
     score,
+    movingNote,
+    zoneTools,
 }: {
     view: TeamView;
     atlas: Atlas;
@@ -125,12 +128,16 @@ export function PlayTab({
     answered: ExchangeRecord | undefined;
     answeredPhoto: ReactNode;
     answerProblem: string | null;
+    lockProblem: string | null;
     actions: PlayActions;
     lobbyDay: ReactNode;
     hidePicker: ReactNode;
     answerForm: ReactNode;
     status: ReactNode;
     score: ReactNode;
+    /** Set while the hiders move to a new stop. */
+    movingNote: ReactNode;
+    zoneTools: ReactNode;
 }) {
     const hider = view.role === "hider";
     const lock = view.role === "hider" ? view.lock : undefined;
@@ -139,6 +146,22 @@ export function PlayTab({
 
     const reward =
         answered && rewardText(answered, view.exchanges, stoppages(view));
+    const lockAction = (
+        <Action
+            label="I'm here"
+            runningLabel="Locking…"
+            running={actions.running === "lock"}
+            blocked={
+                actions.blocked ??
+                lockProblem ??
+                (candidate
+                    ? null
+                    : "Choose a stop on the map or in the list first.")
+            }
+            onRun={actions.lock}
+        />
+    );
+
     const lockCard = lockStop ? (
         <div className="play-card">
             <p className="play-label">Your hiding stop</p>
@@ -146,7 +169,7 @@ export function PlayTab({
             <p className="play-muted small">
                 Locked {lock ? clockTime(lock.lockedAt) : ""}
                 {lock?.lockedBy ? ` by ${lock.lockedBy}` : ""}. Your zone is the{" "}
-                {formatMiles(radiusMiles)} circle. {seekers} can’t see it.
+                {formatRadius(radiusMiles)} circle. {seekers} can’t see it.
             </p>
         </div>
     ) : null;
@@ -192,20 +215,7 @@ export function PlayTab({
         case "hiding":
             if (hider && !lock) {
                 body = hidePicker;
-                foot = (
-                    <Action
-                        label="I'm here"
-                        runningLabel="Locking…"
-                        running={actions.running === "lock"}
-                        blocked={
-                            actions.blocked ??
-                            (candidate
-                                ? null
-                                : "Choose a stop on the map or in the list first.")
-                        }
-                        onRun={actions.lock}
-                    />
-                );
+                foot = lockAction;
             } else if (hider) {
                 body = (
                     <section
@@ -245,7 +255,25 @@ export function PlayTab({
             }
             break;
         case "seeking":
-            if (hider) {
+            if (movingNote) {
+                body = (
+                    <>
+                        {movingNote}
+                        {hider ? (
+                            hidePicker
+                        ) : (
+                            <button
+                                type="button"
+                                className="secondary tinted"
+                                onClick={actions.plan}
+                            >
+                                Plan questions
+                            </button>
+                        )}
+                    </>
+                );
+                if (hider) foot = lockAction;
+            } else if (hider) {
                 body = (
                     <>
                         {status}
@@ -271,6 +299,7 @@ export function PlayTab({
                         )}
                         <section className="play-section">
                             {lockCard}
+                            {zoneTools}
                             <FoundButton actions={actions} />
                         </section>
                         {score}
@@ -300,6 +329,7 @@ export function PlayTab({
                                     ? `Waiting for ${hiders}`
                                     : "Ask a question"}
                             </h2>
+                            {zoneTools}
                             {!pending && reward && (
                                 <p className="play-hint">{reward}</p>
                             )}

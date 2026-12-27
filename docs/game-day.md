@@ -141,6 +141,8 @@ Both teams can open **Game → Read the rules** before and during a round. **Off
 - **Plan.** Try answers privately. **Save trial** combines them. **Show confirmed map** hides them. Zones can straddle a dividing line and count toward both answers. After several trials, check overlapping zones carefully. If the hiders start on a different day from the one on your map, the map changes and your trials clear.
 - **Ask.** In **Plan**, [choose a question](#choose-a-question) and check the preview. A seeker confirms one question at a time.
 - **Answer.** Check or change a suggestion, add a note or attach a photo. Look for revealing signs and reflections. Confirm **Send answer**. Open the latest photo on **Play** and earlier ones in **History**. You have five minutes to answer, or ten for a photo. After that the score clock stops until the reply and you skip the draw. Draw from your physical deck. Use your team chat for curse instructions and proofs.
+- **Doubt an answer?** Some cards let hiders mislead you. In **Plan** or **History**, seekers can clear **Use on my map** beside an answer. The zones it ruled out come back on that phone only. Check the box to use the answer again. This choice stays private on your phone.
+- **Move or shrink the zone.** See [cards that change the zone](#cards-that-change-the-zone).
 - **Rest.** During seeking, anyone can tap **Pause for a rest** on **Play**. Both clocks stop, and nobody can ask or answer. Stay where you are, then tap **Resume the round**. The app doesn't pause the hiding countdown.
 - **Score.** Tap **Add a bonus or penalty** under the round's score. Enter minutes or a percentage and say what it's for. Both teams see it, so keep cards still in your hand private. Made a mistake? Tap **Undo** and add the right one. You can fix a past round in **History**, except during hiding. **Best single run** in **History** compares each team's longest final time.
 - **Finish.** Once seekers enter the zone off transit, the hiders stay put. When seekers spot them and get within five feet, either team can tap **Found** and confirm. The server timestamps the catch. **Swap roles** keeps both links, previous results and the star. The usual next start is where the hiders were caught. Both teams may agree to return to the star instead. The new hiders can pick any planned day.
@@ -172,6 +174,22 @@ Open **Other outcomes and cards** on the answer form when needed. Use Veto, Gild
 - **Randomize** picks a different unused question from the same family. In **Plan**, tap **Load replacement**, fill in the details and review before sending. The original earns no draw and keeps its previous cost.
 
 Check **History** to settle earlier draws. For a photo you legitimately cannot take, use **We can’t answer this**. Check a disputed inability against your printed sheet.
+
+### Cards that change the zone
+
+Hiders open **Cards that change your zone** on **Play** during seeking. You handle the physical hand, casting costs and proof of position. Follow the text on your card.
+
+**Move**
+
+1. Before the endgame, answer any waiting question. Enter the minutes printed on your [Move card](https://jqchong.github.io/jet-lag/docs/hiding/the_hider_deck/powerups) and confirm **Play Move**. You can't undo this.
+2. Discard your hand and tell the seekers which stop you left. The app never shows it to them. Seekers stay where they are and can't ask questions.
+3. Travel to a different listed stop. When you're there and the time on your card is up, tap **I'm here**. The score stays paused until the timer ends and you lock.
+
+Every stop is possible again after a move. Earlier questions stay in **History** but no longer change the map, and saved trials clear. In Denver we reset the zone to full size. If your deck carries Tiny Home forward, reapply the radius before the next question.
+
+**Tiny Home**
+
+Enter the radius from your card under **Zone radius** and tap **Change zone**. Half of 0.25 mi is 0.125 mi. The [expansion rules](https://rules.jetlagthegame.com/expansion/) require you to be within half the original radius of your stop already. Seekers see the new size, but not your stop. Earlier answers keep the size they had, so the map won't rule out your stop by mistake. If you typed the wrong size, enter the right one. You can go back up to the full size.
 
 ### Change the days
 

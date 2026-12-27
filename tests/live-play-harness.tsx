@@ -103,6 +103,7 @@ class Game {
             rules: {
                 size: this.board.setup.size,
                 hidingMinutes: this.board.setup.hidingMinutes,
+                radiusMiles: this.board.setup.radiusMiles,
                 eligibleStopIds: new Set(
                     this.board.stops.map((stop) => stop.id),
                 ),
