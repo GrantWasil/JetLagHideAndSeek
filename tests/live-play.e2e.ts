@@ -734,6 +734,7 @@ test("seekers end the round with a catch time, then swap roles", async ({
     await advance(page, HIDING_MS + 5 * 60_000);
     await expect(page.getByRole("timer")).toContainText(/Seeking for\s*5:0\d/);
 
+    await expect(page.locator(".play-found")).toContainText("within 5 feet");
     await page.getByRole("button", { name: "Found" }).click();
     await expect(page.getByRole("dialog")).toContainText(
         "This ends round 1 for both teams.",

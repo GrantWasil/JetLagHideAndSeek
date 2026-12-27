@@ -74,8 +74,8 @@ function FoundButton({ actions }: { actions: PlayActions }) {
     return (
         <div className="play-found">
             <p className="play-muted small">
-                Either team taps Found when the seekers reach the hiders. It
-                ends the round for everyone.
+                Once seekers spot the hiders and get within 5 feet, either team
+                can tap Found to end the round.
             </p>
             <Action
                 tone="secondary"

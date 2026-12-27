@@ -247,7 +247,7 @@ export function RulesPage({ board }: { board: Board }) {
                         <li>
                             A question can have nothing on the map to match or
                             measure. It’s still allowed. It rules nothing out,
-                            and the hiders still draw.
+                            and the hiders still draw if they answer on time.
                         </li>
                         <li>
                             A veto earns no draw. Asking the same question again
@@ -271,7 +271,7 @@ export function RulesPage({ board }: { board: Board }) {
                         </li>
                         <li>
                             If staying put makes a question impossible, the
-                            hiders say so and still draw.
+                            hiders say so within the time limit and still draw.
                         </li>
                         <li>
                             It’s a catch when the seekers spot the hiders and

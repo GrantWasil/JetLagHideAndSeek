@@ -119,7 +119,12 @@ function Exchange({
 function Move({ move, team }: { move: MoveRecord; team: TeamId }) {
     return (
         <li className="play-move">
-            <strong>{teamName(team)} moved to a new stop</strong>
+            <strong>
+                {teamName(team)}{" "}
+                {move.endedAt === undefined
+                    ? "is moving"
+                    : "moved to a new stop"}
+            </strong>
             <span className="play-muted small num">
                 {clockTime(move.startedAt)} –{" "}
                 {move.endedAt === undefined ? "now" : clockTime(move.endedAt)}

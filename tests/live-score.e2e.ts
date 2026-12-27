@@ -108,3 +108,42 @@ test("a bonus is added, undone and corrected, then the best run is shown", async
     await expect(standings).toContainText("No run yet");
     await page.screenshot({ path: info.outputPath("history.png") });
 });
+
+test("a catch closes a waiting question and a penalty corrects the previous round for both teams", async ({
+    page,
+}) => {
+    await openSeeking(page, "b");
+    await advance(page, 12);
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            kind: "manual",
+            catalogId: "measure-coast",
+            text: "Closer to the coast?",
+        },
+    });
+    await advance(page, 9);
+    await act(page, "a", { type: "finish" });
+    await act(page, "b", { type: "swap" });
+    await page.getByRole("tab", { name: "History" }).click();
+    await page.getByText(/Round 1 · Team A hid/).click();
+    await expect(page.locator(".play-exchange")).toContainText(
+        "Round ended before an answer. No draw.",
+    );
+    const panel = page.locator(".play-score[data-round='1']");
+    await panel.getByText("Add a bonus or penalty").click();
+    await panel.getByText("Penalty", { exact: true }).click();
+    await panel.getByLabel("Amount").fill("2");
+    await panel.getByLabel("Reason").fill("Agreed correction");
+    await panel.getByRole("button", { name: "Add to score" }).click();
+    await confirm(page, "Add −2 min to round 1?", "Add to score");
+    await expect(page.locator(".play-score[data-standings]")).toContainText(
+        /Team A\s*Round 1\s*15:0\d/,
+    );
+    const other = await page.evaluate(() => window.livePlay?.view("a"));
+    expect(other?.history[0].adjustments?.[0]).toMatchObject({
+        team: "b",
+        amount: { unit: "minutes", value: -2 },
+        reason: "Agreed correction",
+    });
+});
