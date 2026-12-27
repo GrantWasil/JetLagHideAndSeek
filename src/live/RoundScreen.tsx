@@ -67,6 +67,12 @@ import {
     type ReplyDraft,
 } from "@/live/play/reply";
 import { ReplyPhoto } from "@/live/play/ReplyPhoto";
+import {
+    RoundStatus,
+    type ScoreControls,
+    ScorePanel,
+    Standings,
+} from "@/live/play/Score";
 import { SeekersDay, StartDay } from "@/live/play/StartDay";
 import {
     formatCount,
@@ -88,6 +94,7 @@ import {
     MAX_QUESTIONS_PER_ROUND,
     type Question,
 } from "@/live/protocol";
+import { isPaused, scoredRound, scoreOf } from "@/live/scoring";
 import type { CommandBody, Review, RoundScreenProps } from "@/live/screen";
 import { StopCard } from "@/live/StopCard";
 import type { TransitStop } from "@/live/transit";
@@ -458,11 +465,13 @@ function Round({
           ? "You can send questions once seeking starts."
           : view.phase === "finished"
             ? "This round is over."
-            : pending
-              ? `Wait for ${hiders} to answer question ${pending.seq}.`
-              : view.exchanges.length >= MAX_QUESTIONS_PER_ROUND
-                ? "You've asked the most questions allowed this round."
-                : blocked;
+            : isPaused(view.pauses)
+              ? "The round is paused. Resume it before you ask."
+              : pending
+                ? `Wait for ${hiders} to answer question ${pending.seq}.`
+                : view.exchanges.length >= MAX_QUESTIONS_PER_ROUND
+                  ? "You've asked the most questions allowed this round."
+                  : blocked;
 
     async function ask(sent: Question) {
         const { text, hint } = describe(sent, atlas);
@@ -513,11 +522,13 @@ function Round({
               photo.photo !== null,
           )
         : "No question is waiting.";
-    const answerProblem = photo.working
-        ? "Wait for the photo to finish."
-        : typeof built === "string"
-          ? built
-          : null;
+    const answerProblem = isPaused(view.pauses)
+        ? "The round is paused. Resume it before you answer."
+        : photo.working
+          ? "Wait for the photo to finish."
+          : typeof built === "string"
+            ? built
+            : null;
 
     async function sendAnswer() {
         if (!pending || typeof built === "string") return;
@@ -590,7 +601,7 @@ function Round({
                     title: hider
                         ? `Has ${seekers} found you?`
                         : `Found ${hiders}?`,
-                    detail: `This ends round ${view.roundNumber} for both teams. Seeking time so far: ${elapsed(nowRef.current - (view.seekingStartedAt ?? nowRef.current))}.`,
+                    detail: `This ends round ${view.roundNumber} for both teams. Seeking time so far: ${elapsed(current ? scoreOf(current, nowRef.current).active : 0)}.`,
                     confirm: "Found",
                 },
                 { own: { kind: "found" } },
@@ -612,6 +623,9 @@ function Round({
             setPanelPreference(undefined);
         },
     };
+
+    const current = scoredRound(view);
+    const scoreControls: ScoreControls = { blocked, running, onRun: run };
 
     const openNotice = (notice: RoundNotice) => {
         setLatest(null);
@@ -876,6 +890,25 @@ function Round({
                                 }
                                 answerProblem={answerProblem}
                                 actions={actions}
+                                status={
+                                    <RoundStatus
+                                        {...scoreControls}
+                                        pending={pending}
+                                        view={view}
+                                        now={now}
+                                        hiders={hiders}
+                                    />
+                                }
+                                score={
+                                    current && (
+                                        <ScorePanel
+                                            {...scoreControls}
+                                            round={current}
+                                            roundNumber={view.roundNumber}
+                                            now={now}
+                                        />
+                                    )
+                                }
                                 lobbyDay={lobbyDay}
                                 hidePicker={
                                     <HidePicker
@@ -969,6 +1002,20 @@ function Round({
                                 loadPhoto={loadPhoto}
                                 shown={shown}
                                 onShow={setShown}
+                                standings={<Standings view={view} />}
+                                scoreFor={(round) => (
+                                    <ScorePanel
+                                        {...scoreControls}
+                                        blocked={
+                                            view.phase === "hiding"
+                                                ? "Change past scores once seeking starts."
+                                                : blocked
+                                        }
+                                        round={round}
+                                        roundNumber={round.roundNumber}
+                                        now={now}
+                                    />
+                                )}
                             />
                         ) : (
                             <BoardTab

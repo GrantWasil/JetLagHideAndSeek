@@ -1,4 +1,13 @@
 import type { TeamView } from "@/live/protocol";
+import {
+    isLate,
+    isPaused,
+    scoredRound,
+    scoreOf,
+    stoppages,
+} from "@/live/scoring";
+
+import { pendingExchange } from "./teams";
 
 const SECOND = 1000;
 
@@ -46,20 +55,33 @@ export function roundClock(
                   }
                 : { label: "Hiding time is up", value: "0:00", late: true };
         }
-        case "seeking":
+        case "seeking": {
+            const round = scoredRound(view);
+            const pending = pendingExchange(view);
+            const paused = isPaused(view.pauses);
+            const overdue =
+                pending !== undefined && isLate(pending, now, stoppages(view));
             return {
-                label: "Seeking for",
-                value: elapsed(now - (view.seekingStartedAt ?? now)),
+                label: paused
+                    ? "Paused"
+                    : overdue
+                      ? "Answer overdue"
+                      : "Seeking for",
+                value: elapsed(round ? scoreOf(round, now).active : 0),
+                late: paused || overdue,
+            };
+        }
+        case "finished": {
+            const round = scoredRound(view);
+            const { raw, final } = round
+                ? scoreOf(round, now)
+                : { raw: 0, final: 0 };
+            return {
+                label: final === raw ? "Found after" : "Final time",
+                value: elapsed(final),
                 late: false,
             };
-        case "finished":
-            return {
-                label: "Found after",
-                value: elapsed(
-                    (view.finishedAt ?? now) - (view.seekingStartedAt ?? now),
-                ),
-                late: false,
-            };
+        }
     }
 }
 

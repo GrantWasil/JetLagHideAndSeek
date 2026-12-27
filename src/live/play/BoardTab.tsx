@@ -163,6 +163,15 @@ export function BoardTab({
                         Either team taps Found when the seekers reach the
                         hiders. The time runs from the start of seeking.
                     </li>
+                    <li>
+                        Answers are due in 5 minutes, or 10 when the question
+                        asks for a photo. The score clock waits while an answer
+                        is overdue, and the hiders skip the draw.
+                    </li>
+                    <li>
+                        Either team can pause for a rest, and add or undo
+                        bonuses and penalties under the round’s score.
+                    </li>
                     <li>Handle curses by text.</li>
                 </ul>
             </section>
