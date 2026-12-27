@@ -40,7 +40,9 @@ The server checks response cards against the reply deadline, including time adde
 
 A Move starts only after any outstanding question or Randomize replacement has been answered. The hiders enter the printed minutes and tell the seekers the old stop themselves. The server removes the lock. Only the hiders see the stop they left, and only until they lock a different one. Each public entry in `moves` has a start time, deadline, last question number and eventually an end time.
 
-An early lock stays private. Seeking resumes at the later of the deadline and the new lock. Phones request an update at the deadline, and the Worker schedules an alarm to alert the seekers or remind hiders who still need to lock. If the alarm runs late, a read or command at the deadline sees the same resumed round. The phase stays `seeking` and `seekingStartedAt` keeps its first value. The score subtracts the entire move once. Questions, new rests, score edits, catches and zone changes wait until the move ends.
+An early lock stays private. Seeking resumes at the later of the deadline and the new lock. Phones request an update at the deadline. The first authenticated check or scheduled alarm to reach it records the end of the move and alerts the seekers if the hiders locked early. If the hiders still need to lock, only they get a reminder. The Worker saves that reminder privately so a later alarm or a restart won't repeat it. A late lock alerts the seekers when it arrives.
+
+The phase stays `seeking` and `seekingStartedAt` keeps its first value. The score subtracts the entire move once. Questions, new rests, score edits, catches and zone changes wait until the move ends.
 
 Tiny Home shrinks the zone. Both teams see `zoneSizes`, which gives each radius and the last question asked before it. A phone tests every answer against the radius from when its question was asked. Using the smaller radius for an earlier answer could rule out the real stop. Entering a larger radius takes back the smaller ones, up to the game's own radius. A move also returns the zone to that radius. That is the safe choice if the teams disagree about whether the card carries over.
 

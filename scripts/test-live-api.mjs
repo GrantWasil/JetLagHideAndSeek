@@ -1109,7 +1109,12 @@ const sender =
         gameRoutes(call, gameId).send(tokens[team], { command: body });
 
 async function openCardGames(call) {
-    const games = { cards: newGame(), early: newGame(), late: newGame() };
+    const games = {
+        cards: newGame(),
+        early: newGame(),
+        late: newGame(),
+        reminder: newGame(),
+    };
     const act = sender(call);
     for (const game of Object.values(games)) {
         const created = await call("POST", "/api/games", { body: game });
@@ -1138,7 +1143,7 @@ async function cardSnapshot(call, game, team, query = "") {
     return snapshotOf(result);
 }
 
-async function playCards(call, { cards, early, late }) {
+async function playCards(call, { cards, early, late, reminder }) {
     const act = sender(call);
     await check(
         "photo exceptions must fit the question and cannot carry an attachment",
@@ -1256,14 +1261,16 @@ async function playCards(call, { cards, early, late }) {
                 await act(early, "a", command("pause", locked.view.revision)),
                 409,
             );
-            const lateHider = await cardSnapshot(call, late, "a");
-            snapshotOf(
-                await act(
-                    late,
-                    "a",
-                    command("move", lateHider.view.revision, { minutes: 1 }),
-                ),
-            );
+            for (const game of [late, reminder]) {
+                const { view } = await cardSnapshot(call, game, "a");
+                snapshotOf(
+                    await act(
+                        game,
+                        "a",
+                        command("move", view.revision, { minutes: 1 }),
+                    ),
+                );
+            }
         },
     );
 }
@@ -1287,7 +1294,9 @@ function ageCardGames(games) {
             database
                 .prepare("UPDATE game SET state = ?")
                 .run(JSON.stringify(state));
-            if (state.round.moves) setAlarm(Date.now() - 1000);
+            // Leave one alarm in the future so only a poll can send the reminder.
+            if (game === games.reminder) setAlarm(Date.now() + 10 * 60_000);
+            else if (state.round.moves) setAlarm(Date.now() - 1000);
         });
     }
 }
@@ -2457,7 +2466,22 @@ try {
     await reopenListedGames(call, listed);
     await reopenDatedGames(call, planned);
     await reopenCardGames(call, cards);
-    await worker.stop();
+    await check(
+        "a poll before a delayed Move alarm saves the reminder privately without ending the move",
+        async () => {
+            const { view } = await cardSnapshot(call, cards.reminder, "b");
+            assert.ok(view.serverNow >= view.moves[0].deadline);
+            assert.equal(view.moves[0].endedAt, undefined);
+            await worker.stop();
+            editGame(cards.reminder, (db) => {
+                const { state } = db.prepare("SELECT state FROM game").get();
+                const { round, publicRevision } = JSON.parse(state);
+                assert.equal(round.moveReminderSent, true);
+                assert.equal(round.moves[0].endedAt, undefined);
+                assert.equal(publicRevision, view.revision);
+            });
+        },
+    );
     await checkClosedDirectory(listed);
     console.log(`all ${passed} checks passed`);
 } catch (error) {

@@ -175,6 +175,12 @@ function seekingNoticeDue(
     );
 }
 
+function moveNoticeDue({ round }: GameState, now: number): boolean {
+    if (round.stage !== "active" || round.moveReminderSent) return false;
+    const move = openMove(round);
+    return !!move && now >= move.deadline;
+}
+
 function deadlineAhead(
     { round, roundNumber }: GameState,
     noticedRound: number,
@@ -285,6 +291,11 @@ export class Game extends DurableObject<Env> {
         if (!access.ok) return access;
         const { team, state } = access.value;
         const now = Date.now();
+        // A poll can beat the alarm, even when the seeker's view is unchanged.
+        // Run the same storage-backed check before returning an unchanged poll.
+        if (moveNoticeDue(state, now)) {
+            this.ctx.waitUntil(this.#runDue(push, now));
+        }
         if (
             poll &&
             poll.since === visibleRevision(resumeMove(state, now), team) &&
@@ -519,22 +530,15 @@ export class Game extends DurableObject<Env> {
         if (!game) return Promise.resolve();
         const state = this.#resumeMove(parseState(game), now, push);
         const { round } = state;
-        if (
-            round.stage === "active" &&
-            !round.lock &&
-            !round.moveReminderSent
-        ) {
-            const move = openMove(round);
-            if (move && now >= move.deadline) {
-                this.#sql.exec(
-                    "UPDATE game SET state = ?",
-                    JSON.stringify({
-                        ...state,
-                        round: { ...round, moveReminderSent: true },
-                    }),
-                );
-                this.#notify(push, state.hidingTeam, "move-due");
-            }
+        if (moveNoticeDue(state, now)) {
+            this.#sql.exec(
+                "UPDATE game SET state = ?",
+                JSON.stringify({
+                    ...state,
+                    round: { ...round, moveReminderSent: true },
+                }),
+            );
+            this.#notify(push, state.hidingTeam, "move-due");
         }
         let noticed = game.noticed_round;
         if (seekingNoticeDue(state, noticed, now)) {
