@@ -1068,7 +1068,7 @@ function editStorage(className, name, run) {
         "state/v3/do",
         `denver-hide-seek-test-${className}`,
     );
-    const open = (file) => new DatabaseSync(join(dir, file));
+    const open = (file) => new DatabaseSync(join(dir, file), { timeout: 5000 });
     const alarms = open("metadata.sqlite");
     try {
         const { actor_id } = alarms

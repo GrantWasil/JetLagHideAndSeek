@@ -1,7 +1,7 @@
 import type { Analysis } from "@/live/analysis";
 import type { Board } from "@/live/board";
 import { type LandmarkCategory, MAX_TENTACLE_CHOICES } from "@/live/protocol";
-import type { CatalogEntry, DraftFill,MapFill } from "@/live/questionBook";
+import type { CatalogEntry, DraftFill, MapFill } from "@/live/questionBook";
 
 import { type Draft, type DraftEnv, fillDraft, toQuestion } from "./draft";
 import type { DataStatus } from "./hooks";

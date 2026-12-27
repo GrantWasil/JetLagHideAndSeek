@@ -30,7 +30,7 @@ import {
     type RoundRules,
     visibleRevision,
 } from "@/live/round";
-import { scoredRound,scoreOf } from "@/live/scoring";
+import { scoredRound, scoreOf } from "@/live/scoring";
 import { parseCatalog } from "@/live/transit";
 
 const catalog = parseCatalog(
