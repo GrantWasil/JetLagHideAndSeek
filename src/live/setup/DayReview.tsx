@@ -451,9 +451,10 @@ export function DayReview({
                                                 className="live-message"
                                                 data-tone="warning"
                                             >
-                                                The RTD schedule changed. Check
-                                                this new list before replacing
-                                                your saved stops.
+                                                The RTD schedule changed. This
+                                                new list may undo your edits.
+                                                Check stops you added or removed
+                                                before saving.
                                             </p>
                                         )}
                                         {start || (board && renderService) ? (

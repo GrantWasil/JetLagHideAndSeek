@@ -10,7 +10,7 @@ Under the Denver house rule, hiders must reach a listed stop before hiding time 
 
 Each planned date has its own hours, service and list. The planner searches each date separately, and someone reviews the result before it is saved. The [plan model](../../src/live/plan.ts) receives the reviewed stops by ID and checks each one against that date's schedule, border, lines and exclusions. It rejects the whole list if one stop isn't eligible. A game without suggestions uses every eligible stop on each date.
 
-When only the hours change on a spaced day, the editor opens the saved board by its versioned key. It keeps the reviewed stops, including hand edits, if the date and schedule still match. A failed read offers a retry. Changing the date or refreshing an outdated schedule requires a fresh list.
+When only the hours change on a spaced day, the editor opens the saved board by its versioned key. It keeps the reviewed stops, including hand edits, if the date and schedule still match. The host can change the date while the board loads. Reviewing the original date waits for the saved stops, with a retry if needed. A different date or RTD schedule version requires a fresh list.
 
 Hiders can start a round on any planned date. At the start, the Worker checks that the approved stops still qualify. It never runs the suggestion algorithm on behalf of the players. If the schedule changes, either team can review a fresh list in **Game** and save the date again. The round keeps its original list until the teams swap roles, even if someone edits the dates during play.
 

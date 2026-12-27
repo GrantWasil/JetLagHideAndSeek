@@ -207,7 +207,7 @@ Either team can add, change or remove a day at any point in the game.
 2. Tap **Add a day**, the pencil to change a day or the trash can to remove one.
 3. For a new or changed day, tap **Review stops**. Check the stops and tap **Review change**, then confirm.
 
-With **Spaced Rail + Bus**, changing just the hours keeps your approved stops, including hand edits. A different date or an updated RTD schedule gives you a new list to review. Both teams keep the old list until you confirm.
+With **Spaced Rail + Bus**, changing just the hours keeps your approved stops, including hand edits. A different date or an updated RTD schedule gives you a new list to review. Check stops you added or removed, even if the same routes still run. Both teams keep the old list until you confirm.
 
 A round that has started keeps its day, hours and stops. Your change applies from the next round. Before a round starts, hiders can pick the new day right away. Keep at least one day.
 

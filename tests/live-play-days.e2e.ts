@@ -614,6 +614,27 @@ test("changing only the hours keeps the exact approved spaced stops", async ({
     expect(times).toEqual([]);
 });
 
+test("a slow saved list blocks replacing that date but allows picking a new one", async ({
+    page,
+}) => {
+    await open(page, { suggest: "spaced" });
+    await tab(page, "Game");
+    await page.evaluate(() => window.livePlay?.delayBoards?.(20_000));
+    await button(page, "Change Sun, Jan 3").click();
+    const form = page.getByRole("dialog", { name: "Change Sun, Jan 3" });
+    const date = form.getByLabel("Game date");
+    await expect(date).toHaveValue("2027-01-03");
+    await expect(form.getByRole("status")).toContainText("Loading saved stops");
+    await expect(button(page, "Review stops")).toBeDisabled();
+    await date.fill("2027-01-04");
+    await button(page, "Review stops").click();
+    await expect(review(page)).toContainText("40 stops");
+    await button(page, "Back").click();
+    await date.fill("2027-01-03");
+    await expect(button(page, "Review stops")).toBeDisabled();
+    expect(await sent(page)).toEqual([]);
+});
+
 test("a failed read lets the host retry their saved list or move to a new date", async ({
     page,
 }) => {
@@ -653,6 +674,7 @@ test("a changed RTD schedule explains why the host sees fresh spaced stops", asy
     await button(page, "Review stops").click();
     await expect(review(page)).toContainText("40 stops");
     await expect(review(page)).toContainText("The RTD schedule changed");
+    await expect(review(page)).toContainText("stops you added or removed");
     await button(page, "Review change").click();
     await cancel(page);
     await expect(review(page)).toContainText("The RTD schedule changed");
