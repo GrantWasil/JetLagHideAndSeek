@@ -12,6 +12,7 @@ import {
     MAX_PLAY_DAYS,
 } from "./plan";
 import {
+    type Adjustment,
     answerFits,
     type Command,
     exchangeRecordSchema,
@@ -19,13 +20,18 @@ import {
     finishedRoundSchema,
     lockRecordSchema,
     MAX_QUESTIONS_PER_ROUND,
+    MAX_SCORE_ENTRIES,
+    type Pause,
     type Phase,
     type Role,
+    scoreShape,
     type TeamId,
     teamIdSchema,
     type TeamView,
     timestampSchema,
+    usesResponseCard,
 } from "./protocol";
+import { isLate, isPaused, stoppages } from "./scoring";
 
 const exchanges = z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND);
 
@@ -38,6 +44,7 @@ const roundSchema = z.discriminatedUnion("stage", [
             deadline: timestampSchema,
             lock: lockRecordSchema.optional(),
             exchanges,
+            ...scoreShape,
         })
         .strict(),
     z
@@ -47,6 +54,7 @@ const roundSchema = z.discriminatedUnion("stage", [
             deadline: timestampSchema,
             lock: lockRecordSchema,
             exchanges,
+            ...scoreShape,
             finishedAt: timestampSchema,
         })
         .strict(),
@@ -89,6 +97,11 @@ export type Rejection =
     | "question-limit"
     | "not-pending-question"
     | "incompatible-answer"
+    | "paused"
+    | "not-paused"
+    | "score-limit"
+    | "unknown-round"
+    | "unknown-adjustment"
     | "no-plan"
     | "stale-plan"
     | "stale-schedule"
@@ -132,6 +145,10 @@ export function createGame(): GameState {
 
 export function roleOf(state: GameState, team: TeamId): Role {
     return team === state.hidingTeam ? "hider" : "seeker";
+}
+
+function otherTeam({ hidingTeam }: GameState): TeamId {
+    return hidingTeam === "a" ? "b" : "a";
 }
 
 export function visibleRevision(state: GameState, team: TeamId): number {
@@ -231,6 +248,44 @@ function planForStart(
         : "stale-plan";
 }
 
+function endPause(pauses: readonly Pause[], now: number): Pause[] {
+    return pauses.map((pause) =>
+        pause.endedAt === undefined ? { ...pause, endedAt: now } : pause,
+    );
+}
+
+function scoreFields({
+    pauses,
+    adjustments,
+}: Pick<FinishedRound, "pauses" | "adjustments">) {
+    return {
+        ...(pauses && { pauses }),
+        ...(adjustments && { adjustments }),
+    };
+}
+
+type ScoreEdit = Extract<Command, { type: "adjust" | "revoke-adjustment" }>;
+
+function editAdjustments(
+    entries: readonly Adjustment[] = [],
+    command: ScoreEdit,
+    team: TeamId,
+    now: number,
+): Adjustment[] | Rejection {
+    const signed = { team, at: now, ...(command.by && { by: command.by }) };
+    if (command.type === "adjust") {
+        if (entries.length >= MAX_SCORE_ENTRIES) return "score-limit";
+        const { amount, reason } = command;
+        const seq = entries.length + 1;
+        return [...entries, { ...signed, seq, amount, reason }];
+    }
+    const entry = entries.find(({ seq }) => seq === command.seq);
+    if (!entry || entry.revoked) return "unknown-adjustment";
+    return entries.map((item) =>
+        item === entry ? { ...item, revoked: signed } : item,
+    );
+}
+
 type Change = {
     next: Pick<GameState, "roundNumber" | "hidingTeam" | "round" | "history">;
     plan?: GamePlan;
@@ -309,6 +364,7 @@ function transition(
             }
             const last = round.exchanges.at(-1);
             if (last && !last.reply) return "question-pending";
+            if (isPaused(round.pauses)) return "paused";
             if (round.exchanges.length >= MAX_QUESTIONS_PER_ROUND) {
                 return "question-limit";
             }
@@ -352,9 +408,15 @@ function transition(
             ) {
                 return "not-pending-question";
             }
+            if (isPaused(round.pauses)) return "paused";
             if (!answerFits(pending.question, command.answer)) {
                 return "incompatible-answer";
             }
+            if (
+                usesResponseCard(command.answer) &&
+                isLate(pending, now, stoppages(round))
+            )
+                return "incompatible-answer";
             let replacementId: string | undefined;
             if (command.answer.type === "randomize") {
                 const pool = replacements(
@@ -405,7 +467,70 @@ function transition(
                         stage: "finished",
                         lock: round.lock,
                         finishedAt: now,
+                        ...(round.pauses && {
+                            pauses: endPause(round.pauses, now),
+                        }),
                     },
+                },
+                isPublic: true,
+            };
+        }
+        case "pause":
+        case "resume": {
+            if (phase !== "seeking" || round.stage !== "active") {
+                return "wrong-phase";
+            }
+            const { pauses = [] } = round;
+            const paused = isPaused(pauses);
+            if (command.type === "resume") {
+                if (!paused) return "not-paused";
+                return {
+                    next: {
+                        ...keep,
+                        round: { ...round, pauses: endPause(pauses, now) },
+                    },
+                    isPublic: true,
+                };
+            }
+            if (paused) return "paused";
+            if (pauses.length >= MAX_SCORE_ENTRIES) return "score-limit";
+            return {
+                next: {
+                    ...keep,
+                    round: {
+                        ...round,
+                        pauses: [...pauses, { startedAt: now }],
+                    },
+                },
+                isPublic: true,
+            };
+        }
+        case "adjust":
+        case "revoke-adjustment": {
+            if (phase === "hiding") return "wrong-phase";
+            const current = command.roundNumber === state.roundNumber;
+            if (current && round.stage === "lobby") return "wrong-phase";
+            const target = current
+                ? round
+                : state.history.find(
+                      (past) => past.roundNumber === command.roundNumber,
+                  );
+            if (!target || !("exchanges" in target)) return "unknown-round";
+            const team = role === "hider" ? state.hidingTeam : otherTeam(state);
+            const adjustments = editAdjustments(
+                target.adjustments,
+                command,
+                team,
+                now,
+            );
+            if (typeof adjustments === "string") return adjustments;
+            return {
+                next: {
+                    ...keep,
+                    round: target === round ? { ...round, adjustments } : round,
+                    history: state.history.map((past) =>
+                        past === target ? { ...past, adjustments } : past,
+                    ),
                 },
                 isPublic: true,
             };
@@ -420,11 +545,12 @@ function transition(
                 seekingStartedAt: Math.max(round.deadline, round.lock.lockedAt),
                 finishedAt: round.finishedAt,
                 exchanges: round.exchanges,
+                ...scoreFields(round),
             };
             return {
                 next: {
                     roundNumber: state.roundNumber + 1,
-                    hidingTeam: state.hidingTeam === "a" ? "b" : "a",
+                    hidingTeam: otherTeam(state),
                     round: { stage: "lobby" },
                     history: [...state.history, finished],
                 },
@@ -517,6 +643,7 @@ export function projectView(
                   startedAt: round.startedAt,
                   deadline: round.deadline,
                   exchanges: round.exchanges,
+                  ...scoreFields(round),
               }),
         ...(phase === "seeking" || phase === "finished"
             ? { seekingStartedAt: seekingAt }

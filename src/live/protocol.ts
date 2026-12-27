@@ -11,6 +11,9 @@ export const MAX_COMMAND_BYTES = 8192;
 export const MAX_QUESTION_MILES = 50;
 export const MAX_TENTACLE_CHOICES = 12;
 export const MAX_QUESTIONS_PER_ROUND = 100;
+export const MAX_SCORE_ENTRIES = 100;
+export const MAX_ADJUSTMENT_MINUTES = 600;
+export const MAX_ADJUSTMENT_PERCENT = 100;
 
 const CONTROL_CHARACTER = /\p{Cc}/u;
 const CONTROL_CHARACTER_EXCEPT_NEWLINE = /(?!\n)\p{Cc}/u;
@@ -258,6 +261,14 @@ export const answerSchema = z.discriminatedUnion("type", [
 
 export type Answer = z.infer<typeof answerSchema>;
 
+export function usesResponseCard(answer: Answer) {
+    return (
+        answer.type === "veto" ||
+        answer.type === "remove" ||
+        answer.type === "randomize"
+    );
+}
+
 export function answerFits(question: Question, answer: Answer): boolean {
     switch (answer.type) {
         case "null": {
@@ -286,6 +297,30 @@ export function answerFits(question: Question, answer: Answer): boolean {
             return answerCodes(question).includes(answer.code);
     }
 }
+
+export const amountSchema = z.discriminatedUnion("unit", [
+    z
+        .object({
+            unit: z.literal("minutes"),
+            value: z
+                .number()
+                .int()
+                .min(-MAX_ADJUSTMENT_MINUTES)
+                .max(MAX_ADJUSTMENT_MINUTES)
+                .refine((value) => value !== 0, {
+                    message: "Choose at least one minute",
+                }),
+        })
+        .strict(),
+    z
+        .object({
+            unit: z.literal("percent"),
+            value: z.number().int().min(1).max(MAX_ADJUSTMENT_PERCENT),
+        })
+        .strict(),
+]);
+
+const reasonSchema = label(80);
 
 const envelope = {
     id: z.string().uuid(),
@@ -326,6 +361,25 @@ export const commandSchema = z.discriminatedUnion("type", [
         .strict(),
     z.object({ ...envelope, type: z.literal("finish") }).strict(),
     z.object({ ...envelope, type: z.literal("swap") }).strict(),
+    z.object({ ...envelope, type: z.literal("pause") }).strict(),
+    z.object({ ...envelope, type: z.literal("resume") }).strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("adjust"),
+            roundNumber: count.min(1),
+            amount: amountSchema,
+            reason: reasonSchema,
+        })
+        .strict(),
+    z
+        .object({
+            ...envelope,
+            type: z.literal("revoke-adjustment"),
+            roundNumber: count.min(1),
+            seq: count.min(1),
+        })
+        .strict(),
     z
         .object({
             ...envelope,
@@ -379,6 +433,34 @@ export const exchangeRecordSchema = z
     })
     .strict();
 
+export const pauseSchema = z
+    .object({
+        startedAt: timestampSchema,
+        endedAt: timestampSchema.optional(),
+    })
+    .strict();
+
+const signature = {
+    team: teamIdSchema,
+    at: timestampSchema,
+    by: nicknameSchema.optional(),
+};
+
+export const adjustmentSchema = z
+    .object({
+        ...signature,
+        seq: count.min(1),
+        amount: amountSchema,
+        reason: reasonSchema,
+        revoked: z.object(signature).strict().optional(),
+    })
+    .strict();
+
+export const scoreShape = {
+    pauses: z.array(pauseSchema).max(MAX_SCORE_ENTRIES).optional(),
+    adjustments: z.array(adjustmentSchema).max(MAX_SCORE_ENTRIES).optional(),
+};
+
 export const finishedRoundSchema = z
     .object({
         roundNumber: count.min(1),
@@ -388,12 +470,16 @@ export const finishedRoundSchema = z
         seekingStartedAt: timestampSchema,
         finishedAt: timestampSchema,
         exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
+        ...scoreShape,
     })
     .strict();
 
 export type LockRecord = z.infer<typeof lockRecordSchema>;
 export type ReplyRecord = z.infer<typeof replyRecordSchema>;
 export type ExchangeRecord = z.infer<typeof exchangeRecordSchema>;
+export type Pause = z.infer<typeof pauseSchema>;
+export type Amount = z.infer<typeof amountSchema>;
+export type Adjustment = z.infer<typeof adjustmentSchema>;
 export type FinishedRound = z.infer<typeof finishedRoundSchema>;
 
 const viewShape = {
@@ -408,6 +494,7 @@ const viewShape = {
     seekingStartedAt: timestampSchema.optional(),
     finishedAt: timestampSchema.optional(),
     exchanges: z.array(exchangeRecordSchema).max(MAX_QUESTIONS_PER_ROUND),
+    ...scoreShape,
     history: z.array(finishedRoundSchema),
     publicName: publicNameSchema.optional(),
     plan: gamePlanSchema.optional(),

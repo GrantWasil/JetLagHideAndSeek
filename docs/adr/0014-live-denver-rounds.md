@@ -16,6 +16,16 @@ Team A hides first. Each team has a separate invite. Switching roles changes the
 
 The server uses its own clock. Seeking can begin when the hiding period ends and the hiders have locked a stop. An early lock advances the hiders' revision while the seekers' revision stays unchanged. A phone checks the phase as well as the revision because reaching the deadline can change the phase without another command. If a lock comes after the deadline, seeking starts at the lock instead. A catch closes the round, including any unanswered question.
 
+Phones derive every score from server timestamps with the functions in `src/live/scoring.ts`. The server stores the original events so teams can check the total.
+
+- **Raw time** runs from the start of seeking to the catch.
+- **Active time** leaves out rests and the overdue part of each answer. Where they overlap, the time comes out once. An answer is due in five minutes, or ten if the question asks for a photo. A rest also holds the reply window open.
+- **Final time** adds minutes and percentages to active time, and never goes below zero. Each percentage applies to active time alone, so percentages don't compound.
+
+Either team can start or end a rest while seeking. During a rest nobody can ask or answer, but a catch still ends the round and the rest. Either team can add a bonus or penalty, and undo one. An undone entry stays on the record with the team and time. These changes also work on past rounds, except while a team is hiding. A shared change at that point would show the seekers a gap in the revision left by an early lock.
+
+The `pauses` and `adjustments` fields are absent until someone uses them, so games without them keep their earlier format. A phone running an older version can't read a game that has them until it reloads.
+
 Every confirmed action carries a unique ID and the revision the player reviewed. If two teammates confirm at once, one change succeeds and the other sees the updated game. An explicit retry after a lost response uses the same ID and payload. It returns the current view for that team, including after a role swap. A client sends settings and reviewed stop IDs, and the server builds the board from its own copy of the schedule. No client can pick its own role or answer on behalf of the other team.
 
 ## Questions and draws

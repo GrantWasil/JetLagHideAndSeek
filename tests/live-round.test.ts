@@ -724,6 +724,30 @@ describe("catalog outcomes", () => {
     const asked = () => run(seeking(), "b", ask, DEADLINE);
     const resolve = (type: "veto" | "remove" | "randomize") =>
         run(asked(), "a", { ...inside, answer: { type } }, DEADLINE + 1000);
+    it.each(["veto", "remove", "randomize"] as const)(
+        "checks the %s deadline on the server and excludes rest time",
+        (type) => {
+            const card = { ...inside, answer: { type } };
+            const rest = run(
+                asked(),
+                "a",
+                { type: "pause" },
+                DEADLINE + MINUTE,
+            );
+            const resumed = run(
+                rest,
+                "b",
+                { type: "resume" },
+                DEADLINE + 4 * MINUTE,
+            );
+            const due = DEADLINE + 8 * MINUTE;
+            expect(reason(resumed, "a", card, due)).toBe("accepted");
+            expect(reason(resumed, "a", card, due + 1)).toBe(
+                "incompatible-answer",
+            );
+            expect(reason(resumed, "a", inside, due + 1)).toBe("accepted");
+        },
+    );
     it("charges the same catalog question again after veto, but honors removal for the round", () => {
         const vetoed = resolve("veto");
         const again = run(vetoed, "b", ask, DEADLINE + 2000);

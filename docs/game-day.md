@@ -140,7 +140,9 @@ Both teams can open **Game → Read the rules** before and during a round. **Off
 - **Hide.** Team A hides first. If you set a start, meet at the star. On **Play**, hiders check the **Play day** and tap **Start hiding**. They can pick any planned day, even outside its hours. At your final stop, check the name and direction, then confirm **I'm here**. Only your team sees the lock. Locking early preserves the full hiding period. Arrive by the deadline. A late tap delays seeking until the lock. If you missed the deadline, agree on a ruling.
 - **Plan.** Try answers privately. **Save trial** combines them. **Show confirmed map** hides them. Zones can straddle a dividing line and count toward both answers. After several trials, check overlapping zones carefully. If the hiders start on a different day from the one on your map, the map changes and your trials clear.
 - **Ask.** In **Plan**, [choose a question](#choose-a-question) and check the preview. A seeker confirms one question at a time.
-- **Answer.** Check or change a suggestion, add a note or attach a photo. Look for revealing signs and reflections. Confirm **Send answer**. Open the latest photo on **Play** and earlier ones in **History**. Draw from your physical deck. Use your team chat for curse instructions and proofs.
+- **Answer.** Check or change a suggestion, add a note or attach a photo. Look for revealing signs and reflections. Confirm **Send answer**. Open the latest photo on **Play** and earlier ones in **History**. You have five minutes to answer, or ten for a photo. After that the score clock stops until the reply and you skip the draw. Draw from your physical deck. Use your team chat for curse instructions and proofs.
+- **Rest.** During seeking, anyone can tap **Pause for a rest** on **Play**. Both clocks stop, and nobody can ask or answer. Stay where you are, then tap **Resume the round**. The app doesn't pause the hiding countdown.
+- **Score.** Tap **Add a bonus or penalty** under the round's score. Enter minutes or a percentage and say what it's for. Both teams see it, so keep cards still in your hand private. Made a mistake? Tap **Undo** and add the right one. You can fix a past round in **History**, except during hiding. **Best single run** in **History** compares each team's longest final time.
 - **Finish.** Once seekers enter the zone off transit, the hiders stay put. When seekers spot them and get within five feet, either team can tap **Found** and confirm. The server timestamps the catch. **Swap roles** keeps both links, previous results and the star. The usual next start is where the hiders were caught. Both teams may agree to return to the star instead. The new hiders can pick any planned day.
 
 ### Choose a question
@@ -163,7 +165,7 @@ Check the pins and wording before you tap **Send question**. If a one-mile Tenta
 
 Use the catalog for official questions. It keeps the same question identity when you change a pin or fill in an answer by hand. Check the draw and keep amounts in the review. A repeat in the same round gives the hiders another full sequence. For example, do the second Measuring question of the same type as two separate draws of three, keeping one from each. A different target type has its own cost. Direct custom questions stay outside this count and need an agreed cost.
 
-Open **Other outcomes and cards** on the answer form when needed.
+Open **Other outcomes and cards** on the answer form when needed. Use Veto, Gilded Inquiry or Randomize before the response window closes.
 
 - **Null answer** means there is no qualifying target for Matching or Measuring. Verify that on the agreed map. Missing data on one phone is inconclusive. An on-time null earns the normal draw and leaves all zones in play.
 - **Veto** gives no draw. Asking again counts as a repeat. **Gilded Inquiry** removes the question for this round.

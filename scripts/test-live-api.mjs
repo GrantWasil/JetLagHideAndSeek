@@ -889,6 +889,57 @@ async function firstRun(call) {
     );
 
     await check(
+        "both teams can review a rest and a replayed adjustment counts once",
+        async () => {
+            const before = snapshotOf(
+                await call("GET", at(), { token: seeker }),
+            ).view;
+            const paused = snapshotOf(
+                await send(seeker, {
+                    command: command("pause", before.revision),
+                }),
+            ).view;
+            assert.deepEqual(
+                snapshotOf(await call("GET", at(), { token: hider })).view
+                    .pauses,
+                paused.pauses,
+            );
+            assertError(
+                await send(seeker, {
+                    command: command("ask", paused.revision, {
+                        question: { kind: "manual", text: "Still resting?" },
+                    }),
+                }),
+                409,
+            );
+            const resumed = snapshotOf(
+                await send(hider, {
+                    command: command("resume", paused.revision),
+                }),
+            ).view;
+            assert.ok(resumed.pauses[0].endedAt >= resumed.pauses[0].startedAt);
+            const bonus = {
+                command: command("adjust", resumed.revision, {
+                    roundNumber: 1,
+                    reason: "Time Trap",
+                    amount: { unit: "minutes", value: 5 },
+                }),
+            };
+            const adjusted = snapshotOf(await send(hider, bonus)).view;
+            assert.equal(adjusted.adjustments.length, 1);
+            assert.deepEqual(
+                snapshotOf(await send(hider, bonus)).view.adjustments,
+                adjusted.adjustments,
+            );
+            assert.deepEqual(
+                snapshotOf(await call("GET", at(), { token: seeker })).view
+                    .adjustments,
+                adjusted.adjustments,
+            );
+        },
+    );
+
+    await check(
         "swap keeps both links, reverses roles and hides the old stop",
         async () => {
             const seekerView = snapshotOf(
@@ -910,6 +961,11 @@ async function firstRun(call) {
             assert.equal(swapped.view.phase, "lobby");
             assert.equal(swapped.view.history.length, 1);
             assert.equal(swapped.view.history[0].exchanges.length, 4);
+            assert.equal(
+                swapped.view.history[0].adjustments[0].amount.value,
+                5,
+            );
+            assert.equal(swapped.view.history[0].pauses.length, 1);
             assert.equal(
                 swapped.view.history[0].exchanges[2].reply.replacementId,
                 "thermometer-3",

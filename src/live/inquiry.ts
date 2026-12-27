@@ -12,6 +12,7 @@ import {
     entries,
     type Family,
 } from "./questionBook";
+import { isLate, type Pause } from "./scoring";
 
 const cost: Record<Family, { draw: number; keep: number }> = {
     matching: { draw: 3, keep: 1 },
@@ -156,11 +157,12 @@ export function drawText(
 export function rewardText(
     x: ExchangeRecord,
     exchanges: readonly ExchangeRecord[],
-    late: boolean,
+    pauses: readonly Pause[] = [],
 ) {
     const id = x.question.catalogId;
-    const answer = x.reply?.answer;
-    if (x.reply?.replacementId)
+    if (!x.reply) return undefined;
+    const { answer } = x.reply;
+    if (x.reply.replacementId)
         return `No draw. Next question is ${entries.get(x.reply.replacementId)?.label}.`;
     if (
         answer?.type === "randomize" ||
@@ -168,7 +170,7 @@ export function rewardText(
         answer?.type === "remove"
     )
         return "No draw.";
-    if (late) return "Late reply · no draw";
+    if (isLate(x, x.reply.answeredAt, pauses)) return "Late reply · no draw";
     if (!id) return undefined;
     const entry = entries.get(id);
     if (answer?.type === "unable" && entry?.family !== "photos")

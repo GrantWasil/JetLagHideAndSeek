@@ -104,6 +104,7 @@ export function PhotoField({
 
 export function AnswerForm({
     canReplace,
+    overdue,
     cost,
     exchange,
     atlas,
@@ -119,6 +120,7 @@ export function AnswerForm({
 }: {
     exchange: ExchangeRecord;
     canReplace: boolean;
+    overdue: boolean;
     cost?: string;
     atlas: Atlas;
     reply: ReplyDraft;
@@ -137,6 +139,7 @@ export function AnswerForm({
     const suggested = suggestedOutcome(suggestion);
     const pick = currentPick(reply, suggestion);
     const unable = pick?.type === "unable";
+    const allowNull = answerFits(question, { type: "null" });
     const special = pick && pick.type !== "outcome" && !unable;
     const choose = (next: Pick) => onReply({ pick: next, touched: true });
     const option = (id: string, label: string, value: Pick, hint?: string) => (
@@ -184,7 +187,7 @@ export function AnswerForm({
                     )}
                 </p>
             </div>
-            {cost && (
+            {cost && !overdue && (
                 <p className="play-muted small">On-time answer · {cost}</p>
             )}
             {manual ? null : (
@@ -287,48 +290,55 @@ export function AnswerForm({
                     {option("unable", "Unable to answer", { type: "unable" })}
                 </fieldset>
             )}
-            <details className="play-round" open={special || undefined}>
-                <summary>Other outcomes and cards</summary>
-                <fieldset className="play-answer">
-                    <legend className="sr-only">Other outcomes</legend>
-                    {answerFits(question, { type: "null" }) &&
-                        option(
-                            "null",
-                            "Null answer",
-                            { type: "null" },
-                            "No eligible target in play. Earn the usual draw.",
-                        )}
-                    {option(
-                        "veto",
-                        "Veto",
-                        { type: "veto" },
-                        "No draw. A repeat costs more.",
+            {(!overdue || allowNull || special) && (
+                <details className="play-round" open={special || undefined}>
+                    <summary>Other outcomes and cards</summary>
+                    <fieldset className="play-answer">
+                        <legend className="sr-only">Other outcomes</legend>
+                        {allowNull &&
+                            option(
+                                "null",
+                                "Null answer",
+                                { type: "null" },
+                                overdue
+                                    ? "No eligible target in play. Late replies earn no draw."
+                                    : "No eligible target in play. Earn the usual draw.",
+                            )}
+                        {!overdue &&
+                            option(
+                                "veto",
+                                "Veto",
+                                { type: "veto" },
+                                "No draw. A repeat costs more.",
+                            )}
+                        {!overdue &&
+                            question.catalogId &&
+                            option(
+                                "remove",
+                                "Gilded Inquiry",
+                                { type: "remove" },
+                                "Veto and remove for this round. No draw.",
+                            )}
+                        {!overdue &&
+                            canReplace &&
+                            option(
+                                "randomize",
+                                "Randomize",
+                                { type: "randomize" },
+                                "Replace with an unused question in this family. No draw.",
+                            )}
+                    </fieldset>
+                    {special && (
+                        <button
+                            type="button"
+                            className="play-link"
+                            onClick={() => onReply({ pick: null })}
+                        >
+                            Back to regular answer
+                        </button>
                     )}
-                    {question.catalogId &&
-                        option(
-                            "remove",
-                            "Gilded Inquiry",
-                            { type: "remove" },
-                            "Veto and remove for this round. No draw.",
-                        )}
-                    {canReplace &&
-                        option(
-                            "randomize",
-                            "Randomize",
-                            { type: "randomize" },
-                            "Replace with an unused question in this family. No draw.",
-                        )}
-                </fieldset>
-                {special && (
-                    <button
-                        type="button"
-                        className="play-link"
-                        onClick={() => onReply({ pick: null })}
-                    >
-                        Back to regular answer
-                    </button>
-                )}
-            </details>
+                </details>
+            )}
             {special && (
                 <p className="play-hint">
                     Only this outcome will be sent. The map stays unchanged.

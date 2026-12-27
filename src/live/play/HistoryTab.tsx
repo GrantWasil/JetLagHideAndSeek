@@ -1,7 +1,9 @@
 import { MapPin } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { rewardText } from "@/live/inquiry";
 import type { ExchangeRecord, FinishedRound, TeamId } from "@/live/protocol";
+import { type Pause, scoreOf, stoppages } from "@/live/scoring";
 
 import { clockTime, elapsed } from "./clock";
 import {
@@ -14,6 +16,13 @@ import {
 import { ReplyPhoto } from "./ReplyPhoto";
 import { teamName } from "./teams";
 
+function roundResult(round: FinishedRound): string {
+    const { raw, final } = scoreOf(round, round.finishedAt);
+    return final === raw
+        ? `found after ${elapsed(raw)}`
+        : `final time ${elapsed(final)}`;
+}
+
 export interface Shown {
     round: number;
     seq: number;
@@ -23,6 +32,7 @@ function Exchange({
     round,
     exchange,
     reward,
+    finished,
     hidingTeam,
     atlas,
     photoIds,
@@ -33,6 +43,7 @@ function Exchange({
     round: number;
     exchange: ExchangeRecord;
     reward?: string;
+    finished: boolean;
     hidingTeam: TeamId;
     atlas: Atlas;
     photoIds: ReadonlySet<string>;
@@ -62,7 +73,9 @@ function Exchange({
                 </p>
             ) : (
                 <p className="play-muted">
-                    Waiting for {teamName(hidingTeam)} to answer.
+                    {finished
+                        ? "Round ended before an answer. No draw."
+                        : `Waiting for ${teamName(hidingTeam)} to answer.`}
                 </p>
             )}
             {reward && <p className="play-hint">{reward}</p>}
@@ -102,6 +115,10 @@ export function HistoryTab({
     loadPhoto,
     shown,
     onShow,
+    standings,
+    scoreFor,
+    pauses,
+    finished,
 }: {
     roundNumber: number;
     hidingTeam: TeamId;
@@ -112,11 +129,16 @@ export function HistoryTab({
     loadPhoto: (id: string) => Promise<Blob>;
     shown: Shown | undefined;
     onShow: (shown: Shown) => void;
+    standings: ReactNode;
+    pauses: readonly Pause[];
+    finished: boolean;
+    scoreFor: (round: FinishedRound) => ReactNode;
 }) {
     const list = (
         round: number,
         team: TeamId,
         items: readonly ExchangeRecord[],
+        stopped: readonly Pause[],
     ) => (
         <ol className="play-exchanges" reversed>
             {[...items].reverse().map((exchange) => (
@@ -124,7 +146,8 @@ export function HistoryTab({
                     key={exchange.seq}
                     round={round}
                     exchange={exchange}
-                    reward={rewardText(exchange, items, false)}
+                    finished={finished || round < roundNumber}
+                    reward={rewardText(exchange, items, stopped)}
                     hidingTeam={team}
                     atlas={atlas}
                     photoIds={photoIds}
@@ -137,10 +160,11 @@ export function HistoryTab({
     );
     return (
         <div className="play-scroll">
+            {standings}
             <section className="play-section" aria-labelledby="history-now">
                 <h2 id="history-now">Round {roundNumber}</h2>
                 {exchanges.length > 0 ? (
-                    list(roundNumber, hidingTeam, exchanges)
+                    list(roundNumber, hidingTeam, exchanges, pauses)
                 ) : (
                     <p className="play-muted">No questions yet this round.</p>
                 )}
@@ -159,18 +183,16 @@ export function HistoryTab({
                                     {teamName(round.hidingTeam)} hid
                                 </span>
                                 <span className="num">
-                                    found after{" "}
-                                    {elapsed(
-                                        round.finishedAt -
-                                            round.seekingStartedAt,
-                                    )}
+                                    {roundResult(round)}
                                 </span>
                             </summary>
+                            {scoreFor(round)}
                             {round.exchanges.length > 0 ? (
                                 list(
                                     round.roundNumber,
                                     round.hidingTeam,
                                     round.exchanges,
+                                    stoppages(round),
                                 )
                             ) : (
                                 <p className="play-muted">

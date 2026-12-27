@@ -38,19 +38,29 @@ describe("physical card costs", () => {
             exchange(4, id, { type: "randomize" }),
             exchange(5, id, { type: "text", text: "Farther" }),
         ];
-        expect(exchanges.map((x) => rewardText(x, exchanges, false))).toEqual([
+        expect(exchanges.map((x) => rewardText(x, exchanges))).toEqual([
             "No draw.",
             "Draw 3, keep 1 · 2 separate draws",
             "Draw 3, keep 1",
             "No draw.",
             "Draw 3, keep 1 · 3 separate draws",
         ]);
-        expect(rewardText(exchanges[4], exchanges, true)).toMatch(/no draw/);
+        const late = {
+            ...exchanges[4],
+            reply: {
+                answer: { type: "text" as const, text: "Farther" },
+                answeredAt: 300051,
+            },
+        };
+        expect(rewardText(late, exchanges)).toMatch(/no draw/);
+        expect(
+            rewardText(late, exchanges, [{ startedAt: 100, endedAt: 160 }]),
+        ).toMatch(/3 separate draws/);
         expect(confirmedEvidence(exchanges)).toEqual([]);
     });
     it("keeps a legitimate inability to take a photo distinct from a veto", () => {
         const x = exchange(1, "photo-tree", { type: "unable" });
-        expect(rewardText(x, [x], false)).toBe("Draw 1, keep 1");
+        expect(rewardText(x, [x])).toBe("Draw 1, keep 1");
     });
     it("retains null-capable questions and excludes prior uses, removed entries and undefined divisions from replacements", () => {
         const prior = [

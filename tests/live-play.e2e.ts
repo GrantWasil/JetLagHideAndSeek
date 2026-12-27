@@ -1674,3 +1674,40 @@ for (const team of ["a", "b"] as const) {
         expect(await sent(page)).toEqual([]);
     });
 }
+
+test("an overdue null reply pauses the clock and earns no cards, even after a swap", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            kind: "manual",
+            catalogId: "measure-coast",
+            text: "Which team is nearer a coastline?",
+        },
+    });
+    await advance(page, 6 * 60_000);
+    const clock = page.locator(".play-top__time");
+    await expect(clock).toHaveText(/^5:/);
+    const frozen = await clock.innerText();
+    await advance(page, 2 * 60_000);
+    await expect(clock).toHaveText(frozen);
+    await page.getByText("Other outcomes and cards").click();
+    await expect(page.getByRole("radio", { name: /^Veto/ })).toHaveCount(0);
+    await page.getByRole("radio", { name: /^Null answer/ }).check();
+    await page.getByRole("button", { name: "Send answer" }).click();
+    await confirm(page, /Send your answer to question/, "Send answer");
+    await expect(page.getByText(/Late reply · no draw/).first()).toBeVisible();
+    await act(page, "b", { type: "finish" });
+    await act(page, "a", { type: "swap" });
+    await tab(page, "History");
+    await page.getByText(/Round 1 · Team A hid/).click();
+    await expect(page.locator(".play-exchange")).toContainText(
+        "Late reply · no draw",
+    );
+    await expect(page.locator(".play-exchange")).not.toContainText("Draw 3");
+});

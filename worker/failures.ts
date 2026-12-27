@@ -43,6 +43,26 @@ const REJECTIONS = {
         status: 409,
         error: "That answer does not fit the question.",
     },
+    paused: {
+        status: 409,
+        error: "The round is paused. Resume it first.",
+    },
+    "not-paused": {
+        status: 409,
+        error: "The round is not paused.",
+    },
+    "score-limit": {
+        status: 409,
+        error: "This round has reached its limit for pauses or score changes.",
+    },
+    "unknown-round": {
+        status: 409,
+        error: "That round is not in this game.",
+    },
+    "unknown-adjustment": {
+        status: 409,
+        error: "That score change is no longer active.",
+    },
     "no-plan": {
         status: 409,
         error: "This game does not have planned dates.",

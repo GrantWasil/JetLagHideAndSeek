@@ -406,6 +406,17 @@ export function RulesPage({ board }: { board: Board }) {
                             physical deck. Use History to review the draws.
                         </li>
                         <li>
+                            Either team can pause for a rest during seeking.
+                            Resume from the same positions. Overdue time and
+                            rests come out of the score once.
+                        </li>
+                        <li>
+                            Record earned time and penalties under the round
+                            score. Add bonuses in hand after the catch. Undo a
+                            mistake and enter its correction. History shows each
+                            team’s best single run.
+                        </li>
+                        <li>
                             Use your team chat for casting costs, proof and any
                             instructions on the card.
                         </li>
