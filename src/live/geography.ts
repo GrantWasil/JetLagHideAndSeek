@@ -408,7 +408,7 @@ export function matchArea(
 export type BorderLookup = (
     level: AreaLevel,
     point: GeoPoint,
-) => BorderDistance | undefined;
+) => BorderDistance | null | undefined;
 
 export function bordersInPlay(set: AreaSet, boundary: Boundary): BorderLookup {
     const [west, south, east, north] = set.coverage;
@@ -427,6 +427,7 @@ export function bordersInPlay(set: AreaSet, boundary: Boundary): BorderLookup {
                 .flat()
                 .flatMap((ring) => clipPath(ring, boundary).map(ringOf)),
         ));
+        if (covered && regions.length && !lines.length) return null;
         let nearest = Infinity;
         for (const line of lines) {
             if (metersToBox(line.box, frame) >= nearest) continue;

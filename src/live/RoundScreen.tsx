@@ -17,6 +17,7 @@ import {
 import type { Evidence } from "@/live/analysis";
 import type { BoardStop } from "@/live/board";
 import { GameMap, type LatLng, useMapFocus } from "@/live/GameMap";
+import { drawText, replacements } from "@/live/inquiry";
 import { type StopState, useInspection } from "@/live/inspection";
 import { AnswerForm } from "@/live/play/AnswerForm";
 import { BoardTab } from "@/live/play/BoardTab";
@@ -473,6 +474,9 @@ function Round({
                 detail: [
                     text,
                     hint,
+                    sent.catalogId
+                        ? drawText(sent.catalogId, view.exchanges) + "."
+                        : "Custom question. Agree on the cost before sending.",
                     `${hiders} must answer before you can ask another.`,
                 ]
                     .filter(Boolean)
@@ -903,6 +907,22 @@ function Round({
                                 answerForm={
                                     pending ? (
                                         <AnswerForm
+                                            canReplace={
+                                                replacements(
+                                                    view.exchanges,
+                                                    board.setup.size,
+                                                ).length > 0
+                                            }
+                                            cost={
+                                                pending.question.catalogId
+                                                    ? drawText(
+                                                          pending.question
+                                                              .catalogId,
+                                                          view.exchanges,
+                                                          pending.seq,
+                                                      )
+                                                    : undefined
+                                            }
                                             exchange={pending}
                                             atlas={atlas}
                                             reply={activeReply}
@@ -932,6 +952,7 @@ function Round({
                             />
                         ) : tab === "plan" ? (
                             <PlanTab
+                                exchanges={view.exchanges}
                                 plan={plan}
                                 dispatch={dispatchPlan}
                                 parsed={

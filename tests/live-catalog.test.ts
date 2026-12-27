@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { createAnalysis } from "@/live/analysis";
-import { type Board, createBoard, type Size, starterSetup } from "@/live/board";
+import { createBoard, type Size, starterSetup } from "@/live/board";
 import { parseAreas, parseLandmarks } from "@/live/geography";
+import { canAsk } from "@/live/inquiry";
 import {
     CATALOG,
     type CatalogContext,
@@ -70,7 +71,11 @@ const medium = game("medium");
 function pick(id: string, setup = medium) {
     const choice = prepare(entry(id), setup.context);
     if ("reason" in choice) throw new Error(choice.reason);
-    const plan = reducePlan(setup.plan, { type: "fill", fill: choice.fill });
+    const plan = reducePlan(setup.plan, {
+        type: "fill",
+        catalogId: id,
+        fill: choice.fill,
+    });
     return { plan, parsed: toQuestion(plan.draft, setup.context.env) };
 }
 
@@ -88,8 +93,8 @@ describe("Denver question catalog", () => {
     });
 
     it.each([
-        ["small", [16, 16, 10, 2, 0, 6]],
-        ["medium", [16, 16, 10, 3, 4, 14]],
+        ["small", [18, 20, 10, 2, 0, 6]],
+        ["medium", [18, 20, 10, 3, 4, 14]],
     ] as const)(
         "filters the %s starter board and prepares each available question",
         (size, counts) => {
@@ -124,6 +129,8 @@ describe("Denver question catalog", () => {
                     if (!parsed.ok)
                         throw new Error(item.id + " " + parsed.problem);
                     const q = parsed.question;
+                    expect(q.catalogId).toBe(item.id);
+                    expect(canAsk(q, [], size), item.id).toBe(true);
                     expect(context.analysis.available(q), item.id).toBe(
                         choice.fill.kind !== "manual",
                     );
@@ -206,28 +213,20 @@ describe("Denver question catalog", () => {
         },
     );
 
-    it("only offers the airport when the board includes DEN", () => {
-        const { context, board } = medium;
-        for (const id of ["match-airport", "measure-airport"]) {
-            expect(prepare(entry(id), context)).toMatchObject({
-                reason: expect.stringContaining("outside"),
-            });
-            const wider: Board = {
-                ...board,
-                setup: {
-                    ...board.setup,
-                    boundary: [
-                        [-105, 39],
-                        [-104, 39],
-                        [-104, 40],
-                        [-105, 40],
-                        [-105, 39],
-                    ],
-                },
-            };
-            expect(
-                prepare(entry(id), { ...context, board: wider }),
-            ).toMatchObject({ fill: { kind: "manual" } });
+    it("lets teams verify airports and report missing targets on either board", () => {
+        for (const { context } of [small, medium]) {
+            for (const id of [
+                "match-airport",
+                "measure-airport",
+                "measure-coast",
+                "measure-high-speed",
+                "measure-international",
+                "match-landmass",
+            ]) {
+                expect(prepare(entry(id), context)).toMatchObject({
+                    fill: { kind: "manual" },
+                });
+            }
         }
     });
 
@@ -245,7 +244,11 @@ describe("Denver question catalog", () => {
             });
             expect(toQuestion(edited.draft, medium.context.env)).toEqual({
                 ok: true,
-                question: { kind: "manual", text: "Are you on the E line?" },
+                question: {
+                    kind: "manual",
+                    catalogId: id,
+                    text: "Are you on the E line?",
+                },
             });
         }
         expect(pick("radar-0.25").parsed).toMatchObject({

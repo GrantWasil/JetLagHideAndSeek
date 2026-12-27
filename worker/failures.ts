@@ -27,6 +27,10 @@ const REJECTIONS = {
         status: 409,
         error: "Wait for the current question to be answered.",
     },
+    "unavailable-question": {
+        status: 409,
+        error: "That question is unavailable. Check the catalog for a required replacement or a removed question.",
+    },
     "question-limit": {
         status: 409,
         error: "This round has reached its question limit.",

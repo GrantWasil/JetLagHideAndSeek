@@ -305,20 +305,30 @@ export function answerText(question: Question, answer: Answer): string {
             return outcomeLabel(question, answer.index);
         case "text":
             return answer.text;
+        case "null":
+            return "Null · no eligible target";
+        case "veto":
+            return "Vetoed";
+        case "remove":
+            return "Vetoed for this round";
+        case "randomize":
+            return "Randomized";
         case "unable":
             return "Unable to answer";
     }
 }
 
 export function answerNote(answer: Answer): string | undefined {
-    return answer.type === "text" ? undefined : answer.note;
+    return "note" in answer ? answer.note : undefined;
 }
 
 export function confirmedEvidence(
     exchanges: readonly ExchangeRecord[],
 ): Evidence[] {
     return exchanges.flatMap(({ question, reply }) =>
-        reply && answerFits(question, reply.answer)
+        reply &&
+        (reply.answer.type === "code" || reply.answer.type === "choice") &&
+        answerFits(question, reply.answer)
             ? [{ question, answer: reply.answer }]
             : [],
     );

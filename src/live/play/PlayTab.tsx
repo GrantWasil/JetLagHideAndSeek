@@ -2,6 +2,7 @@ import { MapPin } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { BoardRoute, BoardStop } from "@/live/board";
+import { rewardText } from "@/live/inquiry";
 import type { CommandType, ExchangeRecord, TeamView } from "@/live/protocol";
 
 import { clockTime, elapsed } from "./clock";
@@ -131,6 +132,7 @@ export function PlayTab({
     let body: ReactNode;
     let foot: ReactNode = null;
 
+    const latest = pending ?? answered;
     const lockCard = lockStop ? (
         <div className="play-card">
             <p className="play-label">Your hiding stop</p>
@@ -255,6 +257,15 @@ export function PlayTab({
                                         : "questions"}{" "}
                                     so far. A new one shows up here.
                                 </p>
+                                {answered && (
+                                    <p className="play-hint">
+                                        {rewardText(
+                                            answered,
+                                            view.exchanges,
+                                            false,
+                                        )}
+                                    </p>
+                                )}
                             </section>
                         )}
                         <section className="play-section">
@@ -285,6 +296,11 @@ export function PlayTab({
                                 ? `Waiting for ${hiders}`
                                 : "Ask a question"}
                         </h2>
+                        {latest && (
+                            <p className="play-hint">
+                                {rewardText(latest, view.exchanges, false)}
+                            </p>
+                        )}
                         {pending ? (
                             <ExchangeCard
                                 exchange={pending}

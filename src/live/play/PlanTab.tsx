@@ -10,9 +10,15 @@ import { type Dispatch, useMemo, useRef, useState } from "react";
 
 import { type Analysis, distanceMiles } from "@/live/analysis";
 import type { Board, BoardStop } from "@/live/board";
-import { MAX_TENTACLE_CHOICES, type Question } from "@/live/protocol";
+import { canAsk, drawText, requiredReplacement } from "@/live/inquiry";
+import {
+    type ExchangeRecord,
+    MAX_TENTACLE_CHOICES,
+    type Question,
+} from "@/live/protocol";
+import { entries } from "@/live/questionBook";
 
-import { manualTentacle, PLACE_DATA_GAP } from "./catalog";
+import { manualTentacle, PLACE_DATA_GAP,prepare } from "./catalog";
 import { CatalogPicker } from "./CatalogPicker";
 import {
     CATEGORIES,
@@ -701,6 +707,7 @@ function OutcomeButtons({
 }
 
 export function PlanTab({
+    exchanges,
     plan,
     dispatch,
     parsed,
@@ -719,6 +726,7 @@ export function PlanTab({
     onLocate,
 }: {
     plan: Plan;
+    exchanges: readonly ExchangeRecord[];
     dispatch: Dispatch<PlanAction>;
     parsed: Parsed;
     preview: PlanPreview;
@@ -736,6 +744,9 @@ export function PlanTab({
     onLocate: (target: Target) => void;
 }) {
     const { draft } = plan;
+    const required = requiredReplacement(exchanges);
+    const official = entries.get(draft.catalogId ?? "");
+    const context = { board, draft, env, analysis, placesStatus };
     const editor = useRef<HTMLDivElement>(null);
     const edit = (action: DraftAction) => dispatch({ type: "edit", action });
     const question = parsed.ok ? parsed.question : null;
@@ -767,14 +778,11 @@ export function PlanTab({
                     <div className="play-row">
                         <CatalogPicker
                             editor={editor}
-                            context={{
-                                board,
-                                draft,
-                                env,
-                                analysis,
-                                placesStatus,
-                            }}
-                            onPick={(fill) => dispatch({ type: "fill", fill })}
+                            exchanges={exchanges}
+                            context={context}
+                            onPick={(fill, catalogId) =>
+                                dispatch({ type: "fill", fill, catalogId })
+                            }
                         />
                         <button
                             type="button"
@@ -789,6 +797,28 @@ export function PlanTab({
                             ? "Trials stay on this phone. Teammates don't see them."
                             : "Trials stay on this phone. Only the seeking team sends questions."}
                     </p>
+                    {required && (
+                        <div className="play-question">
+                            <strong>
+                                Randomize · {required.label} is next
+                            </strong>
+                            <button
+                                type="button"
+                                className="secondary compact"
+                                onClick={() => {
+                                    const choice = prepare(required, context);
+                                    if ("fill" in choice)
+                                        dispatch({
+                                            type: "fill",
+                                            fill: choice.fill,
+                                            catalogId: required.id,
+                                        });
+                                }}
+                            >
+                                Load replacement
+                            </button>
+                        </div>
+                    )}
                     <div
                         className="play-kinds"
                         role="radiogroup"
@@ -825,6 +855,12 @@ export function PlanTab({
                             onLocate={onLocate}
                         />
                     </div>
+                    {official && (
+                        <p className="play-muted small">
+                            {official.label} ·{" "}
+                            {drawText(official.id, exchanges)}
+                        </p>
+                    )}
                     <div className="play-question" aria-live="polite">
                         {text ? (
                             <>
@@ -842,6 +878,23 @@ export function PlanTab({
                                 <p className="play-hint is-warning">
                                     {problem}
                                 </p>
+                                {draft.kind === "manual" &&
+                                    (official?.family === "matching" ||
+                                        official?.family === "measuring") &&
+                                    draft.text.includes("___") && (
+                                        <button
+                                            type="button"
+                                            className="secondary compact"
+                                            onClick={() =>
+                                                edit({
+                                                    type: "text",
+                                                    text: `${official.label} · Can you confirm there is no qualifying target inside this game?`,
+                                                })
+                                            }
+                                        >
+                                            Ask about a missing target
+                                        </button>
+                                    )}
                                 {draft.kind === "tentacles" &&
                                     draft.source === "nearby" &&
                                     parseMiles(draft.miles) !== null && (
@@ -851,6 +904,7 @@ export function PlanTab({
                                             onClick={() =>
                                                 dispatch({
                                                     type: "fill",
+                                                    catalogId: draft.catalogId,
                                                     fill: manualTentacle(
                                                         draft.category,
                                                         draft.miles,
@@ -970,7 +1024,13 @@ export function PlanTab({
                                             >
                                                 Edit
                                             </button>
-                                            {seeker && !sendBlocked ? (
+                                            {seeker &&
+                                            !sendBlocked &&
+                                            canAsk(
+                                                trial.question,
+                                                exchanges,
+                                                board.setup.size,
+                                            ) ? (
                                                 <button
                                                     type="button"
                                                     className="secondary compact"
@@ -1020,7 +1080,16 @@ export function PlanTab({
                         label="Send question"
                         runningLabel="Sending…"
                         running={sending}
-                        blocked={sendBlocked ?? problem}
+                        blocked={
+                            sendBlocked ??
+                            problem ??
+                            (question &&
+                            !canAsk(question, exchanges, board.setup.size)
+                                ? required
+                                    ? "Load the replacement question first."
+                                    : "Choose an available question from the catalog."
+                                : null)
+                        }
                         onRun={() => {
                             if (question) onSend(question);
                         }}

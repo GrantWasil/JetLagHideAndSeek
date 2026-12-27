@@ -101,6 +101,7 @@ class Game {
         } as Command;
         const result = decide({
             rules: {
+                size: this.board.setup.size,
                 hidingMinutes: this.board.setup.hidingMinutes,
                 eligibleStopIds: new Set(
                     this.board.stops.map((stop) => stop.id),

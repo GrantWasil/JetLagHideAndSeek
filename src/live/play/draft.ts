@@ -12,6 +12,12 @@ import {
     type QuestionKind,
     questionSchema,
 } from "@/live/protocol";
+import {
+    DENVER_BORDERS,
+    DENVER_DIVISIONS,
+    type DraftFill,
+    entries,
+} from "@/live/questionBook";
 
 import {
     type Atlas,
@@ -54,6 +60,7 @@ export interface CustomPlace {
 }
 
 export interface Draft {
+    catalogId?: string;
     kind: QuestionKind;
     point: Pin;
     end: Pin;
@@ -73,35 +80,6 @@ export interface Draft {
         | { kind: "thermometer"; minMiles: number };
 }
 
-export type DraftFill =
-    | { kind: "radius"; miles: string }
-    | { kind: "thermometer"; minMiles: number }
-    | { kind: "matching"; match: "county" | "municipality" }
-    | {
-          kind: "matching";
-          match: "nearest-landmark";
-          category: LandmarkCategory;
-      }
-    | {
-          kind: "measuring";
-          measure:
-              | "nearest-rail-station"
-              | "county-border"
-              | "municipality-border";
-      }
-    | {
-          kind: "measuring";
-          measure: "nearest-landmark";
-          category: LandmarkCategory;
-      }
-    | {
-          kind: "tentacles";
-          category: LandmarkCategory;
-          miles: string;
-          source: "nearby";
-      }
-    | { kind: "manual"; text: string; requestPhoto: boolean };
-
 export const KINDS: QuestionKind[] = [
     "radius",
     "thermometer",
@@ -110,16 +88,6 @@ export const KINDS: QuestionKind[] = [
     "tentacles",
     "manual",
 ];
-
-export const DENVER_DIVISIONS = {
-    county: "1st division · County",
-    municipality: "2nd division · City",
-};
-
-export const DENVER_BORDERS = {
-    county: "1st division border · County line",
-    municipality: "2nd division border · City limit",
-};
 
 export const MATCH_TOPICS: { id: MatchTopic; label: string }[] = [
     { id: "route", label: "Route at their stop" },
@@ -248,6 +216,20 @@ function placePin(draft: Draft, pin: Pin): Draft {
 }
 
 export function reduceDraft(draft: Draft, action: DraftAction): Draft {
+    const next = editDraft(draft, action);
+    if (!draft.catalogId) return next;
+    if (
+        action.type === "pin" ||
+        action.type === "target" ||
+        action.type === "swap" ||
+        action.type === "text" ||
+        (action.type === "miles" && draft.catalogId === "radar-choose")
+    )
+        return next;
+    return { ...next, catalogId: undefined, rule: undefined };
+}
+
+function editDraft(draft: Draft, action: DraftAction): Draft {
     switch (action.type) {
         case "kind":
             return {
@@ -303,8 +285,17 @@ export function reduceDraft(draft: Draft, action: DraftAction): Draft {
     }
 }
 
-export function fillDraft(draft: Draft, fill: DraftFill): Draft {
-    const base = { ...draft, target: "point" as const, rule: undefined };
+export function fillDraft(
+    draft: Draft,
+    fill: DraftFill,
+    catalogId?: string,
+): Draft {
+    const base = {
+        ...draft,
+        catalogId,
+        target: "point" as const,
+        rule: undefined,
+    };
     switch (fill.kind) {
         case "thermometer":
             return { ...base, kind: fill.kind, rule: fill };
@@ -502,7 +493,9 @@ function build(draft: Draft, env: DraftEnv): Question | string {
 export function toQuestion(draft: Draft, env: DraftEnv): Parsed {
     const built = build(draft, env);
     if (typeof built === "string") return { ok: false, problem: built };
-    const parsed = questionSchema.safeParse(built);
+    const parsed = questionSchema.safeParse(
+        draft.catalogId ? { ...built, catalogId: draft.catalogId } : built,
+    );
     return parsed.success
         ? { ok: true, question: parsed.data }
         : { ok: false, problem: "Finish the question first." };
@@ -517,11 +510,17 @@ export function fromQuestion(
     base: Draft,
     atlas: Atlas,
 ): Draft {
-    const draft = {
+    const entry = entries.get(question.catalogId ?? "");
+    const fill =
+        entry && entry.from !== "large" && entry.action.type === "map"
+            ? entry.action.fill
+            : undefined;
+    const draft: Draft = {
         ...base,
+        catalogId: question.catalogId,
         kind: question.kind,
         target: "point" as const,
-        rule: undefined,
+        rule: fill?.kind === "thermometer" ? fill : undefined,
     };
     switch (question.kind) {
         case "radius":
@@ -616,7 +615,7 @@ export interface Plan {
 
 export type PlanAction =
     | { type: "edit"; action: DraftAction }
-    | { type: "fill"; fill: DraftFill }
+    | { type: "fill"; fill: DraftFill; catalogId?: string }
     | { type: "outcome"; outcome: Outcome | null }
     | { type: "save"; question: Question; outcome: Outcome }
     | { type: "toggle"; id: number }
@@ -651,7 +650,7 @@ export function reducePlan(plan: Plan, action: PlanAction): Plan {
         case "fill":
             return {
                 ...plan,
-                draft: fillDraft(plan.draft, action.fill),
+                draft: fillDraft(plan.draft, action.fill, action.catalogId),
                 outcome: null,
                 confirmedOnly: false,
             };

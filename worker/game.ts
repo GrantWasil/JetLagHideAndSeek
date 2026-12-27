@@ -688,6 +688,7 @@ export class Game extends DurableObject<Env> {
             this.#rules = {
                 key,
                 rules: {
+                    size: board.setup.size,
                     hidingMinutes: board.setup.hidingMinutes,
                     eligibleStopIds: new Set(
                         board.stops.map((stop) => stop.id),

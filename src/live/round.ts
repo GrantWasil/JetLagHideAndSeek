@@ -1,7 +1,8 @@
 import { z } from "zod";
 
-import type { Board } from "./board";
+import type { Board, Size } from "./board";
 import { publicNameSchema } from "./directory";
+import { canAsk, replacements } from "./inquiry";
 import {
     byDate,
     dayRef,
@@ -71,6 +72,7 @@ export type GameState = z.infer<typeof gameStateSchema>;
 type Round = GameState["round"];
 
 export type RoundRules = {
+    size?: Size;
     hidingMinutes: number;
     eligibleStopIds: ReadonlySet<string>;
     dayBoard?: Board;
@@ -83,6 +85,7 @@ export type Rejection =
     | "ineligible-stop"
     | "already-locked"
     | "question-pending"
+    | "unavailable-question"
     | "question-limit"
     | "not-pending-question"
     | "incompatible-answer"
@@ -309,6 +312,14 @@ function transition(
             if (round.exchanges.length >= MAX_QUESTIONS_PER_ROUND) {
                 return "question-limit";
             }
+            if (
+                !canAsk(
+                    command.question,
+                    round.exchanges,
+                    rules.size ?? "small",
+                )
+            )
+                return "unavailable-question";
             return {
                 next: {
                     ...keep,
@@ -344,6 +355,16 @@ function transition(
             if (!answerFits(pending.question, command.answer)) {
                 return "incompatible-answer";
             }
+            let replacementId: string | undefined;
+            if (command.answer.type === "randomize") {
+                const pool = replacements(
+                    round.exchanges,
+                    rules.size ?? "small",
+                );
+                if (!pool.length) return "unavailable-question";
+                replacementId =
+                    pool[Math.floor(Math.random() * pool.length)].id;
+            }
             return {
                 next: {
                     ...keep,
@@ -355,6 +376,7 @@ function transition(
                                 ...pending,
                                 reply: {
                                     answer: command.answer,
+                                    ...(replacementId && { replacementId }),
                                     answeredAt: now,
                                     ...(command.by && {
                                         answeredBy: command.by,

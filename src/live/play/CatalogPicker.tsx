@@ -2,6 +2,9 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { BookOpen, X } from "lucide-react";
 import { type RefObject, useRef, useState } from "react";
 
+import { drawText, removed } from "@/live/inquiry";
+import type { ExchangeRecord } from "@/live/protocol";
+import type { DraftFill } from "@/live/questionBook";
 import { SIZE_LABEL } from "@/live/setup/draft";
 
 import {
@@ -10,16 +13,17 @@ import {
     type CatalogGroup,
     prepare,
 } from "./catalog";
-import type { DraftFill } from "./draft";
 
 export function CatalogPicker({
     context,
     editor,
     onPick,
+    exchanges,
 }: {
     context: CatalogContext;
     editor: RefObject<HTMLDivElement | null>;
-    onPick: (fill: DraftFill) => void;
+    exchanges: readonly ExchangeRecord[];
+    onPick: (fill: DraftFill, id: string) => void;
 }) {
     const picked = useRef(false);
     const [open, setOpen] = useState(false);
@@ -85,9 +89,10 @@ export function CatalogPicker({
                         key={group.id}
                         group={group}
                         context={context}
-                        onPick={(fill) => {
+                        exchanges={exchanges}
+                        onPick={(fill, id) => {
                             picked.current = true;
-                            onPick(fill);
+                            onPick(fill, id);
                             setOpen(false);
                         }}
                     />
@@ -101,15 +106,19 @@ function CatalogList({
     group,
     context,
     onPick,
+    exchanges,
 }: {
     group: CatalogGroup;
     context: CatalogContext;
-    onPick: (fill: DraftFill) => void;
+    exchanges: readonly ExchangeRecord[];
+    onPick: (fill: DraftFill, id: string) => void;
 }) {
     const playable = [];
     const excluded = [];
     for (const entry of group.entries) {
-        const choice = prepare(entry, context);
+        const choice = removed(exchanges, entry.id)
+            ? { reason: "Removed for this round." }
+            : prepare(entry, context);
         if ("reason" in choice) {
             excluded.push(
                 <li key={entry.id}>
@@ -131,13 +140,16 @@ function CatalogList({
                 <button
                     type="button"
                     className="play-catalog__item"
-                    onClick={() => onPick(fill)}
+                    onClick={() => onPick(fill, entry.id)}
                 >
                     <span>{entry.label}</span>
                     <span className="play-catalog__mode" data-mode={mode}>
                         {mode}
                     </span>
-                    {note && <span className="play-catalog__note">{note}</span>}
+                    <span className="play-catalog__note">
+                        {drawText(entry.id, exchanges)}
+                        {note && ` · ${note}`}
+                    </span>
                 </button>
             </li>,
         );
@@ -152,7 +164,12 @@ function CatalogList({
                     {playable}
                 </ul>
             ) : (
-                <p className="play-hint">Tentacles start in Medium games.</p>
+                <p className="play-hint">
+                    {group.id === "tentacles" &&
+                    context.board.setup.size === "small"
+                        ? "Tentacles start in Medium games."
+                        : "No available questions in this family."}
+                </p>
             )}
             {excluded.length > 0 && (
                 <details className="play-round">

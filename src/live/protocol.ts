@@ -3,6 +3,7 @@ import { z } from "zod";
 import { setupSchema } from "./board";
 import { publicNameSchema } from "./directory";
 import { dayInputSchema, dayKeySchema, gamePlanSchema } from "./plan";
+import { entries } from "./questionBook";
 
 export const GAME_LIFETIME_DAYS = 21;
 export const GAME_LIFETIME_MS = GAME_LIFETIME_DAYS * 24 * 60 * 60 * 1000;
@@ -123,10 +124,12 @@ export const measuringSubjectSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("municipality-border") }).strict(),
 ]);
 
+const catalogId = label(64).optional();
 export const questionSchema = z
     .discriminatedUnion("kind", [
         z
             .object({
+                catalogId,
                 kind: z.literal("radius"),
                 center: coordinateSchema,
                 miles: milesSchema,
@@ -134,6 +137,7 @@ export const questionSchema = z
             .strict(),
         z
             .object({
+                catalogId,
                 kind: z.literal("thermometer"),
                 from: coordinateSchema,
                 to: coordinateSchema,
@@ -141,6 +145,7 @@ export const questionSchema = z
             .strict(),
         z
             .object({
+                catalogId,
                 kind: z.literal("matching"),
                 at: coordinateSchema,
                 subject: matchingSubjectSchema,
@@ -148,6 +153,7 @@ export const questionSchema = z
             .strict(),
         z
             .object({
+                catalogId,
                 kind: z.literal("measuring"),
                 at: coordinateSchema,
                 subject: measuringSubjectSchema,
@@ -155,6 +161,7 @@ export const questionSchema = z
             .strict(),
         z
             .object({
+                catalogId,
                 kind: z.literal("tentacles"),
                 center: coordinateSchema,
                 miles: milesSchema,
@@ -172,6 +179,7 @@ export const questionSchema = z
             .strict(),
         z
             .object({
+                catalogId,
                 kind: z.literal("manual"),
                 text: text(500),
                 requestPhoto: z.boolean().optional(),
@@ -242,12 +250,29 @@ export const answerSchema = z.discriminatedUnion("type", [
         .strict(),
     z.object({ type: z.literal("text"), text: text(500) }).strict(),
     z.object({ type: z.literal("unable"), note }).strict(),
+    z.object({ type: z.literal("null") }).strict(),
+    z.object({ type: z.literal("veto") }).strict(),
+    z.object({ type: z.literal("remove") }).strict(),
+    z.object({ type: z.literal("randomize") }).strict(),
 ]);
 
 export type Answer = z.infer<typeof answerSchema>;
 
 export function answerFits(question: Question, answer: Answer): boolean {
     switch (answer.type) {
+        case "null": {
+            if (question.kind === "matching" || question.kind === "measuring")
+                return true;
+            const family = entries.get(question.catalogId ?? "")?.family;
+            return (
+                question.kind === "manual" &&
+                (family === "matching" || family === "measuring")
+            );
+        }
+        case "randomize":
+        case "remove":
+            return !!question.catalogId;
+        case "veto":
         case "unable":
             return true;
         case "text":
@@ -340,6 +365,7 @@ export const replyRecordSchema = z
         answer: answerSchema,
         answeredAt: timestampSchema,
         answeredBy: nicknameSchema.optional(),
+        replacementId: catalogId,
     })
     .strict();
 

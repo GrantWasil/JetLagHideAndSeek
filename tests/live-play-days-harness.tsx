@@ -137,6 +137,7 @@ class LocalGame {
         const board = this.boards.get(this.plan.current.key);
         const result = decide({
             rules: {
+                size: template.size,
                 hidingMinutes: template.hidingMinutes,
                 eligibleStopIds: new Set(board?.stops.map((stop) => stop.id)),
                 dayBoard,

@@ -420,6 +420,7 @@ test("the catalog uses Denver's divisions and sends only the reviewed question",
         type: "ask",
         question: {
             kind: "measuring",
+            catalogId: "measure-admin-2",
             subject: { type: "municipality-border" },
             at: { lat: UNION.lat, lng: UNION.lng },
         },
@@ -472,7 +473,11 @@ test("missing area data keeps a border question playable by hand", async ({
     await confirm(page, "Send this question to Team A?", "Send question");
     expect((await sent(page)).at(-1)?.body).toEqual({
         type: "ask",
-        question: { kind: "manual", text: edited },
+        question: {
+            kind: "manual",
+            catalogId: "measure-admin-2",
+            text: edited,
+        },
     });
     await act(page, "a", {
         type: "answer",
@@ -1553,4 +1558,84 @@ test("clues and taps outside the border still work while its streets are hidden"
             );
         })
         .toBeLessThan(3);
+});
+
+test("a legal null pays the repeated draw and leaves every stop possible", async ({
+    page,
+}) => {
+    await open(page, "a");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    for (const type of ["veto", "null"] as const) {
+        await act(page, "b", {
+            type: "ask",
+            question: {
+                kind: "manual",
+                catalogId: "measure-coast",
+                text: "Which team is closer to a coastline?",
+            },
+        });
+        await page.getByText("Other outcomes and cards").click();
+        await page
+            .getByRole("radio", {
+                name: type === "null" ? /^Null answer/ : /^Veto /,
+            })
+            .check();
+        await page.getByRole("button", { name: "Send answer" }).click();
+        await confirm(page, /Send your answer to question/, "Send answer");
+        expect((await sent(page)).at(-1)?.body).toMatchObject({
+            answer: { type },
+        });
+    }
+    await tab(page, "History");
+    await expect(page.getByText("No draw.", { exact: true })).toBeVisible();
+    await expect(
+        page.getByText("Draw 3, keep 1 · 2 separate draws"),
+    ).toBeVisible();
+    await expect(page.locator(".play-count strong")).toHaveText("31");
+});
+
+test("a randomized question loads the only unused replacement and releases the original", async ({
+    page,
+}) => {
+    await open(page, "b");
+    await act(page, "a", { type: "start" });
+    await act(page, "a", { type: "lock", stationId: UNION.id });
+    await advance(page, HIDING_MS + 1000);
+    const question = {
+        kind: "thermometer" as const,
+        catalogId: "thermometer-0.5",
+        from: { lat: 39.75, lng: -105 },
+        to: { lat: 39.74, lng: -105 },
+    };
+    await act(page, "b", { type: "ask", question });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 1,
+        answer: { type: "randomize" },
+    });
+    await tab(page, "Plan");
+    await expect(
+        page.getByRole("button", { name: "Send question" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await page.getByRole("button", { name: "Load replacement" }).click();
+    await expect(page.getByText(/Randomize · 3 mi is next/)).toBeVisible();
+    await act(page, "b", {
+        type: "ask",
+        question: {
+            ...question,
+            catalogId: "thermometer-3",
+            to: { lat: 39.69, lng: -105 },
+        },
+    });
+    await act(page, "a", {
+        type: "answer",
+        questionSeq: 2,
+        answer: { type: "code", code: "hotter" },
+    });
+    await pickQuestion(page, "Thermometer", /^0.5 mi/);
+    await expect(
+        page.getByText("0.5 mi · Draw 2, keep 1", { exact: true }),
+    ).toBeVisible();
 });

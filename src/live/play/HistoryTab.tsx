@@ -1,5 +1,6 @@
 import { MapPin } from "lucide-react";
 
+import { rewardText } from "@/live/inquiry";
 import type { ExchangeRecord, FinishedRound, TeamId } from "@/live/protocol";
 
 import { clockTime, elapsed } from "./clock";
@@ -21,6 +22,7 @@ export interface Shown {
 function Exchange({
     round,
     exchange,
+    reward,
     hidingTeam,
     atlas,
     photoIds,
@@ -30,6 +32,7 @@ function Exchange({
 }: {
     round: number;
     exchange: ExchangeRecord;
+    reward?: string;
     hidingTeam: TeamId;
     atlas: Atlas;
     photoIds: ReadonlySet<string>;
@@ -62,6 +65,7 @@ function Exchange({
                     Waiting for {teamName(hidingTeam)} to answer.
                 </p>
             )}
+            {reward && <p className="play-hint">{reward}</p>}
             <div className="play-inline">
                 {focusOf(question) ? (
                     <button
@@ -120,6 +124,7 @@ export function HistoryTab({
                     key={exchange.seq}
                     round={round}
                     exchange={exchange}
+                    reward={rewardText(exchange, items, false)}
                     hidingTeam={team}
                     atlas={atlas}
                     photoIds={photoIds}

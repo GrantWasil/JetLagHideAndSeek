@@ -177,7 +177,10 @@ function borderJudge(
     if (!seeker) return undefined;
     return atSpot((spot) => {
         const hider = borders(level, geoPoint(spot));
-        return decided(question, hider && measureBorder(seeker, hider));
+        return decided(
+            question,
+            hider ? measureBorder(seeker, hider) : undefined,
+        );
     });
 }
 
