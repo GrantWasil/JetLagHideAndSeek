@@ -49,13 +49,14 @@ export function clipPath(path: Point[], boundary: Ring): Point[][] {
         ];
         const ends = [...new Set([0, ...cuts, 1])];
         for (let j = 1; j < ends.length; j++) {
-            inside = ringContains(boundary, at((ends[j - 1] + ends[j]) / 2));
-            if (!inside) finish();
+            const mid = (ends[j - 1] + ends[j]) / 2;
+            if (!ringContains(boundary, at(mid))) finish();
             else {
                 if (part.length === 0) part.push(at(ends[j - 1]));
                 part.push(at(ends[j]));
             }
         }
+        inside = ringContains(boundary, to);
     }
     finish();
     return parts;

@@ -350,6 +350,13 @@ describe("bordersInPlay", () => {
             );
         }
     });
+    it("keeps a full edge coincident with a real town limit even when both adjacent edges are outside", () => {
+        const above = bordersInPlay(town, box(-105.3, 40.1, -104.9, 40.3));
+        expect(
+            above("municipality", { lat: 40.1 + LAT_MILE, lng: -105.1 })?.miles,
+        ).toBeCloseTo(1, 3);
+    });
+
     it("refuses a distance that a line outside the data could beat", () => {
         expect(milesTo("municipality", { lat: 40.4, lng: -105.1 }, town)).toBe(
             undefined,
