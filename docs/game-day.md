@@ -14,7 +14,7 @@ Open the app and you'll see a list of games. You can have several going at once,
 
 ## Choose a board
 
-Tap **Create game**. On **Game**, select the size and your first Denver date. Choose **Plan from start** if you know where everyone will meet. You can also use a preset below or draw a border. Tap the arrow by the stop count for more room. The area and stop ranges below are suggestions.
+Tap **Create game**. On **Game**, select the size and your first Denver date. Use a preset below or draw a border, then tap **Suggest stops** to spread hiding stops across it. If you want the app to draw a border around trips from a meeting point, choose **Plan from start**. Tap the arrow by the stop count for more room. The area and stop ranges below are suggestions.
 
 | Size   | Area (mi²) |   Stops | Hiding time | Routes       |
 | ------ | ---------: | ------: | ----------: | ------------ |
@@ -41,7 +41,9 @@ Tap the underlined date at the top of the map to edit the public game name and h
 
 The hours tell the app which RTD service to check. You can still play outside them. Games expire 21 days after creation. If your last day ends later than that, you can test those dates now and create a new game closer to game day.
 
-Every day shares your border, routes and excluded stops. The app checks each date for service, so a line that skips Sunday comes back on Monday. A stop can qualify even if its only drop-off falls outside your hours. Use **Check service** to see when you can reach it. If you use suggested stops, each day gets its own list to review.
+Every day shares your border, routes and excluded stops. The app checks each date for service, so a line that skips Sunday comes back on Monday. A stop can qualify even if its only drop-off falls outside your hours. Use **Check service** to see when you can reach it.
+
+If you use suggested stops, each day gets its own list to review. A stop you add by hand to the first day's list won't automatically carry over to later days.
 
 **Changing the first day?** Recheck the stop count and **Routes**. If your start has no service that day, change or clear it before creating the game. If suggestions are out of date, tap **Review**, then **Suggest again**.
 
@@ -98,7 +100,7 @@ Crosses mark stops the game leaves out. On a crowded line, zoom in to see more c
 Tap **Suggest stops** on **Game** or **Stops**. It opens on **Spaced Rail + Bus**, which spreads finishes across your border.
 
 1. Choose a **Stop limit** up to **100** for Small or **500** for Medium. It starts at the top of the guide.
-2. Tap **Find stops**. The app starts with rail stations, taking those with more lines first. It skips a station whose zone would overlap one already picked. Then it fills the widest gaps. When several stops would fill a gap about as well, it prefers rail, then stops with more lines.
+2. Tap **Find stops**. The app starts with rail stations, taking those with more lines first. It sets aside stations whose zones would overlap an earlier pick. Then it fills the widest gaps from all remaining rail and bus stops. When several stops would fill a gap about as well, it prefers rail, then stops with more lines. On a tight board, some zones may overlap.
 3. Check the preview, then tap **Use these stops**. If you move the meeting star in the preview, the move takes effect when you use the stops. You can still add or exclude stops, or **Suggest again** after a change. When you suggest again, eligible stops you added stay on the list and count toward the limit. **Undo** restores the earlier routes, stops and start.
 
 The picker considers stops inside your border with a scheduled drop-off that day. It respects your exclusions. By default it checks all RTD routes. Check **Only use my selected routes** to narrow it. Your start, hiding time and hours don't affect it, so you can change them and keep the list. A new date, border, route choice or zone radius calls for a new one.
