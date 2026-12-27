@@ -162,7 +162,7 @@ export function DayEditor({
                         stops={board.stops}
                         start={board.startStop}
                         hidingMinutes={board.setup.hidingMinutes}
-                        initialFinalRun={suggestion?.start === "fixed"}
+                        suggestionMethod={suggestion?.start}
                         onClose={onCloseService}
                     />
                 )}

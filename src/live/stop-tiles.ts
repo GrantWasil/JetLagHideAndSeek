@@ -38,6 +38,12 @@ function stopRadius(zoom: number): number {
     return Math.min(7.5, Math.max(4, (zoom - 9) * 1.2 + 2.2));
 }
 
+export function stopRadiusOnMap(map: L.Map): number {
+    const zoom = map.getZoom();
+    const tileZoom = Math.round(zoom);
+    return stopRadius(tileZoom) * map.getZoomScale(zoom, tileZoom);
+}
+
 function shape(
     ctx: CanvasRenderingContext2D,
     rail: boolean,

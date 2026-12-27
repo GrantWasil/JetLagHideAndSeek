@@ -19,10 +19,10 @@ import { useMap, useMapEvents } from "react-leaflet";
 import type { Ring, StartStop } from "@/live/board";
 import { GameMap, useMapFocus } from "@/live/GameMap";
 import type { TransitLine } from "@/live/lines";
-import type { PlayDay } from "@/live/plan";
+import type { PlayDay, SuggestionMethod } from "@/live/plan";
 import { routeLabel } from "@/live/play/stops";
 import { useBackToClose } from "@/live/session/useBackToClose";
-import { formatDate, sameRing } from "@/live/setup/draft";
+import { formatCount, formatDate, sameRing } from "@/live/setup/draft";
 import { formatRate, type HeatStop, heatStops } from "@/live/setup/heat";
 import { HeatLayer } from "@/live/setup/HeatLayer";
 import { type LineService, reachedByRun } from "@/live/setup/service";
@@ -46,6 +46,8 @@ import {
     ReachResults,
 } from "@/live/setup/ServiceReach";
 import { OWN_ESCAPE } from "@/live/setup/ServiceSearch";
+import { stopRadiusOnMap } from "@/live/stop-tiles";
+import { StopGlyph } from "@/live/StopGlyph";
 import {
     type Catalog,
     dateProblem,
@@ -67,6 +69,7 @@ const TABS: { id: Tab; label: string; first: View }[] = [
 const NO_LINES: LineService[] = [];
 const NO_SHAPES = new Map<string, TransitLine>();
 const NO_IDS: ReadonlySet<string> = new Set();
+const NO_STOPS: readonly TransitStop[] = [];
 const TAP_REACH = 22;
 const TRY_AGAIN =
     "Check your connection and try again. If that doesn’t help, reload the page.";
@@ -101,24 +104,30 @@ function ShowLine({ stops }: { stops: readonly L.LatLngLiteral[] }) {
     return null;
 }
 
-function TapStop<T extends L.LatLngLiteral>({
+function TapStop<T extends Place>({
     stops,
+    suggestedIds = NO_IDS,
     onStop,
 }: {
     stops: readonly T[];
+    suggestedIds?: ReadonlySet<string>;
     onStop: (stop: T | null) => void;
 }) {
     const map = useMapEvents({
         click({ containerPoint }) {
             let nearest: T | null = null;
             let reach = TAP_REACH;
+            let marker: T | null = null;
+            let radius = stopRadiusOnMap(map);
             for (const stop of stops) {
                 const gap = map
                     .latLngToContainerPoint(stop)
                     .distanceTo(containerPoint);
                 if (gap <= reach) [nearest, reach] = [stop, gap];
+                if (gap <= radius && suggestedIds.has(stop.id))
+                    [marker, radius] = [stop, gap];
             }
-            onStop(nearest);
+            onStop(marker ?? nearest);
         },
     });
     return null;
@@ -136,7 +145,7 @@ export function ServicePanel({
     start,
     hidingMinutes,
     showHeat = false,
-    initialFinalRun = false,
+    suggestionMethod,
     onClose,
 }: {
     catalog: Catalog;
@@ -146,7 +155,7 @@ export function ServicePanel({
     start?: StartStop;
     hidingMinutes: number;
     showHeat?: boolean;
-    initialFinalRun?: boolean;
+    suggestionMethod?: SuggestionMethod;
     onClose: () => void;
 }) {
     const { date, startMinute, endMinute } = day;
@@ -177,7 +186,7 @@ export function ServicePanel({
     const [expanded, setExpanded] = useState(false);
     const [reachOpened, setReachOpened] = useState(false);
     const [trial, setTrial] = useState<Origin>();
-    const [finalRun, setFinalRun] = useState(initialFinalRun);
+    const [finalRun, setFinalRun] = useState(suggestionMethod === "fixed");
     const [located, setLocated] = useState<Place & { label?: string }>();
     const [focusRequest, focusOn] = useMapFocus();
 
@@ -218,15 +227,23 @@ export function ServicePanel({
                 : [],
         [showHeatmap, lines, shapes, catalog, query],
     );
-    const heatMarks = useMemo(
-        () =>
-            heat.map(({ route, ...stop }) => ({
+    const suggested =
+        suggestionMethod && view.tab !== "reach" ? hidingStops : NO_STOPS;
+    const suggestedIds = useMemo(
+        () => new Set(suggested.map(({ id }) => id)),
+        [suggested],
+    );
+    const mapStops = useMemo(() => {
+        if (!heat.length) return suggested;
+        const otherStops = heat
+            .filter(({ id }) => !suggestedIds.has(id))
+            .map(({ route, ...stop }) => ({
                 ...stop,
                 mode: route.mode,
                 routeIds: [route.id],
-            })),
-        [heat],
-    );
+            }));
+        return [...suggested, ...otherStops];
+    }, [heat, suggested, suggestedIds]);
 
     const origin = trial ?? start;
     const { lat, lng, name, id: originId } = origin ?? {};
@@ -481,8 +498,8 @@ export function ServicePanel({
                         <div className="setup-map">
                             <GameMap
                                 boundary={border}
-                                stops={view.tab === "heat" ? heatMarks : []}
-                                possibleIds={NO_IDS}
+                                stops={mapStops}
+                                possibleIds={suggestedIds}
                                 excludedIds={NO_IDS}
                                 start={pin}
                                 points={points}
@@ -494,6 +511,7 @@ export function ServicePanel({
                                             lines={lines}
                                             shapes={shapes}
                                             boundary={border}
+                                            suggestedIds={suggestedIds}
                                             selectedId={lineId}
                                             onSelect={(routeId) =>
                                                 show({ tab: "lines", routeId })
@@ -509,6 +527,7 @@ export function ServicePanel({
                                         />
                                         <TapStop
                                             stops={heat}
+                                            suggestedIds={suggestedIds}
                                             onStop={locateHeat}
                                         />
                                     </>
@@ -522,6 +541,24 @@ export function ServicePanel({
                                     </>
                                 )}
                             </GameMap>
+                            {suggested.length > 0 && (
+                                <ul className="map-legend" aria-label="Map key">
+                                    <li>
+                                        {formatCount(suggested.length)} hiding{" "}
+                                        {suggested.length === 1
+                                            ? "stop"
+                                            : "stops"}
+                                    </li>
+                                    <li>
+                                        <StopGlyph mode="rail" />
+                                        Rail
+                                    </li>
+                                    <li>
+                                        <StopGlyph mode="bus" />
+                                        Bus
+                                    </li>
+                                </ul>
+                            )}
                         </div>
                         <div className="setup-panel">
                             <div className="panel-head">
