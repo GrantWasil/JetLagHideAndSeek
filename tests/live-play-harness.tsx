@@ -47,6 +47,7 @@ declare global {
             failPhotos: number;
             view: (team: TeamId) => TeamView;
             delayBoards?: (ms: number) => void;
+            failNextBoard?: boolean;
         };
     }
 }
@@ -287,6 +288,7 @@ function Screen({
                     })
                 }
                 onGames={onGames}
+                loadDayBoard={async () => board}
                 loadPhoto={loadPhoto}
             />
             {pending ? (

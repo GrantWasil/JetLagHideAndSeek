@@ -146,6 +146,7 @@ export function DayReview({
     onApprove,
     disabled = false,
     error,
+    scheduleChanged,
     renderService,
     ...game
 }: ReviewGame & {
@@ -154,6 +155,7 @@ export function DayReview({
     onApprove: (approved: DayInput[]) => void;
     disabled?: boolean;
     error?: string;
+    scheduleChanged?: boolean;
     renderService?: (
         day: PlayDay,
         board: Board,
@@ -444,6 +446,16 @@ export function DayReview({
                                 ) : null}
                                 <div className="panel-scroll" ref={scroller}>
                                     <div className="day-review__body">
+                                        {scheduleChanged && board && (
+                                            <p
+                                                className="live-message"
+                                                data-tone="warning"
+                                            >
+                                                The RTD schedule changed. Check
+                                                this new list before replacing
+                                                your saved stops.
+                                            </p>
+                                        )}
                                         {start || (board && renderService) ? (
                                             <div className="start-row">
                                                 {start ? (

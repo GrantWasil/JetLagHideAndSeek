@@ -17,7 +17,10 @@ function focusDays(id: string) {
 export function useDaySettings(
     view: DatedView | null,
     blocked: string | null,
-    onCommand: RoundScreenProps["onCommand"],
+    {
+        onCommand,
+        loadDayBoard,
+    }: Pick<RoundScreenProps, "onCommand" | "loadDayBoard">,
 ): { actions: DayActions; editor: ReactNode } {
     const [editing, setEditing] = useState<{ target: DayRef | null }>();
     const [done, setDone] = useState<{ text: string; version: number }>();
@@ -64,6 +67,7 @@ export function useDaySettings(
                 target={editing.target}
                 blocked={blocked}
                 onCommand={onCommand}
+                loadDayBoard={loadDayBoard}
                 onClose={(saved) => {
                     setEditing(undefined);
                     if (saved) finish(saved.date, "saved");

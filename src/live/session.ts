@@ -183,6 +183,14 @@ export class GameSession {
         return { kind: "retry", message: failureText(failure) };
     }
 
+    loadDayBoard = async (key: string, signal: AbortSignal): Promise<Board> => {
+        const saved = this.#boards.get(key);
+        if (saved) return saved;
+        const result = await this.#env.api.board(this.invite, signal, key);
+        if (!result.ok) throw new Error("The saved stops didn’t load.");
+        return result.value;
+    };
+
     async loadPhoto(id: string): Promise<Blob> {
         if (!photoIdSchema.safeParse(id).success) {
             throw new Error("That photo is not part of this game.");
