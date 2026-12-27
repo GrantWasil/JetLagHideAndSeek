@@ -142,30 +142,30 @@ async function applySuggestion(page: Page, name: Method = SPACED) {
     ).toBeFocused();
 }
 
-async function markPixels(page: Page, color: "red" | "green") {
-    return page
+async function markPixels(root: Page | Locator) {
+    return root
         .locator(".leaflet-live-stops-pane canvas")
-        .evaluateAll((tiles, color) => {
-            let count = 0;
+        .evaluateAll((tiles) => {
+            const marks = { excluded: 0, reached: 0, bus: 0, rail: 0 };
             for (const tile of tiles as HTMLCanvasElement[]) {
                 const { data } = tile
                     .getContext("2d")!
                     .getImageData(0, 0, tile.width, tile.height);
                 for (let i = 0; i < data.length; i += 4) {
-                    const [r, g, b, a] = data.subarray(i, i + 4);
-                    const match =
-                        color === "red"
-                            ? r > 180 && g < 70
-                            : r < 40 && g > 100 && b < 80;
-                    if (match && a > 200) count += 1;
+                    if (data[i + 3] <= 200) continue;
+                    const [r, g, b] = data.subarray(i, i + 3);
+                    if (r > 180 && g < 70) marks.excluded++;
+                    if (r < 40 && g > 100 && b < 80) marks.reached++;
+                    if (r < 40 && g < 110 && b > 180) marks.bus++;
+                    if (r < 40 && g < 60 && b < 80) marks.rail++;
                 }
             }
-            return count;
-        }, color);
+            return marks;
+        });
 }
 
-const excludedMarks = (page: Page) => markPixels(page, "red");
-const reachedMarks = (page: Page) => markPixels(page, "green");
+const excludedMarks = async (page: Page) => (await markPixels(page)).excluded;
+const reachedMarks = async (page: Page) => (await markPixels(page)).reached;
 
 const PHONES = [
     { width: 320, height: 568 },
@@ -2408,6 +2408,10 @@ const dayReview = (page: Page) =>
     page.getByRole("dialog", { name: "Review each day" });
 const servicePanel = (page: Page) =>
     page.getByRole("dialog", { name: "Check service" });
+async function serviceMarkers(page: Page) {
+    const { bus, rail } = await markPixels(servicePanel(page));
+    return { bus: bus > 0, rail: rail > 0 };
+}
 const lineRow = (page: Page, code: string) =>
     servicePanel(page)
         .getByRole("list", { name: "Lines by frequency" })
@@ -2785,12 +2789,16 @@ test("Reach opens with the same final run estimate as a fixed-start list", async
     const run = panel.getByRole("checkbox", { name: "Add a final run" });
     const checkReach = async () => {
         await page.getByRole("button", { name: "Check service" }).click();
+        await expect
+            .poll(() => serviceMarkers(page))
+            .toEqual({ bus: true, rail: true });
         await panel.getByRole("tab", { name: "Reach" }).click();
         await expect(run).toBeChecked({ timeout: 20_000 });
         const chart = panel.getByRole("group", {
             name: /^Hiding stops in reach/,
         });
         await expect(chart).toContainText("100 of 100");
+        expect(await serviceMarkers(page)).toEqual({ bus: false, rail: false });
         await run.uncheck();
         await panel
             .getByRole("button", { name: "Close service check" })
@@ -2852,6 +2860,29 @@ test("a final run changes Reach for this minute without changing the hiding list
     await expect(setStart(page)).toBeVisible();
 });
 
+test("keeps proposed rail and bus stops over the lines and heatmap", async ({
+    page,
+}) => {
+    await open(page);
+    await page.getByRole("radio", { name: "Small" }).check();
+    await page.getByRole("button", { name: "Suggest stops" }).click();
+    await findStops(page);
+    await page.getByRole("button", { name: "Check service" }).click();
+    const panel = servicePanel(page);
+    const proposed = { bus: true, rail: true };
+    await expect(lineRow(page, "W")).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => serviceMarkers(page)).toEqual(proposed);
+    await lineRow(page, "W").click();
+    await expect(
+        panel.locator(".leaflet-live-service-stops-pane canvas"),
+    ).toBeVisible();
+    expect(await serviceMarkers(page)).toEqual(proposed);
+    await panel.getByRole("button", { name: "All lines" }).click();
+    await panel.getByRole("tab", { name: "Heatmap" }).click();
+    await expect(heatCanvas(page)).toBeVisible();
+    await expect.poll(() => serviceMarkers(page)).toEqual(proposed);
+});
+
 test("checks service from setup, a preview and a day's review without losing anything", async ({
     page,
     hasTouch,
@@ -2874,6 +2905,7 @@ test("checks service from setup, a preview and a day's review without losing any
         when: saturday,
         stops: starter,
     });
+    expect(await serviceMarkers(page)).toEqual({ bus: false, rail: false });
     await panel.getByRole("tab", { name: "Reach" }).click();
     await panel.getByLabel("Search starts").fill("Union Station");
     await panel
@@ -2921,6 +2953,9 @@ test("checks service from setup, a preview and a day's review without losing any
         when: "Sun, Jan 3 · 10 AM to 5 PM · 60 min to hide",
         stops: sunday,
     });
+    await expect
+        .poll(() => serviceMarkers(page))
+        .toEqual({ bus: true, rail: true });
     await lineRow(page, "W").click();
     await expect(lineTitle).toBeFocused();
     await page.goBack();
