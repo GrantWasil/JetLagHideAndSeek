@@ -8,6 +8,7 @@ import {
     type LandmarkCategory,
     MAX_QUESTION_MILES,
     MAX_TENTACLE_CHOICES,
+    outcomesOf,
     type Question,
     type QuestionKind,
     questionSchema,
@@ -19,12 +20,7 @@ import {
     entries,
 } from "@/live/questionBook";
 
-import {
-    type Atlas,
-    CATEGORY_LABEL,
-    type Outcome,
-    outcomesOf,
-} from "./questions";
+import { type Atlas, CATEGORY_LABEL, type Outcome } from "./questions";
 import { formatMiles, nearestStop, stopsByDistance } from "./stops";
 
 export interface Pin {

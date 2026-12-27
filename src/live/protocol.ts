@@ -235,6 +235,13 @@ export function answerCodes(question: Question): readonly AnswerCode[] {
     return ANSWER_CODES[question.kind];
 }
 
+export function outcomesOf(question: Question): (AnswerCode | number)[] {
+    if (question.kind === "tentacles") {
+        return [...question.choices.map((_, index) => index), "outside"];
+    }
+    return [...answerCodes(question)];
+}
+
 const note = text(280).optional();
 
 export const answerSchema = z.discriminatedUnion("type", [

@@ -1,18 +1,12 @@
 import { Camera, LocateFixed, MapPin, X } from "lucide-react";
 
 import type { Suggestion } from "@/live/analysis";
-import { answerFits, type ExchangeRecord } from "@/live/protocol";
+import { answerFits, type ExchangeRecord, outcomesOf } from "@/live/protocol";
 
 import { clockTime } from "./clock";
 import { formatAccuracy, type Locating, type PhotoDraft } from "./hooks";
 import { PHOTO_ACCEPT } from "./photo";
-import {
-    type Atlas,
-    describe,
-    type Outcome,
-    outcomeLabel,
-    outcomesOf,
-} from "./questions";
+import { type Atlas, describe, type Outcome, outcomeLabel } from "./questions";
 import {
     currentPick,
     type Pick,

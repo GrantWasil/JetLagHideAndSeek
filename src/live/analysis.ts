@@ -15,6 +15,7 @@ import {
     type Answer,
     answerFits,
     type LandmarkCategory,
+    outcomesOf,
     type Question,
 } from "./protocol";
 import { CATALOG_PATH } from "./transit";
@@ -60,6 +61,9 @@ export const DATA_SOURCES =
 
 const MEMO_LIMIT = 256;
 
+const maskKey = (question: Question, outcome: Outcome, miles: number) =>
+    JSON.stringify([question, outcome, miles]);
+
 function outcomeOf(question: Question, answer: Answer): Outcome | undefined {
     if (!answerFits(question, answer)) return undefined;
     if (answer.type === "code") return answer.code;
@@ -74,35 +78,35 @@ function answerOf(outcome: Outcome): Answer {
 
 export function createAnalysis(board: Board, geography?: Geography): Analysis {
     const ctx = context(board, geography);
-    const masks = new Map<string, Uint8Array | null>();
+    const masks = new Map<string, Uint8Array>();
 
     const zoneAt = (stop: BoardStop, miles: number): Hider => ({
         stop,
         spot: { lat: stop.lat, lng: stop.lng, miles },
     });
 
-    const maskFor = (
-        key: string,
-        question: Question,
-        outcome: Outcome,
-        miles: number,
-    ) => {
+    const maskFor = (key: string, question: Question, miles: number) => {
         const cached = masks.get(key);
         if (cached !== undefined) return cached;
         const verdict = judge(question, ctx);
-        const mask = verdict
-            ? Uint8Array.from(board.stops, (stop) =>
-                  verdict.outcomes(zoneAt(stop, miles)).includes(outcome)
-                      ? 1
-                      : 0,
-              )
-            : null;
+        if (!verdict) return null;
+        const choices = outcomesOf(question).map((answer) => ({
+            answer,
+            mask: new Uint8Array(board.stops.length),
+        }));
+        board.stops.forEach((stop, i) => {
+            const possible = verdict.outcomes(zoneAt(stop, miles));
+            for (const { answer, mask } of choices) {
+                if (possible.includes(answer)) mask[i] = 1;
+            }
+        });
+        for (const { answer, mask } of choices)
+            masks.set(maskKey(question, answer, miles), mask);
         for (const old of masks.keys()) {
-            if (masks.size < MEMO_LIMIT) break;
+            if (masks.size <= MEMO_LIMIT) break;
             masks.delete(old);
         }
-        masks.set(key, mask);
-        return mask;
+        return masks.get(key);
     };
 
     const analysisAt = (radius: number): Analysis => {
@@ -118,13 +122,8 @@ export function createAnalysis(board: Board, geography?: Geography): Analysis {
                         ? []
                         : [
                               {
-                                  key: JSON.stringify([
-                                      question,
-                                      outcome,
-                                      zoneMiles,
-                                  ]),
+                                  key: maskKey(question, outcome, zoneMiles),
                                   question,
-                                  outcome,
                                   zoneMiles,
                               },
                           ];
@@ -136,7 +135,6 @@ export function createAnalysis(board: Board, geography?: Geography): Analysis {
                     const mask = maskFor(
                         item.key,
                         item.question,
-                        item.outcome,
                         item.zoneMiles,
                     );
                     if (mask)

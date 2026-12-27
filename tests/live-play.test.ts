@@ -36,7 +36,6 @@ import {
     describe as describeQuestion,
     divider,
     outcomeLabel,
-    outcomesOf,
     previewAnswers,
     shapesOf,
 } from "@/live/play/questions";
@@ -49,6 +48,7 @@ import {
 import { placeName, searchStops } from "@/live/play/stops";
 import {
     type ExchangeRecord,
+    outcomesOf,
     type Question,
     questionSchema,
     type TeamView,

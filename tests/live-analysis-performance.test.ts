@@ -181,6 +181,23 @@ it("evaluates every question kind on the all-routes, all-stops board", () => {
         );
         expect(coldMs, label).toBeLessThan(COLD_BUDGET_MS);
         expect(suggestMs, label).toBeLessThan(WARM_BUDGET_MS);
+        if (
+            question.kind === "measuring" &&
+            question.subject.type === "municipality-border"
+        ) {
+            started = performance.now();
+            const closer = analysis.possibleIds([
+                { question, answer: code("closer") },
+            ]);
+            const previewMs = performance.now() - started;
+            rows.push(
+                `other municipal answer ${previewMs.toFixed(2)} ms, kept ${closer.size}`,
+            );
+            expect(closer.size + kept).toBeGreaterThan(board.stops.length);
+            expect(previewMs, "other municipal answer").toBeLessThan(
+                WARM_BUDGET_MS,
+            );
+        }
         evidence.push({ question, answer });
     }
     started = performance.now();

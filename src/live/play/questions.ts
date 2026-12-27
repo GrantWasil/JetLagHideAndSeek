@@ -9,10 +9,10 @@ import { type AreaLevel, findArea } from "@/live/geography";
 import {
     type Answer,
     type AnswerCode,
-    answerCodes,
     answerFits,
     type ExchangeRecord,
     type LandmarkCategory,
+    outcomesOf,
     type Question,
     type QuestionKind,
 } from "@/live/protocol";
@@ -220,13 +220,6 @@ export function describe(question: Question, atlas: Atlas): Description {
                 hint: question.requestPhoto ? "Photo requested." : undefined,
             };
     }
-}
-
-export function outcomesOf(question: Question): Outcome[] {
-    if (question.kind === "tentacles") {
-        return [...question.choices.map((_, index) => index), "outside"];
-    }
-    return [...answerCodes(question)];
 }
 
 export function previewAnswers(
