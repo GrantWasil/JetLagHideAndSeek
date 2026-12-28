@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../../../.."
+case "$*" in
+    doctor|host|directory|round|zones) ;;
+    *) echo "Usage: $0 doctor|host|directory|round|zones" >&2; exit 2 ;;
+esac
+if [[ ! -f dist-live/index.html ]]; then
+    echo "Run pnpm run build:live first." >&2
+    exit 1
+fi
+unset DISPLAY NO_COLOR FORCE_COLOR
+umask 077
+mkdir -p test-results/verify-denver
+proof=$(mktemp -d "$PWD/test-results/verify-denver/$1.XXXXXXXX")
+echo "Evidence: $proof"
+
+interrupt_verification() {
+    trap '' INT TERM
+    kill -INT "$runner" 2>/dev/null || true
+    wait "$runner" || true
+    exit "$1"
+}
+
+set -m
+node_modules/.bin/playwright test --config .agents/skills/verify-denver/playwright.config.ts \
+    --project "$1" --workers 1 --forbid-only --output "$proof/results" > >(tee "$proof/run.log") 2>&1 &
+runner=$!
+trap 'interrupt_verification 130' INT
+trap 'interrupt_verification 143' TERM
+wait "$runner"
