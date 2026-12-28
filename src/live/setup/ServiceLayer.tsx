@@ -12,15 +12,16 @@ import {
     leastFrequentByStop,
 } from "@/live/setup/service-map";
 import type { ReachGroup } from "@/live/setup/service-text";
-import { INK } from "@/live/stop-tiles";
+import { INK, stopRadiusOnMap } from "@/live/stop-tiles";
 
 const MUTED = "0.25";
 const LINE_WEIGHT = 4;
 const TAP_REACH = 18;
+const RIM_WIDTH = 4;
 /** Leaflet's own limit where a browser counts each tap as a first click. */
 const DOUBLE_TAP_MS = 200;
 
-type Dot = { lat: number; lng: number; color: string };
+type Dot = L.LatLngLiteral & { color: string; rim?: boolean };
 
 function canvasIn(map: L.Map, name: keyof typeof MAP_PANES): L.Canvas {
     const pane = mapPane(map, name);
@@ -36,28 +37,32 @@ function draw(map: L.Map, renderer: L.Canvas, paths: L.Path[]): () => void {
     };
 }
 
-const dotRadius = (zoom: number) => Math.min(7, Math.max(3.5, zoom - 6.5));
+function dotRadius(map: L.Map, dot: Dot): number {
+    if (dot.rim) return stopRadiusOnMap(map) + RIM_WIDTH;
+    return Math.min(7, Math.max(3.5, map.getZoom() - 6.5));
+}
 
 function useDots(dots: readonly Dot[]) {
     const map = useMap();
     useEffect(() => {
         if (dots.length === 0) return;
         const renderer = canvasIn(map, "live-service-stops");
-        const markers = dots.map(({ lat, lng, color }) =>
-            L.circleMarker([lat, lng], {
+        const markers = dots.map((dot) =>
+            L.circleMarker(dot, {
                 renderer,
-                radius: dotRadius(map.getZoom()),
+                radius: dotRadius(map, dot),
                 color: "#ffffff",
                 weight: 1.5,
-                fillColor: color,
+                fillColor: dot.color,
                 fillOpacity: 1,
                 interactive: false,
             }),
         );
         const erase = draw(map, renderer, markers);
         const resize = () => {
-            const radius = dotRadius(map.getZoom());
-            for (const marker of markers) marker.setRadius(radius);
+            markers.forEach((marker, i) =>
+                marker.setRadius(dotRadius(map, dots[i])),
+            );
         };
         map.on("zoomend", resize);
         return () => {
@@ -77,12 +82,14 @@ export function FrequencyLayer({
     lines,
     shapes,
     boundary,
+    suggestedIds,
     selectedId,
     onSelect,
 }: {
     lines: readonly LineService[];
     shapes: ReadonlyMap<string, TransitLine>;
     boundary: Ring;
+    suggestedIds: ReadonlySet<string>;
     selectedId: string | null;
     onSelect: (routeId: string | null) => void;
 }) {
@@ -106,11 +113,15 @@ export function FrequencyLayer({
         const stops = new Map(
             shapes.get(line.routeId)?.stops.map((stop) => [stop.id, stop]),
         );
-        return leastFrequentByStop(line.points).flatMap((point) => {
-            const stop = stops.get(point.stopId);
-            return stop ? [{ ...stop, color: frequencyBand(point).color }] : [];
-        });
-    }, [lines, shapes, selectedId]);
+        return leastFrequentByStop(line.points)
+            .flatMap((point) => {
+                const stop = stops.get(point.stopId);
+                if (!stop) return [];
+                const rim = suggestedIds.has(stop.id);
+                return [{ ...stop, color: frequencyBand(point).color, rim }];
+            })
+            .sort((a, b) => Number(b.rim) - Number(a.rim));
+    }, [lines, shapes, suggestedIds, selectedId]);
 
     useEffect(() => {
         const renderer = canvasIn(map, "live-service-lines");

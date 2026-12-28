@@ -1,0 +1,3 @@
+interface:
+    display_name: "Verify Denver Hide & Seek"
+    short_description: "Test Denver game flows in Chrome with a local Worker"

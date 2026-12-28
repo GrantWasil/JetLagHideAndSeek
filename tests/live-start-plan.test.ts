@@ -111,6 +111,7 @@ function planned(game: GameDraft, form: SuggestForm) {
         endMinute: 1020,
     });
     if (!plan.ok) throw new Error(plan.text);
+    if (plan.method !== "travel") throw new Error("expected a trip search");
     return plan;
 }
 
@@ -142,8 +143,8 @@ async function planFromStart(game: GameDraft, change?: Partial<SuggestForm>) {
     return { ...proposal, ids, reach, reached, use };
 }
 
-async function suggestInside(game: GameDraft) {
-    const form = openForm(game);
+async function suggestInside(game: GameDraft, start: "fixed" | "varied") {
+    const form = { ...openForm(game), start };
     return { form, ...(await search(planned(game, form).request)) };
 }
 
@@ -400,13 +401,13 @@ describe("using and undoing a plan", () => {
         });
         const used = then(before, plan.use);
         expect(gameDays(used)[0].start).toBe("10:30");
-        const again = await suggestInside(used);
-        expect(again.form).toMatchObject({
+        expect(openForm(used)).toMatchObject({
             mode: "inside",
-            start: "fixed",
+            start: "spaced",
             startId: UNION,
-            limit: "45",
+            limit: "100",
         });
+        const again = await suggestInside(used, "fixed");
         expect(again.proposal).toBeUndefined();
         const reopened = then(used, {
             type: "boundary",
@@ -436,7 +437,7 @@ describe("using and undoing a plan", () => {
         const edited = then(used, { type: "boundary", border: tighter });
         expect(staleReasons(edited)).toEqual(["border"]);
 
-        const { ids } = await suggestInside(edited);
+        const { ids } = await suggestInside(edited, "fixed");
         expect(ids.length).toBeGreaterThan(0);
         expect(ids.filter((id) => !holds(SMALL_BOUNDARY, id))).toEqual([]);
 
@@ -452,7 +453,7 @@ describe("using and undoing a plan", () => {
 describe("one start inside a border", () => {
     test("counts a final run on the first day and on later days", async () => {
         const game = setUp(SMALL, from(UNION));
-        const inside = await suggestInside(game);
+        const inside = await suggestInside(game, "fixed");
         const { rides, withRuns } = await finishesFrom(
             stopById.get(UNION)!,
             30,
@@ -468,11 +469,12 @@ describe("one start inside a border", () => {
             { limit: 100, start: "fixed", chosenRoutesOnly: false },
         );
         if (!later.ok) throw new Error(later.text);
+        if (later.method !== "travel") throw new Error("expected a search");
         expect((await search(later.request)).ids).toEqual(inside.ids);
     });
 
     test("different starts still count rides alone", async () => {
-        const { ids, reach } = await suggestInside(setUp(SMALL));
+        const { ids, reach } = await suggestInside(setUp(SMALL), "varied");
         expect(ids.length).toBeGreaterThan(0);
         expect(reach).toBeUndefined();
     });

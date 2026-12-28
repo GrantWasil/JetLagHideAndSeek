@@ -747,6 +747,7 @@ function GameScreen(props: GameScreenProps) {
                     onCommand={onCommand}
                     onTeam={onTeam}
                     onGames={onGames}
+                    loadDayBoard={session.loadDayBoard}
                     loadPhoto={loadPhoto}
                     storageKey={`${invite.gameId}:${view.team}`}
                 />

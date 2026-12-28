@@ -76,7 +76,7 @@ const days = (page: Page) => page.getByRole("region", { name: "Play days" });
 const review = (page: Page) =>
     page.getByRole("dialog", { name: "Review this day" });
 
-function smallLines(date: string): string[] {
+function smallBoard(date: string) {
     const catalog = parseCatalog(
         JSON.parse(
             readFileSync(
@@ -89,6 +89,11 @@ function smallLines(date: string): string[] {
         ),
     );
     const inside = stopsInside(serviceDay(catalog, date).stops, SMALL_BOUNDARY);
+    return { catalog, inside };
+}
+
+function smallLines(date: string): string[] {
+    const { catalog, inside } = smallBoard(date);
     const routeIds = new Set(inside.flatMap((stop) => stop.routeIds));
     return [...routeIds].map((id) => catalog.routeById.get(id)!.code).sort();
 }
@@ -579,6 +584,122 @@ test("changing a suggested day reviews fresh stops and saves exactly those", asy
         "0-2026-12-26",
         "1-2027-01-03",
     ]);
+});
+
+test("changing only the hours keeps the exact approved spaced stops", async ({
+    page,
+}) => {
+    await open(page, { suggest: "spaced", start: UNION });
+    await tab(page, "Game");
+    const times: string[] = [];
+    await page.route("**/live/times/**", (route) => {
+        times.push(route.request().url());
+        return route.abort();
+    });
+    await button(page, "Change Sun, Jan 3").click();
+    const form = page.getByRole("dialog", { name: "Change Sun, Jan 3" });
+    await form.getByLabel("Start time").fill("08:00");
+    await button(page, "Review stops").click();
+    await expect(review(page)).toContainText("20 stops");
+    await button(page, "Review change").click();
+    await confirm(page, "Change Sun, Jan 3?", "Save change");
+
+    await expect(days(page)).toContainText("8 AM – 5 PM · 20 stops");
+    const [saved] = await sent(page);
+    if (saved?.type !== "save-day") throw new Error("nothing saved");
+    const { inside } = smallBoard("2027-01-03");
+    expect(saved.day.stopIds).toEqual(
+        inside.slice(0, 20).map((stop) => stop.id),
+    );
+    expect(times).toEqual([]);
+});
+
+test("a slow saved list blocks replacing that date but allows picking a new one", async ({
+    page,
+}) => {
+    await open(page, { suggest: "spaced" });
+    await tab(page, "Game");
+    await page.evaluate(() => window.livePlay?.delayBoards?.(20_000));
+    await button(page, "Change Sun, Jan 3").click();
+    const form = page.getByRole("dialog", { name: "Change Sun, Jan 3" });
+    const date = form.getByLabel("Game date");
+    await expect(date).toHaveValue("2027-01-03");
+    await expect(form.getByRole("status")).toContainText("Loading saved stops");
+    await expect(button(page, "Review stops")).toBeDisabled();
+    await date.fill("2027-01-04");
+    await button(page, "Review stops").click();
+    await expect(review(page)).toContainText("40 stops");
+    await button(page, "Back").click();
+    await date.fill("2027-01-03");
+    await expect(button(page, "Review stops")).toBeDisabled();
+    expect(await sent(page)).toEqual([]);
+});
+
+test("a failed read lets the host retry their saved list or move to a new date", async ({
+    page,
+}) => {
+    await open(page, { suggest: "spaced" });
+    await tab(page, "Game");
+    await page.evaluate(() => {
+        window.livePlay!.failNextBoard = true;
+    });
+    await button(page, "Change Sun, Jan 3").click();
+    const form = page.getByRole("dialog", { name: "Change Sun, Jan 3" });
+    await expect(form.getByRole("alert")).toContainText("saved stops");
+    await expect(button(page, "Review stops")).toHaveCount(0);
+    const date = form.getByLabel("Game date");
+    await date.fill("2027-01-04");
+    await button(page, "Review stops").click();
+    await expect(review(page)).toContainText("40 stops");
+    await button(page, "Back").click();
+    await date.fill("2027-01-03");
+    await button(page, "Try again").click();
+    await button(page, "Review stops").click();
+    await expect(review(page)).toContainText("20 stops");
+    expect(await sent(page)).toEqual([]);
+});
+
+test("a changed RTD schedule explains why the host sees fresh spaced stops", async ({
+    page,
+}) => {
+    await open(page, { suggest: "spaced" });
+    await page.route(SCHEDULE, async (route) => {
+        const schedule = await (await route.fetch()).json();
+        schedule.feedVersion += "-new";
+        await route.fulfill({ json: schedule });
+    });
+    await tab(page, "Game");
+    await button(page, "Change Sun, Jan 3").click();
+    await page.getByLabel("Start time").fill("08:00");
+    await button(page, "Review stops").click();
+    await expect(review(page)).toContainText("40 stops");
+    await expect(review(page)).toContainText("The RTD schedule changed");
+    await expect(review(page)).toContainText("stops you added or removed");
+    await button(page, "Review change").click();
+    await cancel(page);
+    await expect(review(page)).toContainText("The RTD schedule changed");
+    expect(await sent(page)).toEqual([]);
+    expect((await viewOf(page, "b"))?.plan?.days[1].count).toBe(20);
+});
+
+test("moving a spaced day to a different date picks fresh stops without a timetable", async ({
+    page,
+}) => {
+    await open(page, { suggest: "spaced", start: UNION });
+    await page.route("**/live/times/**", (route) => route.abort());
+    await tab(page, "Game");
+    await button(page, "Change Sun, Jan 3").click();
+    const form = page.getByRole("dialog", { name: "Change Sun, Jan 3" });
+    await form.getByLabel("Game date").fill("2027-01-04");
+    await button(page, "Review stops").click();
+    await expect(review(page)).toContainText("40 stops");
+    await button(page, "Review change").click();
+    await confirm(page, "Replace Sun, Jan 3 with Mon, Jan 4?", "Save change");
+    await expect(days(page)).toContainText("Mon, Jan 4");
+    const [saved] = await sent(page);
+    if (saved?.type !== "save-day") throw new Error("nothing saved");
+    expect(saved.replaces).toBe("2027-01-03");
+    expect(saved.day.stopIds).toHaveLength(40);
 });
 
 test("an edit made on another phone blocks the stale review", async ({

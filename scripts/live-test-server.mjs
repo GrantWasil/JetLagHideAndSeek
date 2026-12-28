@@ -21,11 +21,12 @@ function freePort() {
     });
 }
 
-export async function startWorker(scratch, requestedPort) {
+export async function startWorker(scratch, requestedPort, signal) {
     const port = requestedPort ?? (await freePort());
     const empty = join(scratch, ".env");
     writeFileSync(empty, "");
     const inspector = await freePort();
+    signal?.throwIfAborted();
     const output = [];
     const child = spawn(
         join(ROOT, "node_modules/.bin/wrangler"),
@@ -71,8 +72,13 @@ export async function startWorker(scratch, requestedPort) {
             process.kill(-child.pid, "SIGTERM");
         await exited;
     };
+    signal?.addEventListener("abort", stop, { once: true });
     const base = `http://127.0.0.1:${port}`;
-    for (let attempt = 0; attempt < 120 && child.exitCode === null; attempt++) {
+    for (
+        let attempt = 0;
+        attempt < 120 && child.exitCode === null && !signal?.aborted;
+        attempt++
+    ) {
         try {
             const response = await fetch(`${base}/api/games`);
             await response.arrayBuffer();
@@ -97,13 +103,18 @@ export async function startWorker(scratch, requestedPort) {
 }
 
 if (import.meta.main) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    // Not once: a repeated Ctrl+C would kill this process before it cleans up.
+    process.on("SIGINT", () => controller.abort());
+    process.on("SIGTERM", () => controller.abort());
     const scratch = mkdtempSync(join(tmpdir(), "live-browser-"));
     try {
-        const server = await startWorker(scratch, Number(process.argv[2]));
-        const stop = () => void server.stop();
-        process.once("SIGINT", stop);
-        process.once("SIGTERM", stop);
+        const port = Number(process.argv[2]);
+        const server = await startWorker(scratch, port, signal);
         await server.exited;
+    } catch (error) {
+        if (!signal.aborted) throw error;
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }

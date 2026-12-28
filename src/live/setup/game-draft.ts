@@ -4,10 +4,12 @@ import {
     type DayInput,
     MAX_PLAY_DAYS,
     type PlayDay,
+    type SuggestionMethod,
     type SuggestionSettings,
 } from "@/live/plan";
 import { type DayDraft, validDay } from "@/live/setup/DayFields";
 import {
+    type Basis,
     denverToday,
     fieldErrors,
     formatDate,
@@ -39,6 +41,7 @@ interface UsedSuggestion {
     settings: SuggestionSettings;
     madeFor: Hours;
     startBefore: string;
+    plannedFromStart: boolean;
 }
 
 export interface Approval {
@@ -201,6 +204,7 @@ function editGame(
                     madeFor: next,
                     startBefore:
                         usedSuggestion(game)?.startBefore ?? hours.start,
+                    plannedFromStart: action.suggest.border !== undefined,
                 },
             };
         }
@@ -293,16 +297,23 @@ export function gameProblems(
     ].filter((problem) => !!problem);
 }
 
-export function staleReasons(game: GameDraft): string[] {
+type Change = Basis | "hours";
+
+const IGNORED: Record<SuggestionMethod, readonly Change[]> = {
+    spaced: ["start", "hiding time", "hours"],
+    varied: ["start"],
+    fixed: [],
+};
+
+export function staleReasons(game: GameDraft): Change[] {
     const used = usedSuggestion(game);
     if (!used) return [];
     const { settings, madeFor } = used;
-    const reasons: string[] = suggestionChanges(game.setup).filter(
-        (basis) => basis !== "start" || settings.start === "fixed",
-    );
+    const changes: Change[] = suggestionChanges(game.setup);
     const { start, end } = game.hours;
-    if (start !== madeFor.start || end !== madeFor.end) reasons.push("hours");
-    return reasons;
+    if (start !== madeFor.start || end !== madeFor.end) changes.push("hours");
+    const ignored = IGNORED[settings.start];
+    return changes.filter((change) => !ignored.includes(change));
 }
 
 /** The rules every day shares: all chosen lines and only hand exclusions. */
@@ -325,24 +336,19 @@ export function openForm(
             startId: startStopId ?? null,
             time: game.hours.start,
         };
-    const settings = usedSuggestion(game)?.settings;
-    return {
-        ...reopenForm(
-            settings
-                ? {
-                      ...form,
-                      limit: String(settings.limit),
-                      chosenRoutesOnly: settings.chosenRoutesOnly,
-                  }
-                : form,
-            game.setup,
-        ),
-        time: game.hours.start,
-    };
+    const used = usedSuggestion(game);
+    if (used) {
+        form.chosenRoutesOnly = used.settings.chosenRoutesOnly;
+        if (!used.plannedFromStart) {
+            form.start = used.settings.start;
+            form.limit = String(used.settings.limit);
+        }
+    }
+    return { ...reopenForm(form, game.setup), time: game.hours.start };
 }
 
 export function trialDay(day: PlayDay, form: SuggestForm): PlayDay | null {
-    if (form.start === "varied") return day;
+    if (form.start !== "fixed") return day;
     const startMinute = parseTime(form.time);
     return startMinute === null ? null : { ...day, startMinute };
 }

@@ -254,6 +254,7 @@ test("a blocked search can retry and both teams get the suggested stops", async 
     await openSetup(page);
     await page.getByLabel("Game date").fill("2026-12-26");
     await button(page, "Suggest stops").click();
+    await page.getByRole("radio", { name: "Different starts" }).check();
     await page.evaluate(() => {
         window.Worker = new Proxy(window.Worker, {
             construct(Worker) {

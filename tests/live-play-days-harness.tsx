@@ -65,7 +65,12 @@ class LocalGame {
             startStopId: params.get("start") ?? undefined,
         };
         const suggestion = params.has("suggest")
-            ? ({ limit: 40, start: "varied", chosenRoutesOnly: true } as const)
+            ? ({
+                  limit: 40,
+                  start:
+                      params.get("suggest") === "spaced" ? "spaced" : "varied",
+                  chosenRoutesOnly: true,
+              } as const)
             : undefined;
         const created = createPlan(catalog, template, {
             suggestion,
@@ -172,12 +177,25 @@ class LocalGame {
             snapshot: async (_: Invite, poll?: Poll) =>
                 answer(this.poll(team, poll)),
             board: async (_, __, key) => {
-                const { current } = this.plan;
-                const board = this.boards.get(current.key);
+                const { current, days } = this.plan;
+                const requested = key ?? current.key;
+                const board = this.boards.get(requested);
+                if (window.livePlay?.failNextBoard) {
+                    window.livePlay.failNextBoard = false;
+                    return {
+                        ok: false,
+                        failure: { kind: "server", status: 503 },
+                    };
+                }
                 await new Promise((done) =>
                     setTimeout(done, this.boardDelayMs),
                 );
-                if (key !== current.key || !board) return reject("stale-plan");
+                if (
+                    !board ||
+                    (requested !== current.key &&
+                        !days.some((day) => day.key === requested))
+                )
+                    return reject("stale-plan");
                 return answer(parseBoard(JSON.parse(JSON.stringify(board))));
             },
             command: async (_, { command }: Action) => {
@@ -300,6 +318,7 @@ function Phone({ game, params }: { game: LocalGame; params: URLSearchParams }) {
                     onCommand={onCommand}
                     onTeam={note("team")}
                     onGames={note("games")}
+                    loadDayBoard={session.loadDayBoard}
                     loadPhoto={() => Promise.reject(new Error("no photos"))}
                 />
             </div>

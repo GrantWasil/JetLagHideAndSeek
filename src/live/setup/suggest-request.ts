@@ -1,4 +1,5 @@
 import { type Ring, type Setup, type Size, SIZE_GUIDANCE } from "@/live/board";
+import type { SuggestionMethod, SuggestionSettings } from "@/live/plan";
 import {
     borderFromRing,
     closeRing,
@@ -18,6 +19,7 @@ import {
     METERS_PER_DEGREE,
     type Road,
 } from "@/live/setup/roads";
+import type { SpacingInput } from "@/live/setup/spacing";
 import type { Found, PostedBorder } from "@/live/setup/start-plan";
 import type { Start, SuggestHours } from "@/live/setup/suggest";
 import type {
@@ -36,7 +38,7 @@ export interface SuggestForm {
     mode: SuggestMode;
     size: Size;
     limit: string;
-    start: Start["kind"];
+    start: SuggestionMethod;
     startId: string | null;
     time: string;
     chosenRoutesOnly: boolean;
@@ -44,8 +46,12 @@ export interface SuggestForm {
 
 export type SuggestField = "limit" | "start" | "time";
 
+export type SuggestSearch =
+    | { method: "spaced"; input: SpacingInput }
+    | { method: "travel"; request: SuggestRequest };
+
 export type SuggestPlan =
-    | { ok: true; request: SuggestRequest; routeIds: string[]; kept: number }
+    | ({ ok: true; routeIds: string[]; kept: number } & SuggestSearch)
     | { ok: false; text: string; field?: SuggestField };
 
 export function suggestForm(
@@ -59,7 +65,7 @@ export function suggestForm(
         limit: String(
             planning ? PLAN_LIMIT[size] : SIZE_GUIDANCE[size].stops[1],
         ),
-        start: planning ? "fixed" : "varied",
+        start: planning ? "fixed" : "spaced",
         startId: null,
         time: "10:00",
         chosenRoutesOnly: false,
@@ -71,7 +77,6 @@ export function reopenForm(form: SuggestForm, state: SetupState): SuggestForm {
     const current = form.size === size ? form : suggestForm(size);
     return {
         ...current,
-        start: startStopId ? "fixed" : "varied",
         startId: startStopId ?? null,
         chosenRoutesOnly:
             current.chosenRoutesOnly ||
@@ -119,7 +124,13 @@ export function planSuggestion(
         text,
         field,
     });
-    const setupError = Object.values(fieldErrors(catalog, draft))[0];
+    const planning = form.mode === "fromStart";
+    const method = planning ? "fixed" : form.start;
+    const spaced = method === "spaced";
+    const errors = fieldErrors(catalog, draft);
+    const setupError = spaced
+        ? (errors.date ?? errors.radiusMiles)
+        : Object.values(errors)[0];
     if (setupError) return problem(setupError);
 
     const [min, max] = SIZE_GUIDANCE[draft.size].stops;
@@ -129,7 +140,7 @@ export function planSuggestion(
             `Enter a stop limit from ${min} to ${max} for ${SIZE_LABEL[draft.size]}.`,
             "limit",
         );
-    if (hours && !validHours(hours))
+    if (!spaced && hours && !validHours(hours))
         return problem("Choose a start time and a later end time.", "time");
 
     const { date, boundary, hidingMinutes, radiusMiles } = previewSetup(
@@ -138,7 +149,7 @@ export function planSuggestion(
     );
     const day = serviceDay(catalog, date);
     let start: Start = { kind: "varied" };
-    if (form.start === "fixed") {
+    if (method === "fixed") {
         const stop = day.stops.find((stop) => stop.id === form.startId);
         if (!stop) return problem("Choose where hiders start.", "start");
         const departureMinutes = hours
@@ -149,7 +160,6 @@ export function planSuggestion(
         start = { kind: "fixed", stop, departureMinutes };
     }
 
-    const planning = form.mode === "fromStart";
     const inside = planning ? "" : " inside the border";
     const pool = (
         planning ? day.stops : stopsInside(day.stops, boundary)
@@ -167,7 +177,8 @@ export function planSuggestion(
         );
     const added = draft.suggested?.addedIds;
     const candidates = pool.filter((stop) => !added?.has(stop.id));
-    const kept = pool.length - candidates.length;
+    const retained = pool.filter((stop) => added?.has(stop.id));
+    const kept = retained.length;
     if (!candidates.length)
         return problem(
             "You already added every available stop. Keep this list or change the routes or border.",
@@ -181,8 +192,20 @@ export function planSuggestion(
             `You added ${kept} stops yourself. Raise the limit or exclude some.`,
             "limit",
         );
+    const routeIds = form.chosenRoutesOnly
+        ? []
+        : (spaced || hours ? catalog : day).routes.map((route) => route.id);
+    if (spaced)
+        return {
+            ok: true,
+            method: "spaced",
+            input: { candidates, retained, slots: limit - kept, radiusMiles },
+            routeIds,
+            kept,
+        };
     return {
         ok: true,
+        method: "travel",
         request: {
             catalog,
             date,
@@ -198,15 +221,10 @@ export function planSuggestion(
                 ...(hours && { hours }),
             },
             ...(planning && {
-                outline: {
-                    size: draft.size,
-                    added: pool.filter((stop) => added?.has(stop.id)),
-                },
+                outline: { size: draft.size, added: retained },
             }),
         },
-        routeIds: form.chosenRoutesOnly
-            ? []
-            : (hours ? catalog : day).routes.map((route) => route.id),
+        routeIds,
         kept,
     };
 }
@@ -219,12 +237,8 @@ export function planDaySuggestion(
     catalog: Catalog,
     template: Setup,
     { date, startMinute, endMinute }: SuggestHours & { date: string },
-    settings: {
-        limit: number;
-        start: Start["kind"];
-        chosenRoutesOnly: boolean;
-    },
-): { ok: true; request: SuggestRequest } | { ok: false; text: string } {
+    settings: SuggestionSettings,
+): ({ ok: true } & SuggestSearch) | { ok: false; text: string } {
     const { size, startStopId } = template;
     const plan = planSuggestion(
         catalog,
@@ -252,7 +266,7 @@ export function planDaySuggestion(
         },
         { startMinute, endMinute },
     );
-    if (plan.ok) return { ok: true, request: plan.request };
+    if (plan.ok) return plan;
     if (plan.field !== "start" || !startStopId)
         return { ok: false, text: plan.text };
     const start = catalog.stops.find((stop) => stop.id === startStopId);

@@ -8,6 +8,7 @@ import {
     type SuggestionSettings,
 } from "@/live/plan";
 import { formatCount, formatDate } from "@/live/setup/draft";
+import { spacedStops } from "@/live/setup/spacing";
 import type { Suggestion } from "@/live/setup/suggest";
 import { findStops, planDaySuggestion } from "@/live/setup/suggest-request";
 import type { SuggestRequest } from "@/live/setup/suggest-worker";
@@ -103,9 +104,10 @@ function prepare(game: ReviewGame, day: PlayDay): DayStage {
         return showStops(game, day, firstStopIds);
     if (!suggestion) return showStops(game, day);
     const plan = planDaySuggestion(catalog, template, day, suggestion);
-    return plan.ok
-        ? { status: "searching", request: plan.request }
-        : blocked(plan.text);
+    if (!plan.ok) return blocked(plan.text);
+    return plan.method === "spaced"
+        ? showStops(game, day, spacedStops(plan.input))
+        : { status: "searching", request: plan.request };
 }
 
 function show(

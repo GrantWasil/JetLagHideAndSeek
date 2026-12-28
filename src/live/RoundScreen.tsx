@@ -134,14 +134,14 @@ function useStable<A extends unknown[]>(fn: (...args: A) => void) {
 }
 
 export function RoundScreen(props: RoundScreenProps) {
-    const { view, connected, busy, onCommand } = props;
+    const { view, connected, busy } = props;
     const kept = useKept(view);
     const blocked = !connected
         ? "You're offline. Shared actions come back when you reconnect."
         : busy
           ? "Wait for the last action to finish."
           : null;
-    const days = useDaySettings(dated(view), blocked, onCommand);
+    const days = useDaySettings(dated(view), blocked, props);
     return (
         <>
             <Round

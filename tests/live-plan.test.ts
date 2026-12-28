@@ -282,6 +282,7 @@ describe("planned days on the wire", () => {
         for (const valid of [
             anyRoute,
             { limit: 500, chosenRoutesOnly: true, start: "fixed" },
+            { limit: 500, chosenRoutesOnly: false, start: "spaced" },
         ]) {
             expect(planInputSchema.parse(input(valid))).toEqual(input(valid));
         }
@@ -434,6 +435,11 @@ describe("a board for each day", () => {
                 fixed,
             ),
         ).toEqual([]);
+        const spaced: SuggestionSettings = { ...anyRoute, start: "spaced" };
+        expect(dayIssues(catalog, template, picks, spaced)).toEqual([]);
+        expect(dayIssues(catalog, template, day, spaced)).toEqual([
+            "invalidSetup stopIds",
+        ]);
     });
 
     it("refuses a day when the meeting stop has no service", () => {

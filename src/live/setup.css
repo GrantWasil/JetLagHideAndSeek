@@ -586,6 +586,10 @@
     position: relative;
 }
 
+.segmented .is-wide {
+    grid-column: 1 / -1;
+}
+
 .segmented input {
     position: absolute;
     inset: -4px 0;

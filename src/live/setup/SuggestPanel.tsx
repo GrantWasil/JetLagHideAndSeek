@@ -9,7 +9,7 @@ import {
 } from "react";
 
 import { SIZE_GUIDANCE } from "@/live/board";
-import type { PlayDay } from "@/live/plan";
+import type { PlayDay, SuggestionMethod } from "@/live/plan";
 import { dayHours } from "@/live/setup/DayFields";
 import {
     formatCount,
@@ -27,6 +27,7 @@ import {
     usedSuggestion,
 } from "@/live/setup/game-draft";
 import { sentenceList } from "@/live/setup/GameTab";
+import { spacedStops } from "@/live/setup/spacing";
 import type { Found } from "@/live/setup/start-plan";
 import { describe } from "@/live/setup/StopPicker";
 import type { Sample, Start } from "@/live/setup/suggest";
@@ -39,17 +40,31 @@ import { StartStar } from "@/live/StartStar";
 import { StopGlyph } from "@/live/StopGlyph";
 import type { Catalog, DayStop, TransitRoute } from "@/live/transit";
 
+interface Ready {
+    status: "ready";
+    kept: number;
+    action: SuggestAction;
+}
+interface SpacedRun extends Ready {
+    method: "spaced";
+    available: number;
+}
+interface TravelRun extends Ready {
+    method: "travel";
+    start: Start;
+    suggestion: Found;
+    view: "reach" | "stops";
+}
 export type SuggestRun =
     | { status: "idle" | "working" | "unavailable" | "empty" }
-    | {
-          status: "ready";
-          start: Start;
-          suggestion: Found;
-          kept: number;
-          action: SuggestAction;
-          view: "reach" | "stops";
-      };
-type ReadyRun = Extract<SuggestRun, { status: "ready" }>;
+    | SpacedRun
+    | TravelRun;
+
+const METHODS: { start: SuggestionMethod; label: string }[] = [
+    { start: "spaced", label: "Spaced Rail + Bus" },
+    { start: "varied", label: "Different starts" },
+    { start: "fixed", label: "One start" },
+];
 
 const VIEWS = [
     { view: "reach", label: "All in reach" },
@@ -131,10 +146,10 @@ function ViewPicker({
     hiding,
     onView,
 }: {
-    view: ReadyRun["view"];
+    view: TravelRun["view"];
     inReach: number;
     hiding: number;
-    onView: (view: ReadyRun["view"]) => void;
+    onView: (view: TravelRun["view"]) => void;
 }) {
     return (
         <fieldset className="field">
@@ -167,6 +182,57 @@ function ViewPicker({
     );
 }
 
+function CheckService({ onService }: { onService: () => void }) {
+    return (
+        <button
+            type="button"
+            className="secondary tinted"
+            id="suggest-service"
+            onClick={onService}
+        >
+            <TrainFront aria-hidden size={18} />
+            Check service
+        </button>
+    );
+}
+
+const keptText = (kept: number) =>
+    ` The map also keeps ${formatCount(kept)} extra ${kept === 1 ? "stop" : "stops"} you added.`;
+
+function SpacedList({
+    run: { action, available, kept },
+    onService,
+    children,
+}: {
+    run: SpacedRun;
+    onService: () => void;
+    children: ReactNode;
+}) {
+    const all = action.stopIds.length === available;
+    return (
+        <section className="reach num" aria-label="Suggested stops">
+            <p>
+                Reach a listed stop before hiding time ends. Take any RTD route,
+                walk or run.
+            </p>
+            {all && <p>This list includes every eligible stop.</p>}
+            {kept > 0 && (
+                <p>
+                    The total includes {formatCount(kept)}{" "}
+                    {kept === 1 ? "stop" : "stops"} you added.
+                </p>
+            )}
+            {children}
+            <CheckService onService={onService} />
+            <p className="help">
+                {action.routeIds.length > 0 &&
+                    "Using these stops also selects every RTD route. "}
+                Reach estimates trips without changing this list.
+            </p>
+        </section>
+    );
+}
+
 function Reach({
     run,
     minutes,
@@ -174,7 +240,7 @@ function Reach({
     onService,
     children,
 }: {
-    run: ReadyRun;
+    run: TravelRun;
     minutes: string;
     onRun: (run: SuggestRun) => void;
     onService: () => void;
@@ -225,8 +291,7 @@ function Reach({
                     ` This border keeps ${total} of them as hiding stops and leaves ${formatCount(proposal.reachableOutside)} outside.`}
                 {byRun > 0 &&
                     ` ${formatCount(byRun)} suggested ${byRun === 1 ? "stop needs" : "stops need"} a final run.`}
-                {kept > 0 &&
-                    ` The map also keeps ${formatCount(kept)} extra ${kept === 1 ? "stop" : "stops"} you added.`}
+                {kept > 0 && keptText(kept)}
                 {proposal &&
                     proposal.addedOutside > 0 &&
                     ` ${formatCount(proposal.addedOutside)} ${proposal.addedOutside === 1 ? "stop you added is" : "stops you added are"} outside this border.`}
@@ -239,15 +304,7 @@ function Reach({
                 </p>
             ) : null}
             {children}
-            <button
-                type="button"
-                className="secondary tinted"
-                id="suggest-service"
-                onClick={onService}
-            >
-                <TrainFront aria-hidden size={18} />
-                Check service
-            </button>
+            <CheckService onService={onService} />
             {start.kind === "varied" ? (
                 <Trips samples={samples} pool={reachableCandidateCount} />
             ) : null}
@@ -389,7 +446,7 @@ export function SuggestPanel({
     onForm: (form: SuggestForm) => void;
     onField: (id: string) => void;
     onRun: (run: SuggestRun) => void;
-    onApply: (action: SuggestAction) => void;
+    onApply: () => void;
     onService: () => void;
     onCancel: () => void;
 }) {
@@ -430,9 +487,28 @@ export function SuggestPanel({
 
     const change = (edit: Partial<SuggestForm>) => onForm({ ...form, ...edit });
 
+    function changeMethod(start: SuggestionMethod) {
+        if (start === "spaced") {
+            change({ start, startId: draft.startStopId ?? null });
+        } else {
+            change({ start });
+        }
+    }
+
     async function find() {
         if (!plan.ok) return onField(`suggest-${plan.field}`);
-        const { request, routeIds, kept } = plan;
+        const { routeIds, kept } = plan;
+        if (plan.method === "spaced") {
+            const stopIds = spacedStops(plan.input);
+            return onRun({
+                status: "ready",
+                method: "spaced",
+                available: plan.input.candidates.length,
+                kept,
+                action: { type: "suggest", stopIds, routeIds },
+            });
+        }
+        const { request } = plan;
         const { start } = request.input;
         const controller = new AbortController();
         job.current = controller;
@@ -446,6 +522,7 @@ export function SuggestPanel({
         const { proposal } = suggestion;
         onRun({
             status: "ready",
+            method: "travel",
             start,
             suggestion,
             kept: kept - (proposal?.addedOutside ?? 0),
@@ -454,9 +531,6 @@ export function SuggestPanel({
                 type: "suggest",
                 stopIds: suggestion.ids,
                 routeIds,
-                ...(start.kind === "fixed" && {
-                    startStopId: start.stop.id,
-                }),
                 ...(proposal && { border: proposal.border }),
             },
         });
@@ -484,7 +558,8 @@ export function SuggestPanel({
     const [min, max] = SIZE_GUIDANCE[draft.size].stops;
     const stopNamed = (id: string | null | undefined) =>
         stops.find((stop) => stop.id === id);
-    const chosen = form.start === "fixed" ? stopNamed(form.startId) : undefined;
+    const chosen =
+        form.start === "varied" ? undefined : stopNamed(form.startId);
     const gameStart = stopNamed(draft.startStopId);
     const startText =
         planning && chosen
@@ -492,7 +567,7 @@ export function SuggestPanel({
             : chosen && chosen.id !== gameStart?.id
               ? `If you use these stops, ${chosen.name} becomes the start both teams see.`
               : gameStart &&
-                `${gameStart.name} ${chosen ? "is" : "stays"} the start both teams see.`;
+                `${gameStart.name} ${form.start === "fixed" ? "is" : "stays"} the start both teams see.`;
     const startNote = startText ? (
         <p className="start-note" role="status">
             <StartStar />
@@ -518,7 +593,11 @@ export function SuggestPanel({
             {stopCard}
             <div className="panel-scroll" ref={scroller}>
                 <div className="game-tab">
-                    {ready ? (
+                    {!ready ? null : run.method === "spaced" ? (
+                        <SpacedList run={run} onService={onService}>
+                            {startNote}
+                        </SpacedList>
+                    ) : (
                         <Reach
                             run={run}
                             minutes={draft.hidingMinutes}
@@ -527,46 +606,64 @@ export function SuggestPanel({
                         >
                             {startNote}
                         </Reach>
-                    ) : null}
+                    )}
                     <fieldset className="field">
                         <legend>
                             {planning
                                 ? "Where you meet each round"
-                                : "Where hiders start"}
+                                : "How to pick stops"}
                         </legend>
                         {planning ? null : (
                             <div className="segmented">
-                                {(["varied", "fixed"] as const).map((start) => (
-                                    <label key={start}>
+                                {METHODS.map(({ start, label }) => (
+                                    <label
+                                        key={start}
+                                        className={
+                                            start === "spaced"
+                                                ? "is-wide"
+                                                : undefined
+                                        }
+                                    >
                                         <input
                                             type="radio"
                                             name="suggest-from"
                                             checked={form.start === start}
-                                            onChange={() => change({ start })}
+                                            onChange={() => changeMethod(start)}
                                         />
-                                        <span>
-                                            {start === "varied"
-                                                ? "Different starts"
-                                                : "One start"}
-                                        </span>
+                                        <span>{label}</span>
                                     </label>
                                 ))}
                             </div>
                         )}
-                        {form.start === "varied" ? (
+                        {form.start === "spaced" ? (
                             <p className="help">
+                                Starts with rail stations, then fills the widest
+                                gaps with rail or bus. It doesn’t depend on
+                                where or when hiders start.
+                            </p>
+                        ) : form.start === "varied" ? (
+                            <p className="help">
+                                Lists only stops that sample trips can reach.
                                 For role swaps, try starts across the map on{" "}
                                 {formatDate(day.date)}, {dayHours(day)} Denver
                                 time.
                             </p>
                         ) : (
-                            <StartPicker
-                                stops={stops}
-                                chosen={chosen}
-                                routeById={catalog.routeById}
-                                blocked={blockedBy("start")}
-                                onChoose={(startId) => change({ startId })}
-                            />
+                            <>
+                                {planning ? null : (
+                                    <p className="help">
+                                        Lists only stops in reach from where
+                                        hiders start.
+                                    </p>
+                                )}
+                                <StartPicker
+                                    stops={stops}
+                                    chosen={chosen}
+                                    routeById={catalog.routeById}
+                                    blocked={blockedBy("start")}
+                                    onChoose={(startId) => change({ startId })}
+                                />
+                            </>
                         )}
                         {planning && !chosen ? (
                             <p className="help">
@@ -602,8 +699,9 @@ export function SuggestPanel({
                                 starts on {formatDate(day.date)}.
                             </p>
                             <p className="help">
-                                Hiders can finish with one run of up to half a
-                                mile, estimated at 12 minutes a mile.
+                                The estimate includes a final run of up to half
+                                a mile at 12 minutes a mile. You can run
+                                farther.
                             </p>
                         </div>
                     ) : null}
@@ -686,9 +784,7 @@ export function SuggestPanel({
                         disabled={working}
                         data-blocked={plan.ok ? undefined : ""}
                         aria-describedby={plan.ok ? undefined : messageId}
-                        onClick={() =>
-                            ready ? onApply(run.action) : void find()
-                        }
+                        onClick={() => (ready ? onApply() : void find())}
                     >
                         {working ? (
                             <>
@@ -745,7 +841,7 @@ export function SuggestStatus({
         >
             <p>
                 {!suggested
-                    ? `Use RTD schedules to pick up to ${SIZE_GUIDANCE[size].stops[1]} hiding stops.`
+                    ? `Spread up to ${SIZE_GUIDANCE[size].stops[1]} rail and bus hiding stops across your border.`
                     : changes.length
                       ? `Suggested stops are out of date. You changed the ${sentenceList(changes)}. No new stops were added.`
                       : `Using suggested stops. Undo brings back your earlier ${sentenceList(restored)}.`}

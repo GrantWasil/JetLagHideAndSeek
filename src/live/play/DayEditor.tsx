@@ -4,10 +4,12 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { LoaderCircle, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import type { Board } from "@/live/board";
 import {
     createDayBoard,
     type DayInput,
     type DayRef,
+    isDayCurrent,
     type PlayDay,
 } from "@/live/plan";
 import type { RoundScreenProps } from "@/live/screen";
@@ -36,25 +38,41 @@ type Step =
     | { at: "form" | "confirm" }
     | { at: "review"; day: PlayDay; stopIds?: string[] };
 
-function useSchedule() {
-    const [catalog, setCatalog] = useState<Catalog>();
-    const [failed, setFailed] = useState(false);
+function useSchedule(
+    loadDayBoard: RoundScreenProps["loadDayBoard"],
+    key?: string,
+) {
+    const [catalog, setCatalog] = useState<Catalog | null>();
+    const [saved, setSaved] = useState<Board | null>();
     const [attempt, setAttempt] = useState(0);
     useEffect(() => {
         const controller = new AbortController();
-        setFailed(false);
-        fetch(CATALOG_PATH, { cache: "no-cache", signal: controller.signal })
+        const { signal } = controller;
+        fetch(CATALOG_PATH, { cache: "no-cache", signal })
             .then((response) => {
                 if (!response.ok) throw new Error("Schedule unavailable");
                 return response.json();
             })
-            .then((raw) => setCatalog(parseCatalog(raw)))
-            .catch(() => {
-                if (!controller.signal.aborted) setFailed(true);
+            .then(parseCatalog)
+            .catch(() => null)
+            .then((schedule) => {
+                if (!signal.aborted) setCatalog(schedule);
             });
+        if (key) {
+            loadDayBoard(key, signal)
+                .catch(() => null)
+                .then((board) => {
+                    if (!signal.aborted) setSaved(board);
+                });
+        }
         return () => controller.abort();
-    }, [attempt]);
-    return { catalog, failed, retry: () => setAttempt((n) => n + 1) };
+    }, [attempt, key, loadDayBoard]);
+    function retry() {
+        setCatalog(undefined);
+        setSaved(undefined);
+        setAttempt((n) => n + 1);
+    }
+    return { catalog, saved, retry };
 }
 
 export function DayEditor({
@@ -62,17 +80,20 @@ export function DayEditor({
     target,
     blocked,
     onCommand,
+    loadDayBoard,
     onClose,
 }: {
     view: DatedView;
     target: DayRef | null;
     blocked: string | null;
     onCommand: RoundScreenProps["onCommand"];
+    loadDayBoard: RoundScreenProps["loadDayBoard"];
     onClose: (saved?: PlayDay) => void;
 }) {
     const { plan } = view;
     const { template, suggestion } = plan;
-    const { catalog, failed, retry } = useSchedule();
+    const savedKey = suggestion?.start === "spaced" ? target?.key : undefined;
+    const { catalog, saved, retry } = useSchedule(loadDayBoard, savedKey);
     const [step, setStep] = useState<Step>({ at: "form" });
     const [edited, setEdited] = useState<DayDraft>();
     const form = useRef<HTMLFormElement>(null);
@@ -82,9 +103,17 @@ export function DayEditor({
         edited ?? (catalog && draftDay(target ?? nextPlayDay(plan, catalog)));
     const conflict = changedElsewhere(plan, target);
     const errorIn = (value: DayDraft) =>
-        catalog && dayError(plan, target, value, catalog);
+        catalog ? dayError(plan, target, value, catalog) : undefined;
     const day = draft && !errorIn(draft) && validDay(draft);
     const removal = day ? storedRemovalWarning(view, [day]) : undefined;
+    const needsSaved = savedKey !== undefined && draft?.date === target?.date;
+    const loadingSaved = Boolean(catalog) && needsSaved && saved === undefined;
+    const loadError =
+        catalog === null
+            ? "The RTD schedule didn’t load. Check your connection and try again."
+            : needsSaved && saved === null
+              ? "Your saved stops didn’t load. Try again or choose another date."
+              : null;
 
     async function save(day: DayInput) {
         if (!catalog) return;
@@ -92,7 +121,7 @@ export function DayEditor({
         const made = createDayBoard(catalog, template, day, suggestion);
         if (!made.ok) return;
         setStep({ at: "confirm" });
-        const saved = await onCommand(
+        const confirmed = await onCommand(
             {
                 type: "save-day",
                 day,
@@ -102,7 +131,7 @@ export function DayEditor({
             },
             saveReview(view, target, day, made.board.stops.length),
         );
-        if (saved) onClose(day);
+        if (confirmed) onClose(day);
         else setStep({ at: "review", day, stopIds });
     }
 
@@ -116,6 +145,10 @@ export function DayEditor({
                 suggestion={suggestion}
                 days={[step.day]}
                 firstStopIds={step.stopIds}
+                scheduleChanged={
+                    saved?.setup.date === step.day.date &&
+                    saved.feedVersion !== catalog.feedVersion
+                }
                 purpose="settings"
                 disabled={Boolean(problem)}
                 error={problem ?? undefined}
@@ -129,7 +162,7 @@ export function DayEditor({
                         stops={board.stops}
                         start={board.startStop}
                         hidingMinutes={board.setup.hidingMinutes}
-                        initialFinalRun={suggestion?.start === "fixed"}
+                        suggestionMethod={suggestion?.start}
                         onClose={onCloseService}
                     />
                 )}
@@ -139,11 +172,19 @@ export function DayEditor({
 
     function next(event: FormEvent) {
         event.preventDefault();
-        if (day && !conflict) setStep({ at: "review", day });
-        else
+        if (!catalog || !day || conflict || loadError || loadingSaved) {
             form.current
                 ?.querySelector<HTMLElement>("[aria-invalid=true]")
                 ?.focus();
+            return;
+        }
+        const stopIds =
+            saved &&
+            saved.setup.date === day.date &&
+            isDayCurrent(catalog, plan, saved)
+                ? saved.stops.map((stop) => stop.id)
+                : undefined;
+        setStep({ at: "review", day, stopIds });
     }
 
     return (
@@ -200,16 +241,7 @@ export function DayEditor({
                                 primary
                                 error={errorIn(draft)}
                             />
-                        ) : failed ? (
-                            <p
-                                className="live-message"
-                                data-tone="danger"
-                                role="alert"
-                            >
-                                The RTD schedule didn’t load. Check your
-                                connection and try again.
-                            </p>
-                        ) : (
+                        ) : catalog === undefined ? (
                             <p className="live-loading" role="status">
                                 <LoaderCircle
                                     className="spin"
@@ -217,6 +249,20 @@ export function DayEditor({
                                     aria-hidden
                                 />
                                 Loading the RTD schedule…
+                            </p>
+                        ) : null}
+                        {loadingSaved && (
+                            <p className="live-loading" role="status">
+                                Loading saved stops…
+                            </p>
+                        )}
+                        {loadError && (
+                            <p
+                                className="live-message"
+                                data-tone="danger"
+                                role="alert"
+                            >
+                                {loadError}
                             </p>
                         )}
                         {removal ? (
@@ -234,7 +280,7 @@ export function DayEditor({
                                     Cancel
                                 </button>
                             </Dialog.Close>
-                            {failed ? (
+                            {loadError ? (
                                 <button
                                     type="button"
                                     className="primary"
@@ -246,7 +292,7 @@ export function DayEditor({
                                 <button
                                     type="submit"
                                     className="primary"
-                                    disabled={!catalog}
+                                    disabled={!catalog || loadingSaved}
                                 >
                                     Review stops
                                 </button>

@@ -5,7 +5,7 @@ export const MAP_PANES = {
     "live-heat": 350,
     "live-service-lines": 390,
     "live-service-focus": 395,
-    "live-service-stops": 450,
+    "live-service-stops": 440,
     "live-stops": 450,
     "live-line": 460,
     "live-line-stops": 470,

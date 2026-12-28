@@ -256,6 +256,25 @@ describe("opening a game with planned days", () => {
         expect(env.boardKeys).toEqual([key]);
     });
 
+    test("reviewing a saved day leaves the round on its own board", async () => {
+        const server = new DatedServer();
+        const { env, session } = await opened(server);
+        const { loadDayBoard } = session;
+        const first = keyOf(server.plan, FIRST);
+        const second = keyOf(server.plan, SECOND);
+        const { signal } = new AbortController();
+        const current = ready(session);
+        expect(await loadDayBoard(first, signal)).toBe(current.board);
+        expect(env.boardKeys).toEqual([first]);
+
+        env.boardFailures.push({ kind: "network" });
+        await expect(loadDayBoard(second, signal)).rejects.toThrow();
+        expect(await loadDayBoard(second, signal)).toBe(
+            server.saved.get(second),
+        );
+        expect(ready(session)).toBe(current);
+    });
+
     test("a date edited between the view and its board opens on the edited day", async () => {
         const server = new DatedServer();
         const phone = new Phone(server);

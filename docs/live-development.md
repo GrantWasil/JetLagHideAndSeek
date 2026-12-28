@@ -46,6 +46,8 @@ Choose a separate personal [Workers Free](https://developers.cloudflare.com/work
 
 Deploy between rounds. If the previous version already supported play days but didn't show when the game expires, reload open tabs after the update. That client rejects the new `expiresAt` field and may say “Can't reach the game” after a successful action. Reload to check the saved round before trying again. Games without a calendar keep their original response format.
 
+When introducing **Spaced Rail + Bus**, reload open tabs before joining a game that uses it. Earlier clients reject `suggestion.start = "spaced"`. This release still opens manual games and both trip-based methods. Workers from before this release cannot read saved spaced games. While any of those games are in use, only roll back to a Worker that supports `spaced`.
+
 The public directory adds a second Durable Object class. In `wrangler.jsonc`, migration `v1` created `Game` and `v2` creates `GameDirectory`. The first `wrangler deploy` that includes `v2` applies it. Cloudflare [does not allow a gradual deployment](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/with-durable-objects/) for this change.
 
 1. Keep the Worker name, both classes, both bindings and both migration entries. Existing games are stored under `GAMES`. A migration that deletes `Game` erases them.
@@ -116,4 +118,4 @@ See the [data guide](denver-geography.md) for coverage, limitations, source attr
 
 Allow up to 100 questions per round and one JPEG per answer (480 KiB and 1,280 pixels on the longer side). The most recent 20 alert subscriptions per team receive pushes. These limits apply to the test app.
 
-Players handle card rules and curses separately, and enter bonuses and penalties themselves. The app takes rests and overdue answers out of the score. [Suggested stops](adr/0015-suggest-hiding-stops.md) use scheduled trips and approximate walks. Players need to check accessibility, pedestrian routes and live service disruptions.
+Players handle card rules and curses separately, and enter bonuses and penalties themselves. The app takes rests and overdue answers out of the score. [Suggested stops](adr/0015-suggest-hiding-stops.md) are spread by distance unless the host picks a trip-based list. Those lists and **Reach** use scheduled trips and approximate walks. Players need to check accessibility, pedestrian routes and live service disruptions.

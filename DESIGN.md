@@ -437,7 +437,7 @@ Inputs are 44px tall with a white fill, a Rule Gray border, 10px corners, and 8p
 
 ### Selection controls
 
-- **Segmented control.** A paper track with a 3px inset holds the game size, the planner's start choice, or **Snap to**. The checked segment is Action Blue with white text, a check mark, and the Raised selection shadow.
+- **Segmented control.** A paper track with a 3px inset holds the game size, how to pick stops, or **Snap to**. **Spaced Rail + Bus** takes a full row above the two trip-based choices. The checked segment is Action Blue with white text, a check mark, and the Raised selection shadow.
 - **Route filter chips.** All rail, All bus, and None are 44px pills with a slate count. A pressed chip takes a blue border, a Selection Tint fill, and #12408f text.
 - **Plan chips.** Question types and common distances are white 44px chips with ink text. The selected question type fills Action Blue with white text. A selected distance looks like a pressed route filter chip.
 - **Choice pills.** Radio choices inside a trial question are 44px outlined pills. A checked pill fills Action Blue with white text.
@@ -454,7 +454,11 @@ A day is a date with a start and end time in Denver. A game can have up to 21.
 
 ### Plan from start
 
-On **Game**, the host can plan from a meeting stop before choosing a border. The preview separates all stops in reach from the suggested hiding list. Only **Use border and stops** applies the star, departure, border and list. The proposed border has the same handles and controls as a drawing. **Suggest again** works inside the edited border.
+On **Game**, the host can plan from a meeting stop before choosing a border. The preview separates all stops in reach from the suggested hiding list. Only **Use border and stops** applies the star, departure, border and list. The proposed border has the same handles and controls as a drawing. **Suggest again** works inside the edited border and opens on **Spaced Rail + Bus**.
+
+### Suggest stops
+
+The panel opens on **Spaced Rail + Bus**, even when the game has a meeting star. It shows a stop limit and a route filter. The preview gives the stop count, explains where hiders must finish and offers **Check service** as an optional estimate. **Use as start** moves the star in the preview and keeps the spaced list. **Use these stops** applies both changes. **Cancel** keeps the previous meeting point. **Different starts** and **One start** bring back the trip details. Switching back to **Spaced Rail + Bus** restores the game's meeting point and discards any trial start from the trip planner.
 
 ### Day review
 
@@ -463,6 +467,8 @@ Each day's stops get a full-screen review with the **Preview** badge on the map.
 ### Check service
 
 This read-only view opens from setup, from a suggestion preview, or from a day's review. The top bar shows the date, hours, and hiding time. The panel has three tabs. It opens on **Heatmap** from **Border** and on **Lines** elsewhere. Closing the view leaves the setup as it was.
+
+For a proposed or applied list, **Lines** and **Heatmap** show the day's hiding stops above the service data. The map key gives the count and identifies rail squares and bus circles. A selected line's frequency color surrounds each hiding stop it serves. A tap on a hiding stop in **Heatmap** picks that stop even when another stop shares its screen position. The list still includes all service stops inside the border. **Reach** uses its own colors.
 
 - **Lines.** Every RTD line with a pickup inside the border, most frequent first. A row shows the route code in a box outlined in its frequency color, the name, and the typical gap in bold. A color key stays in the panel head.
 - **One line.** Tap a row or a line on the map. The line turns ink, the others fade to 25% opacity, and dots color its stops by their less frequent direction. The panel groups the stops with the least frequent first. **All lines** or one tap on the map goes back.
